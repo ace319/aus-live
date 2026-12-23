@@ -1,8 +1,9 @@
-/* The visitor's interface over the airport: search, the aircraft card, the map, labels on places and gates, and
+/* The visitor's interface over the airport: search, the aircraft card, labels on places and gates, and
    a tag on the aircraft under the pointer. index.html builds the scene, then calls
 
-     const ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, field, kit, aircraft, fly, setInset, home });
-     ...and every frame: ui.frame(dt)
+     const ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, field, kit, aircraft, fly, setInset, home,
+       zoomBy, groundPoint, requestDraw, setAmbient });
+     On each draw, call ui.frame(dt, settled).
 
    aircraft  [{ group, type, spec, livery, dims, parked (an entry of AUS.park, or null), doing (text, if moving) }]
    fly(view) moves the camera to { pos: [x, y, z], at: [x, y, z] } smoothly
@@ -102,7 +103,7 @@
   }
 
   function mount(ctx) {
-    const { THREE, scene, camera, controls, canvas, field, kit, fly, setInset, home, zoomBy, groundPoint } = ctx;
+    const { THREE, scene, camera, controls, canvas, field, kit, fly, setInset, home, zoomBy, groundPoint, requestDraw, setAmbient } = ctx;
     const Q = new URLSearchParams(location.search);
     const items = makeItems(THREE, ctx.aircraft);
     const byId = Object.fromEntries(items.map((it) => [it.id, it]));
@@ -115,10 +116,15 @@
     root.id = 'ui';
     root.innerHTML = `
       <div class="ui-labels"></div>
-      <div class="ui-brand"><small>AUS Live</small><h1>Austin-Bergstrom</h1><p>The airport in 3D, built in code</p></div>
+      <div class="ui-brand"><small>AUS Live <span class="ui-renderer"></span></small><h1>Austin-Bergstrom</h1></div>
       <button class="ui-about-btn frost" aria-expanded="false">About</button>
       <div class="ui-about frost" role="dialog" aria-label="About AUS Live">
         <h2>About AUS Live</h2>
+        <p data-status></p>
+        <details hidden><summary>Browser message</summary><p></p></details>
+        <p><a data-graphics></a> · <a data-software href="?quality=cpu">Software 3D</a></p>
+        <label class="ui-motion"><input type="checkbox" autocomplete="off"> ${ctx.lite ? 'Animate the home view' : 'Animate traffic and the home view'}</label>
+        <p>Leave this off to save battery. You can still move the camera and circle an aircraft.</p>
         <p>A model of Austin-Bergstrom International Airport, built entirely in code and measured from aerial photographs and map data.</p>
         <p>For now the aircraft stand where a fixed plan puts them. Live flights, search by flight number and security waits come next.</p>
         <p>A personal, open-source project, not connected to the airport or any airline. <a href="https://github.com/Deans-Git-Hub/aus-live" target="_blank" rel="noopener">The code is on GitHub</a>.</p>
@@ -129,13 +135,35 @@
         <div class="ui-results frost" role="listbox"></div>
       </div>
       <section class="ui-card frost" aria-live="polite"></section>
-      <div class="ui-map"><div class="frame frost" title="Click to go there"><canvas></canvas><span class="n">N</span></div><div class="cap"><b></b><span></span></div></div>
+      <div class="ui-location"><div class="cap"><b></b><span></span></div></div>
       <div class="ui-tools"><button class="frost" data-tool="out" title="Zoom out (−)" aria-label="Zoom out">${svg('minus')}</button><button class="frost" data-tool="in" title="Zoom in (+)" aria-label="Zoom in">${svg('plus')}</button><button class="frost" data-tool="home" title="Back to the whole terminal" aria-label="Back to the whole terminal">${svg('home')}</button><button class="frost" data-tool="help" title="How to move around" aria-label="How to move around">${svg('help')}</button></div>
       <div class="ui-how">${coarse ? 'Drag to look around · Pinch to zoom · Tap an aircraft' : 'Drag to look around · Right-drag to move · Scroll or double-click to zoom'}</div>
       <div class="ui-tag"><div class="pill frost"><span class="dot"></span><b></b><span></span></div><i></i></div>`;
     document.body.appendChild(root);
     const $ = (s) => root.querySelector(s);
-    const els = { labels: $('.ui-labels'), search: $('.ui-search'), input: $('.ui-search input'), results: $('.ui-results'), card: $('.ui-card'), map: $('.ui-map canvas'), mapFrame: $('.ui-map .frame'), capB: $('.ui-map .cap b'), capS: $('.ui-map .cap span'), how: $('.ui-how'), tag: $('.ui-tag'), about: $('.ui-about'), aboutBtn: $('.ui-about-btn') };
+    const graphics = ctx.graphics;
+    $('.ui-renderer').textContent = graphics.name;
+    $('[data-status]').textContent = graphics.name + ' is active.';
+    if (ctx.software) {
+      $('.ui-renderer').classList.add('software');
+      $('[data-status]').textContent = {
+        requested: 'This link selects software 3D. Retry WebGL to use browser graphics.',
+        unavailable: 'The browser could not start WebGL. Check graphics acceleration in browser settings and relaunch after saving your work.',
+        lost: 'The browser lost its WebGL connection. Software 3D is running until you retry.'
+      }[graphics.reason];
+      if (graphics.creationError) {
+        $('details p').textContent = graphics.creationError;
+        $('details').hidden = false;
+      }
+      $('[data-software]').replaceWith('Software 3D active');
+    }
+    const switchUrl = new URL(location.href);
+    if (ctx.software) switchUrl.searchParams.delete('quality');
+    else switchUrl.searchParams.set('quality', ctx.lite ? 'full' : 'lite');
+    $('[data-graphics]').href = switchUrl.href;
+    $('[data-graphics]').textContent = ctx.software ? 'Retry WebGL' : ctx.lite ? 'Use full 3D' : 'Use light 3D';
+    $('.ui-motion input').addEventListener('change', (e) => setAmbient(e.target.checked));
+    const els = { labels: $('.ui-labels'), search: $('.ui-search'), input: $('.ui-search input'), results: $('.ui-results'), card: $('.ui-card'), capB: $('.ui-location .cap b'), capS: $('.ui-location .cap span'), how: $('.ui-how'), tag: $('.ui-tag'), about: $('.ui-about'), aboutBtn: $('.ui-about-btn') };
 
     /* ---------- labels in the scene ---------- */
     for (const pl of places) {
@@ -165,7 +193,7 @@
     }
     function placeLabel(el, x, y, z, alpha, anchorBottom) {
       const s = alpha > 0.02 ? screenOf(x, y, z) : null;
-      if (!s) { if (el._shown) { el.style.opacity = '0'; el.style.visibility = 'hidden'; el._shown = false; } return; }
+      if (!s || (anchorBottom && s[1] < 156 && Math.abs(s[0] - W / 2) < 300)) { if (el._shown) { el.style.opacity = '0'; el.style.visibility = 'hidden'; el._shown = false; } return; }
       const edge = Math.min(smooth(20, 110, s[0]), smooth(20, 110, W - s[0]), smooth(10, 70, s[1]));
       el.style.visibility = 'visible'; el._shown = true;
       el.style.opacity = (alpha * edge).toFixed(2);
@@ -180,61 +208,6 @@
     for (const m of [r1, r2]) { m.rotation.x = -Math.PI / 2; m.renderOrder = 10; ring.add(m); }
     ring.position.y = 0.15; ring.visible = false;
     scene.add(ring);
-
-    /* ---------- the map ---------- */
-    const MAP = { x0: -1900, x1: 800, z0: -2050, z1: 2650, w: 138, h: 236 };
-    MAP.s = Math.min(MAP.w / (MAP.x1 - MAP.x0), MAP.h / (MAP.z1 - MAP.z0));
-    MAP.ox = (MAP.w - (MAP.x1 - MAP.x0) * MAP.s) / 2; MAP.oz = (MAP.h - (MAP.z1 - MAP.z0) * MAP.s) / 2;
-    const toMap = (x, z) => [MAP.ox + (x - MAP.x0) * MAP.s, MAP.oz + (z - MAP.z0) * MAP.s];
-    const fromMap = (u, v) => [MAP.x0 + (u - MAP.ox) / MAP.s, MAP.z0 + (v - MAP.oz) / MAP.s];
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    els.map.width = MAP.w * dpr; els.map.height = MAP.h * dpr;
-    const mapBase = document.createElement('canvas');
-    mapBase.width = els.map.width; mapBase.height = els.map.height;
-    {
-      const g = mapBase.getContext('2d');
-      g.scale(dpr, dpr);
-      g.fillStyle = '#efe5dd'; g.fillRect(0, 0, MAP.w, MAP.h);
-      const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => { const m = toMap(p[0], p[1]); i ? g.lineTo(m[0], m[1]) : g.moveTo(m[0], m[1]); }); g.closePath(); g.fillStyle = fill; g.fill(); };
-      const line = (pts, width, color) => { g.beginPath(); pts.forEach((p, i) => { const m = toMap(p[0], p[1]); i ? g.lineTo(m[0], m[1]) : g.moveTo(m[0], m[1]); }); g.lineWidth = width; g.strokeStyle = color; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(); };
-      for (const a of field.aerodrome || []) poly(a, '#e3d6cb');
-      for (const r of field.roads || []) if (/^(motorway|trunk|primary)/.test(r.kind)) line(r.p, 1, '#d6c6ba');
-      for (const a of field.aprons || []) poly(a.p, '#cbbdb3');
-      for (const t of field.taxiways || []) line(t.p, Math.max(0.8, 23 * MAP.s), '#cdbfb5');
-      for (const r of field.runways || []) line(r.p, Math.max(2, (r.width || 46) * MAP.s), '#5f5458');
-      const area = (p) => { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]); return Math.abs(s / 2); };
-      for (const b of field.buildings || []) {
-        if (!b.p || b.p.length < 3) continue;
-        const c = b.p[0];
-        if (c[0] < MAP.x0 || c[0] > MAP.x1 || c[1] < MAP.z0 || c[1] > MAP.z1) continue;
-        if (b.aeroway === 'terminal') poly(b.p, '#3b3236');
-        else if (area(b.p) > 1800) poly(b.p, '#b4a69f');
-      }
-    }
-    const mapCtx = els.map.getContext('2d');
-    function drawMap() {
-      const g = mapCtx;
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.drawImage(mapBase, 0, 0);
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (selected) { const m = toMap(selected.center.x, selected.center.z); g.beginPath(); g.arc(m[0], m[1], 4.5, 0, Math.PI * 2); g.fillStyle = '#ff7a45'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke(); }
-      const c = toMap(camera.position.x, camera.position.z), t = toMap(controls.target.x, controls.target.z);
-      const ang = Math.atan2(t[1] - c[1], t[0] - c[0]);
-      const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * (W / H));
-      const len = Math.min(70, Math.max(18, Math.hypot(t[0] - c[0], t[1] - c[1]) * 1.4));
-      g.beginPath(); g.moveTo(c[0], c[1]);
-      g.arc(c[0], c[1], len, ang - half, ang + half); g.closePath();
-      const grad = g.createRadialGradient(c[0], c[1], 0, c[0], c[1], len);
-      grad.addColorStop(0, 'rgba(220,95,53,0.45)'); grad.addColorStop(1, 'rgba(220,95,53,0.04)');
-      g.fillStyle = grad; g.fill();
-      g.beginPath(); g.arc(c[0], c[1], 4, 0, Math.PI * 2); g.fillStyle = '#dc5f35'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
-    }
-    els.mapFrame.addEventListener('click', (e) => {
-      const r = els.map.getBoundingClientRect();
-      const [x, z] = fromMap((e.clientX - r.left) * (MAP.w / r.width), (e.clientY - r.top) * (MAP.h / r.height));
-      const d = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target), 350, 1400);
-      deselect(); noteMoved(); fly(viewOf(x, z, d));
-    });
 
     /* ---------- where you are looking ---------- */
     let capAt = 0;
@@ -365,6 +338,7 @@
     function setCircling(on) {
       circling = on;
       controls.autoRotate = on; controls.autoRotateSpeed = on ? 0.9 : controls.autoRotateSpeed;
+      requestDraw();
       const b = els.card.querySelector('[data-act="circle"] span');
       if (b) b.textContent = on ? 'Stop circling' : 'Circle it';
     }
@@ -408,10 +382,31 @@
         const hit = ray.intersectObject(it.group, true)[0];
         if (hit && hit.distance < bd) { bd = hit.distance; best = it; }
       }
+      if (best) return best;
+      // At airport scale a fuselage can be only a few pixels wide.
+      // Give the nearest center a small target when the ray missed all meshes.
+      let radius = 6;
+      for (const it of items) {
+        const c = it.center, pt = screenOf(c.x, c.y, c.z);
+        if (!pt) continue;
+        const distance = Math.hypot(pt[0] - x, pt[1] - y);
+        if (distance < radius) { radius = distance; best = it; }
+      }
       return best;
     }
-    canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) pointer = [e.clientX, e.clientY]; });
-    canvas.addEventListener('pointerleave', () => { pointer = null; setHover(null); });
+    // A hover only changes the HTML tag. Don't redraw millions of triangles.
+    let hoverFrame = 0;
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || e.buttons || forcedHover) return;
+      pointer = [e.clientX, e.clientY];
+      if (!hoverFrame) hoverFrame = requestAnimationFrame(() => {
+        hoverFrame = 0;
+        if (pointer) setHover(pickAt(...pointer));
+        pointer = null;
+        positionTag();
+      });
+    });
+    canvas.addEventListener('pointerleave', () => { pointer = null; setHover(null); positionTag(); });
     canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
     canvas.addEventListener('pointerup', (e) => {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || performance.now() - down.t > 500) return;
@@ -455,10 +450,9 @@
 
     /* ---------- every frame ---------- */
     let time = 0;
-    function frame(dt) {
+    function frame(dt, settled) {
       time += dt;
       camera.updateMatrixWorld();
-      if (pointer && !forcedHover) { setHover(pickAt(pointer[0], pointer[1])); pointer = null; }
       if (forcedHover) setHover(forcedHover);
       for (const pl of places) {
         const d = camera.position.distanceTo(tmp.set(pl.x, pl.y, pl.z));
@@ -468,15 +462,17 @@
         const d = camera.position.distanceTo(tmp.set(g.x, 14, g.z));
         placeLabel(g.el, g.x, 14, g.z, (1 - smooth(380, 560, d)) * smooth(15, 30, d) * (selected && selected.gate === g.ref ? 0 : 1), false);
       }
+      positionTag();
+      if (ring.visible) ringMat.opacity = settled ? 0.85 : 0.75 + 0.2 * Math.sin(time * 2.4);
+      if (settled || (capAt -= dt) <= 0) { capAt = 0.25; caption(); }
+    }
+    function positionTag() {
       const tagFor = hovered && hovered !== selected ? hovered : null;
       if (tagFor) {
         const s = screenOf(tagFor.center.x, tagFor.height + 1.5, tagFor.center.z);
         els.tag.style.display = s ? 'flex' : 'none';
         if (s) els.tag.style.transform = `translate(${s[0]}px, ${s[1]}px) translate(-50%, -100%)`;
       } else els.tag.style.display = 'none';
-      if (ring.visible) ringMat.opacity = 0.75 + 0.2 * Math.sin(time * 2.4);
-      drawMap();
-      if ((capAt -= dt) <= 0) { capAt = 0.25; caption(); }
     }
     caption();
     return { frame, select: (id) => byId[id] && select(byId[id]), items, places };

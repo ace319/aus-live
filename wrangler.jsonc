@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "aus-live",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "force-trailing-slash",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "BOARD", "class_name": "AustinBoard" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AustinBoard"] }],
+  "vars": { "FLIGHTAWARE_DAILY_LIMIT": "0" }
+}

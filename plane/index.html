@@ -33,9 +33,9 @@
   .tagl { position: absolute; left: 0; top: 0; display: none; pointer-events: auto; cursor: pointer; text-align: center; white-space: nowrap; color: #fff; background: none; border: 0; padding: 4px 8px; border-radius: 8px; backdrop-filter: none; -webkit-backdrop-filter: none; font: 500 12px/1.25 var(--ui); text-shadow: 0 1px 10px rgba(40, 24, 28, 0.75), 0 0 2px rgba(40, 24, 28, 0.6); }
   .tagl small { display: block; font-weight: 400; font-size: 10.5px; color: var(--soft); }
   .tagl:hover { background: rgba(38, 30, 36, 0.4); }
-  #fail { position: fixed; inset: 0; z-index: 6; display: none; place-items: center; padding: 24px; text-align: center; color: #1c2228; background: #f1d3c6; }
   @media (max-width: 720px) { .hint > span:first-child, .title p { display: none; } }
 </style>
+<link rel="stylesheet" href="../graphics.css">
 </head>
 <body>
 <canvas id="stage"></canvas>
@@ -58,7 +58,7 @@
   <button data-view="all">All together</button>
 </div>
 <div id="tags"></div>
-<div id="fail"><p>This model needs WebGL and a connection to load the 3D library.</p></div>
+<main id="fail" hidden></main>
 
 <script src="aircraft.js"></script>
 <script src="types/b737.js"></script>
@@ -71,25 +71,14 @@
 <script src="types/bizjet.js"></script>
 <script src="types/c208.js"></script>
 <script src="at-aus.js"></script>
-<script type="importmap">
-{ "imports": {
-  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-} }
-</script>
+<script src="../graphics.js"></script>
 <script type="module">
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-
+window.startAUS(async ({ THREE, OrbitControls, canvas, renderer, lite, software, pixelRatio, stopped }) => {
 const Q = new URLSearchParams(location.search);
-const canvas = document.getElementById('stage');
 try { await Promise.race([document.fonts.load('600 20px "Hanken Grotesk"'), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* system font is fine */ }
 
-let renderer;
-try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true }); }
-catch (e) { document.getElementById('fail').style.display = 'grid'; throw e; }
-renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-renderer.shadowMap.enabled = true;
+renderer.setPixelRatio(pixelRatio());
+renderer.shadowMap.enabled = !lite;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
@@ -138,7 +127,7 @@ const skyTex = (() => {
   return t;
 })();
 scene.background = skyTex;
-{
+if (!software) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromEquirectangular(skyTex).texture;
   pmrem.dispose();
@@ -146,7 +135,7 @@ scene.background = skyTex;
 scene.add(new THREE.HemisphereLight(0xbcd2f2, 0xc8a596, 0.75));
 const sun = new THREE.DirectionalLight(0xffcb9a, 3.4);
 sun.position.copy(SUN).multiplyScalar(160);
-sun.castShadow = true;
+sun.castShadow = !lite;
 sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 50, bottom: -50, near: 10, far: 400 });
 sun.shadow.bias = -0.0003;
@@ -161,7 +150,7 @@ function load(id, liv) {
   typeId = TYPES[id] ? id : 'b738';
   const spec = TYPES[typeId], livId = spec.liveries[liv] ? liv : Object.keys(spec.liveries)[0];
   if (jet) { scene.remove(jet.group); jet.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map) o.material.map.dispose(); }); }
-  jet = window.Aircraft.build(THREE, spec, livId);
+  jet = window.Aircraft.build(THREE, spec, livId, lite ? { detail: 0.5, merge: !software, software } : {});
   jet.id = livId;
   scene.add(jet.group);
   document.getElementById('tname').textContent = spec.name;
@@ -189,7 +178,7 @@ function buildLineup() {
   let rowX = 0;
   rows.forEach((row) => {
     if (!row.length) return;
-    const made = row.map((id) => { const spec = TYPES[id]; return { id, spec, a: window.Aircraft.build(THREE, spec, Object.keys(spec.liveries).find((k) => k !== 'house') || Object.keys(spec.liveries)[0], { detail: 0.5, merge: true }) }; });   // a real airline's colors where the type has them
+    const made = row.map((id) => { const spec = TYPES[id]; return { id, spec, a: window.Aircraft.build(THREE, spec, Object.keys(spec.liveries).find((k) => k !== 'house') || Object.keys(spec.liveries)[0], { detail: software ? 0.25 : lite ? 0.32 : 0.5, merge: !software, software }) }; });   // a real airline's colors where the type has them
     const GAP = 8, width = made.reduce((w, m) => w + m.a.dims.span, 0) + GAP * (made.length - 1);
     let z = -width / 2;
     for (const m of made) {
@@ -322,7 +311,19 @@ const VIEWS = {
   flight: { pos: [24, 1.5, 62], at: [-3, -1.6, 0], fov: 24, flight: true },
 };
 let mode = null, flying = false;
+let pending = 0;
+function requestDraw() {
+  if (!stopped() && !document.hidden && !pending) pending = requestAnimationFrame(frame);
+}
+controls.addEventListener('change', requestDraw);
+canvas.addEventListener('webglcontextrestored', requestDraw);
+window.addEventListener('pageshow', requestDraw);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cancelAnimationFrame(pending); pending = 0; }
+  else requestDraw();
+});
 function show(name, snap) {
+  requestDraw();
   const all = name === 'all';
   if (all && !lineup) buildLineup();
   if (lineup) lineup.group.visible = all;
@@ -356,7 +357,9 @@ let goal = null;
 document.getElementById('views').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.view, false); });
 
 function resize() {
+  requestDraw();
   const w = window.innerWidth, h = window.innerHeight;
+  if (lite) renderer.setPixelRatio(pixelRatio());
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -367,6 +370,8 @@ show(Q.get('view') || (Q.get('type') ? 'hero' : 'all'), true);
 
 let last = performance.now();
 function frame() {
+  pending = 0;
+  if (stopped()) return;
   const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (flying) jet.spin(dt);
@@ -383,11 +388,13 @@ function frame() {
     }
   }
   renderer.render(scene, camera);
+  if (flying || (goal && now < goal.until)) requestDraw();
 }
 const tagV = new THREE.Vector3();
+cancelAnimationFrame(pending);
 frame();
-renderer.setAnimationLoop(frame);
-window.__ready = { view: mode, tris: renderer.info.render.triangles };
+window.__ready = { view: mode, lite, software, tris: renderer.info.render.triangles };
+});
 </script>
 </body>
 </html>

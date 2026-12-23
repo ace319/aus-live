@@ -43,7 +43,7 @@ There is no build step. Clone the repository and open either page in a browser:
 The pages load three.js and two fonts from a CDN, so you need a connection. If your browser blocks local files
 from loading each other, serve the folder instead: `npx serve .` and open the address it prints.
 
-To put it on the web, [docs/DEPLOY.md](docs/DEPLOY.md) is a ten-minute walk through Vercel.
+For Cloudflare Workers, see [the deployment and flight budget guide](docs/CLOUDFLARE.md). The [Vercel setup](docs/DEPLOY.md) remains available.
 
 On the airport page, search for an airline, an aircraft type or a gate, or click any aircraft to see what it is.
 Drag to look around and scroll to zoom; the map in the corner takes you anywhere on the field. Add `?dev=1` to

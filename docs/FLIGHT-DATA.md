@@ -1,4 +1,6 @@
-# Flight data: adding the FlightAware key
+# Flight data and the FlightAware key
+
+For Cloudflare Workers, use [the Worker secret and request budget instructions](CLOUDFLARE.md#flight-data). The instructions below cover Vercel and local development.
 
 Flight status, gates and delays come from [FlightAware AeroAPI](https://flightaware.com/commercial/aeroapi/). It
 needs a key, and **the key must never be in this repository.** The repository is public, and the pages run in the

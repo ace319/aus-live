@@ -23,8 +23,8 @@ function pick(f) {
   };
 }
 
-async function board(key) {
-  const res = await fetch(`${BASE}/airports/${AIRPORT}/flights?max_pages=1`, { headers: { 'x-apikey': key, accept: 'application/json' } });
+async function board(key, signal) {
+  const res = await fetch(`${BASE}/airports/${AIRPORT}/flights?max_pages=1`, { signal, headers: { 'x-apikey': key, accept: 'application/json' } });
   if (!res.ok) throw Object.assign(new Error(`FlightAware answered ${res.status}`), { status: res.status });
   const j = await res.json();
   const list = (name) => (j[name] || []).map(pick);

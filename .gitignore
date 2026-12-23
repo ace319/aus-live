@@ -26,3 +26,9 @@ airport/tools-*/
 .env.*
 !.env.example
 .vercel/
+
+# Cloudflare local state, generated assets and secret bindings
+.wrangler/
+.dev.vars
+.dev.vars.*
+dist/

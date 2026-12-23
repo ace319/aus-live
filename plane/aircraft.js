@@ -169,6 +169,7 @@
   };
 
   function build(THREE, spec, liveryName, opts = {}) {
+    const simple = !!opts.software;
     const detail = opts.detail || 1;   // 1 for a close look, 0.5 when many aircraft share a scene
     const livery = (spec.liveries && spec.liveries[liveryName]) || Object.values(spec.liveries || {})[0] || liveries.house();
     const L = spec.length, GROUND = spec.ground;
@@ -210,7 +211,7 @@
     }
     /** An airfoil outline: trailing edge, over the top to the leading edge, back underneath. */
     const FOIL = (() => {
-      const k = 22, pts = [];
+      const k = simple ? 4 : 22, pts = [];
       const yt = (x) => 5 * (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1036 * x ** 4);
       for (let i = 0; i <= 2 * k; i++) {
         const beta = (i / (2 * k)) * 2 * Math.PI, x = (1 + Math.cos(beta)) / 2, upper = i <= k;
@@ -226,8 +227,9 @@
       given.forEach((a, i) => {
         const b = given[i + 1];
         if (!b) { stations.push(a); return; }
-        for (let k = 0; k < 6; k++) {
-          const t = k / 6, mix = (key, d) => val(a, key, d) + (val(b, key, d) - val(a, key, d)) * t;
+        const steps = simple ? 1 : 6;
+        for (let k = 0; k < steps; k++) {
+          const t = k / steps, mix = (key, d) => val(a, key, d) + (val(b, key, d) - val(a, key, d)) * t;
           stations.push({ z: mix('z', 0), s: mix('s', 0), c: mix('c', 1), t: mix('t', 0.1), y: mix('y', 0), roll: mix('roll', 0), camber: mix('camber', 1) });
         }
       });
@@ -350,7 +352,7 @@
       if (color && livery.titles) livery.titles(p);
     }
     const bodyMap = canvasTexture(4096, 1024, (g, w, h) => paintBody(g, w, h, 'color'));
-    const bodyRough = canvasTexture(2048, 512, (g, w, h) => paintBody(g, w, h, 'rough'), false);
+    const bodyRough = simple ? null : canvasTexture(2048, 512, (g, w, h) => paintBody(g, w, h, 'rough'), false);
 
     /* Wing texture: u runs root to tip, v from the trailing edge over the top (0 to 0.5) and back underneath. */
     const WP = Object.assign({ box: [0.16, 0.6], boxTo: 0.86, flaps: [[0.1, 0.31], [0.36, 0.6]], aileron: [0.63, 0.82], spoilers: [[0.12, 0.2], [0.21, 0.3], [0.37, 0.45], [0.46, 0.53], [0.54, 0.6]], wingletFrom: 0.885, base: '#bfc4c9' }, spec.wingPaint || {});
@@ -438,7 +440,7 @@
 
     /* ---------- body ---------- */
     {
-      const NS = 120, NA = 64, rows = [], us = [];
+      const NS = simple ? 28 : 120, NA = simple ? 14 : 64, rows = [], us = [];
       for (let i = 0; i <= NS; i++) {
         const t = i / NS, s = L * (0.62 * (0.5 - 0.5 * Math.cos(Math.PI * t)) + 0.38 * t), b = bodyAt(s), row = [];
         for (let j = 0; j <= NA; j++) {
@@ -452,7 +454,7 @@
       const capG = new THREE.CircleGeometry(1, 20); capG.rotateY(-Math.PI / 2);
       const cap = add(capG, dark); cap.scale.set(1, end.h, end.w); cap.position.set(X(L) - 0.005, end.c, 0);
       if (spec.fairing) {   // the fairing where the wing meets the body
-        const f = add(new THREE.SphereGeometry(1, 40, 24), belly);
+        const f = add(new THREE.SphereGeometry(1, simple ? 10 : 40, simple ? 5 : 24), belly);
         f.scale.set(...spec.fairing.scale); f.position.set(X(spec.fairing.s), spec.fairing.y, 0);
       }
     }
@@ -463,7 +465,7 @@
       add(surface(WING, side, true), wingMat);
       for (const [z, len] of spec.canoes || []) {   // flap track fairings under the wing
         const i = Math.max(0, WING.findIndex((w, k) => WING[k + 1] && WING[k + 1].z >= z)), st = WING[i], nx = WING[i + 1], k = (z - st.z) / (nx.z - st.z);
-        const can = add(new THREE.SphereGeometry(1, 20, 12), stabMat);
+        const can = add(new THREE.SphereGeometry(1, simple ? 8 : 20, simple ? 4 : 12), stabMat);
         can.scale.set(len / 2, 0.2, 0.17);
         can.position.set(X(st.s + (nx.s - st.s) * k + (st.c + (nx.c - st.c) * k) * 0.88), st.y + (nx.y - st.y) * k - 0.22, side * z);
       }
@@ -489,10 +491,10 @@
         g.beginPath(); g.moveTo(-3, -34); g.quadraticCurveTo(14, -80, 5, -124); g.lineTo(-11, -124); g.quadraticCurveTo(-2, -80, -9, -34); g.closePath(); g.fill();
       }
     });
-    const smooth = (pts, n) => new THREE.SplineCurve(pts.map((p) => new THREE.Vector2(p[0], p[1]))).getPoints(n).map((v) => [v.x, v.y]);
+    const smooth = (pts, n) => new THREE.SplineCurve(pts.map((p) => new THREE.Vector2(p[0], p[1]))).getPoints(simple ? 5 : n).map((v) => [v.x, v.y]);
     for (const e of spec.engines || []) {
       const kr = (e.d || 2.14) / 2.14, ka = (e.len || 3.25) / 3.25, flat = e.flat === undefined ? 1 : e.flat;
-      const turned = (pts, seg = 44) => { const g = new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0] * kr, p[1] * ka)), seg); g.rotateZ(-Math.PI / 2); return g; };
+      const turned = (pts, seg = 44) => { const g = new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0] * kr, p[1] * ka)), simple ? 10 : seg); g.rotateZ(-Math.PI / 2); return g; };
       const squash = (g) => { if (flat === 1) return g; const p = g.attributes.position; for (let i = 0; i < p.count; i++) { if (p.getY(i) < 0) p.setY(i, p.getY(i) * flat); p.setZ(i, p.getZ(i) * (1 + (1 - flat) * 0.22)); } g.computeVertexNormals(); return g; };
       for (const side of e.mirror === false ? [1] : [1, -1]) {
         const eg = new THREE.Group();
@@ -533,7 +535,7 @@
           const axle = new THREE.CylinderGeometry(rad * 0.6, rad * 0.6, leg.gap * 2, 10); axle.rotateX(Math.PI / 2);
           add(axle, strutMat, parent).position.set(ax, axleY, z);
           for (const dz of [-leg.gap, leg.gap]) {
-            add(new THREE.TorusGeometry(r - w / 2, w / 2, 14, 30), rubber, parent).position.set(ax, axleY, z + dz);
+            add(new THREE.TorusGeometry(r - w / 2, w / 2, simple ? 4 : 14, simple ? 8 : 30), rubber, parent).position.set(ax, axleY, z + dz);
             const hubG = new THREE.CylinderGeometry(r - w * 0.78, r - w * 0.78, w * 0.9, 20); hubG.rotateX(Math.PI / 2);
             add(hubG, strutMat, parent).position.set(ax, axleY, z + dz);
           }
@@ -543,7 +545,7 @@
 
     /* ---------- small things ---------- */
     for (const [color, s, y, z, r] of spec.lights || []) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(r || 0.09, 10, 10), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r || 0.09, simple ? 4 : 10, simple ? 3 : 10), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
       m.position.set(X(s), y, z); group.add(m);
     }
     for (const [s, y, flip] of spec.antennas || []) {
