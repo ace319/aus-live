@@ -260,13 +260,23 @@
     }
 
     /* ---------- painted textures ---------- */
-    function canvasTexture(w0, h0, draw, srgb = true) {
+    const paintKey = JSON.stringify([liveryName, detail, simple]);
+    let paints;
+    if (opts.paintCache) {
+      if (!opts.paintCache.has(spec)) opts.paintCache.set(spec, new Map());
+      const entries = opts.paintCache.get(spec);
+      if (!entries.has(paintKey)) entries.set(paintKey, new Map());
+      paints = entries.get(paintKey);
+    }
+    function canvasTexture(key, w0, h0, draw, srgb = true) {
+      if (paints?.has(key)) return paints.get(key);
       const c = document.createElement('canvas'), w = Math.round(w0 * detail), h = Math.round(h0 * detail);
       c.width = w; c.height = h;
-      draw(c.getContext('2d'), w, h);
+      draw(c.getContext('2d', { willReadFrequently: true }), w, h);
       const t = new THREE.CanvasTexture(c);
       if (srgb) t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 8;
+      paints?.set(key, t);
       return t;
     }
     /* Body texture: u runs nose to tail, v runs around from the keel, up the right side, over the top,
@@ -351,12 +361,12 @@
       }
       if (color && livery.titles) livery.titles(p);
     }
-    const bodyMap = canvasTexture(4096, 1024, (g, w, h) => paintBody(g, w, h, 'color'));
-    const bodyRough = simple ? null : canvasTexture(2048, 512, (g, w, h) => paintBody(g, w, h, 'rough'), false);
+    const bodyMap = canvasTexture('bodyMap', 4096, 1024, (g, w, h) => paintBody(g, w, h, 'color'));
+    const bodyRough = simple ? null : canvasTexture('bodyRough', 2048, 512, (g, w, h) => paintBody(g, w, h, 'rough'), false);
 
     /* Wing texture: u runs root to tip, v from the trailing edge over the top (0 to 0.5) and back underneath. */
     const WP = Object.assign({ box: [0.16, 0.6], boxTo: 0.86, flaps: [[0.1, 0.31], [0.36, 0.6]], aileron: [0.63, 0.82], spoilers: [[0.12, 0.2], [0.21, 0.3], [0.37, 0.45], [0.46, 0.53], [0.54, 0.6]], wingletFrom: 0.885, base: '#bfc4c9' }, spec.wingPaint || {});
-    const wingMap = canvasTexture(1024, 512, (g, W, H) => {
+    const wingMap = canvasTexture('wingMap', 1024, 512, (g, W, H) => {
       const top = (xc) => H - (1 - xc) * (H / 2);            // canvas y on the upper surface for a chord fraction
       g.fillStyle = WP.base; g.fillRect(0, 0, W, H);
       g.fillStyle = '#a9afb5'; g.fillRect(0, Math.min(top(WP.box[0]), top(WP.box[1])), W * WP.boxTo, Math.abs(top(WP.box[1]) - top(WP.box[0])));   // wing box
@@ -377,7 +387,7 @@
     /* Tail texture: u runs up the fin, v round the section. */
     const FIN = spec.fin;
     const finRun = (() => { const r = [0]; for (let i = 1; i < FIN.length; i++) r.push(r[i - 1] + Math.hypot(FIN[i].y - FIN[i - 1].y, val(FIN[i], 'z', 0) - val(FIN[i - 1], 'z', 0))); return r; })();
-    const finMap = !livery.fin ? null : canvasTexture(1024, 2048, (g, W, H) => {
+    const finMap = !livery.fin ? null : canvasTexture('finMap', 1024, 2048, (g, W, H) => {
       /** Where a point of the fin's side view falls on the canvas. h is height as a fraction, xc the chord fraction. */
       const place = (side, xc, hf) => {
         const b = Math.acos(2 * xc - 1) / (2 * Math.PI) * (FOIL.length - 1), j = Math.max(0, Math.min(Math.floor(b), (FOIL.length - 1) / 2 - 1));
@@ -480,7 +490,7 @@
 
     /* ---------- engines ---------- */
     const fans = [];
-    const fanMap = canvasTexture(256, 256, (g, W) => {
+    const fanMap = canvasTexture('fanMap', 256, 256, (g, W) => {
       g.fillStyle = '#0c0d10'; g.fillRect(0, 0, W, W);
       g.translate(W / 2, W / 2);
       for (let i = 0; i < 24; i++) {

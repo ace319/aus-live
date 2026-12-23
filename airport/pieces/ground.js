@@ -64,6 +64,16 @@
         if (keep === 'all') return { pos, uv, col, idx };
         const B = data.bounds, np = [], nu = [], nc = [], ni = [];
         let n = 0;
+        // Keep the existing index sharing on triangles clear of the seam.
+        // Only cut faces need new vertices and interpolated texture coordinates.
+        const remap = new Int32Array(pos.length / 3).fill(-1);
+        function mapVertex(i) {
+          if (remap[i] >= 0) return remap[i];
+          np.push(pos[3*i], pos[3*i+1], pos[3*i+2]);
+          nu.push(uv[2*i], uv[2*i+1]);
+          for (let k = 0; k < cs; k++) nc.push(col[cs*i+k]);
+          return remap[i] = n++;
+        }
         const rec = (i) => { const r = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], uv[i * 2], uv[i * 2 + 1]]; for (let k = 0; k < cs; k++) r.push(col[i * cs + k]); return r; };
         const lerp = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
         const half = (poly, axis, lim, less) => { const out = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], ain = less ? a[axis] <= lim : a[axis] >= lim, bin = less ? b[axis] <= lim : b[axis] >= lim; if (ain) out.push(a); if (ain !== bin) out.push(lerp(a, b, (lim - a[axis]) / (b[axis] - a[axis]))); } return out; };
@@ -72,7 +82,7 @@
           const a = idx[t], b = idx[t + 1], c = idx[t + 2];
           const x0 = Math.min(pos[a * 3], pos[b * 3], pos[c * 3]), x1 = Math.max(pos[a * 3], pos[b * 3], pos[c * 3]), z0 = Math.min(pos[a * 3 + 2], pos[b * 3 + 2], pos[c * 3 + 2]), z1 = Math.max(pos[a * 3 + 2], pos[b * 3 + 2], pos[c * 3 + 2]);
           const allIn = x0 >= B.x0 && x1 <= B.x1 && z0 >= B.z0 && z1 <= B.z1, allOut = x1 <= B.x0 || x0 >= B.x1 || z1 <= B.z0 || z0 >= B.z1;
-          if ((keep === 'in' && allIn) || (keep === 'out' && allOut)) { emit([rec(a), rec(b), rec(c)]); continue; }
+          if ((keep === 'in' && allIn) || (keep === 'out' && allOut)) { ni.push(mapVertex(a), mapVertex(b), mapVertex(c)); continue; }
           if ((keep === 'in' && allOut) || (keep === 'out' && allIn)) continue;
           const poly = [rec(a), rec(b), rec(c)];
           if (keep === 'in') emit(half(half(half(half(poly, 0, B.x0, false), 0, B.x1, true), 2, B.z0, false), 2, B.z1, true));

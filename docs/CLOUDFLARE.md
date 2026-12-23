@@ -25,3 +25,9 @@ GET requests stay paused until a key exists and the owner approves a positive `F
 ## Verification
 
 Check the renderer badge at `/airport/`, orbit the scene, select an aircraft, and check `/plane/`. Verify the flight endpoint with `curl -I` before any live GET. Use `npx wrangler deployments list` to review published versions.
+
+### Desktop rendering check
+
+On a machine with WebGL and Chrome, run `node tools/check-cloudflare-viewer.mjs https://aus-live.aus-live.workers.dev`. Set `CHROME_PATH` if Chrome is installed outside the default macOS location. This checks the actual desktop renderer, all ten airport layers and a Southwest aircraft card.
+
+Desktop browsers start with the full airport. Use `/airport/?quality=lite` for a lower-power view or `/airport/?intro=1` for the opening camera move. Touch devices start in the lighter mode. If WebGL fails, the viewer attempts recovery with a smaller scene, then software 3D. The badge shows the active renderer. Animation is optional in About.

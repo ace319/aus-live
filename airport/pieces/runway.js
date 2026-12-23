@@ -153,12 +153,15 @@
         return c;
       })();
       function sheet(t0, s0, t1, s1, k, draw) {
+        // Bound large paint canvases on all four runway ends. Keep the surveyed
+        // outlines and the scale of the markings in world space unchanged.
+        k = Math.min(k, 1024 / Math.max(t1 - t0, s1 - s0));
         const w = Math.round((t1 - t0) * k), h = Math.round((s1 - s0) * k);
         return kit.canvasTexture(w, h, (g) => {
           const q = { g, t0, s0, t1, s1, k, w, h, r: kit.rand(Math.round(Math.abs(t0 * 31 + s0 * 17 + s1 * 5)) + 3 + SEED) };
           g.setTransform(k, 0, 0, k, -t0 * k, -s0 * k);
           draw(q);
-        });
+        }, { readback: false });
       }
       /** Black border then color for a list of shapes; a shape is a function that traces a path. */
       function lay(q, shapes, color, border = 0.14) {

@@ -161,7 +161,7 @@
     function canvasTexture(w, h, draw, opts = {}) {
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
-      draw(c.getContext('2d'), w, h);
+      draw(c.getContext('2d', { willReadFrequently: opts.readback !== false }), w, h);
       const t = new THREE.CanvasTexture(c);
       if (opts.srgb !== false) t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 8;

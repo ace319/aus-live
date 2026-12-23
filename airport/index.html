@@ -100,7 +100,7 @@
 <script src="ui.js"></script>
 <script src="../graphics.js"></script>
 <script type="module">
-window.startAUS(async ({ THREE, OrbitControls, canvas, renderer, lite, software, graphics, desktop, pixelRatio, stopped }) => {
+window.startAUS(async ({ THREE, OrbitControls, canvas, renderer, lite, software, graphics, pixelRatio, stopped }) => {
 const Q = new URLSearchParams(location.search);
 const AUS = window.AUS, D = AUS.data;
 const ORDER = ['ground', 'runway', 'markings', 'terminal', 'bridges', 'vehicles', 'context', 'airside', 'landside', 'horizon'];
@@ -112,28 +112,28 @@ if (Q.get('dev') === '1') document.body.classList.add('dev');   // ?dev=1 shows 
 try { await Promise.race([document.fonts.load('600 20px "Hanken Grotesk"'), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* system font is fine */ }
 
 renderer.setPixelRatio(pixelRatio());
-renderer.shadowMap.enabled = !lite || desktop;
+renderer.shadowMap.enabled = !lite;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.91;
+renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(new THREE.Color('#c4def2'), 0.00055);
+scene.fog = new THREE.FogExp2(new THREE.Color('#f2c4a6'), 0.00055);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 60000);
 
-/* Daylight from the west-southwest. +x is east and +z is south. */
-const ELEV = THREE.MathUtils.degToRad(42);
+/* golden hour: a low sun in the west-southwest. +x is east and +z is south. */
+const ELEV = THREE.MathUtils.degToRad(18);
 const SUN = new THREE.Vector3(-0.9 * Math.cos(ELEV), Math.sin(ELEV), 0.436 * Math.cos(ELEV)).normalize();
-const HORIZON = '#c4def2';
+const HORIZON = '#f2c4a6';
 const skyTex = (() => {
   const W = lite ? 1024 : 2048, H = W / 2, c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
   const yOf = (deg) => H * (0.5 - deg / 180);
   const grad = g.createLinearGradient(0, 0, 0, H);
-  for (const [deg, col] of [[90, '#4a74ab'], [40, '#779dca'], [16, '#a3bcda'], [7, '#cdd2de'], [2.5, '#c3dbef'], [0, HORIZON], [-3, '#b2c7d3'], [-25, '#78858b'], [-90, '#565d63']]) grad.addColorStop(yOf(deg) / H, col);
+  for (const [deg, col] of [[90, '#4a74ab'], [40, '#779dca'], [16, '#a3bcda'], [7, '#cdd2de'], [2.5, '#efd0bf'], [0, HORIZON], [-3, '#d9a98f'], [-25, '#9d8478'], [-90, '#7c6c66']]) grad.addColorStop(yOf(deg) / H, col);
   g.fillStyle = grad; g.fillRect(0, 0, W, H);
   let sd = 5;
   const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
@@ -165,10 +165,10 @@ if (!software) {
   scene.environment = pmrem.fromEquirectangular(skyTex).texture;
   pmrem.dispose();
 }
-scene.add(new THREE.HemisphereLight(0xc4defa, 0x9a9387, 0.57));
-const sun = new THREE.DirectionalLight(0xfff2dc, 2.55);
+scene.add(new THREE.HemisphereLight(0xbcd2f2, 0xc8a596, 0.75));
+const sun = new THREE.DirectionalLight(0xffcb9a, 3.4);
 sun.castShadow = renderer.shadowMap.enabled;
-sun.shadow.mapSize.setScalar(desktop ? 2048 : 4096);
+sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.05;
 sun.shadow.radius = 3;
@@ -202,13 +202,15 @@ await progress('aircraft');
 const kit = AUS.makeKit(THREE);
 const { park, gates } = AUS.computePark(window.FLEET, window.Aircraft);
 AUS.park = park; AUS.gates = gates;
+// Reuse the paint for aircraft that share a model and livery.
+const paintCache = new WeakMap();
 const fleet = new THREE.Group();
 fleet.name = 'aircraft';
 scene.add(fleet);
 const spinners = [], aircraft = [];   // aircraft: what the interface can point at
 if (WITH_AIRCRAFT) {
   for (const p of park) {
-    const a = window.Aircraft.build(THREE, p.spec, p.livery, { detail: software ? 0.25 : lite && !desktop ? 0.32 : 0.5, merge: !software, software });
+    const a = window.Aircraft.build(THREE, p.spec, p.livery, { detail: software ? 0.25 : lite ? 0.32 : 0.5, merge: !software, software, paintCache });
     a.group.position.set(...p.pos); a.group.rotation.y = p.rotY;
     fleet.add(a.group);
     aircraft.push({ group: a.group, type: p.type, spec: p.spec, livery: p.livery, dims: a.dims, parked: p });
@@ -216,7 +218,7 @@ if (WITH_AIRCRAFT) {
   for (const [type, livery, x, z, hdg, doing] of AUS.moving) {
     const spec = window.FLEET[type];
     if (!spec) continue;
-    const a = window.Aircraft.build(THREE, spec, livery, { detail: software ? 0.25 : lite && !desktop ? 0.32 : 0.5, merge: !software, software });
+    const a = window.Aircraft.build(THREE, spec, livery, { detail: software ? 0.25 : lite ? 0.32 : 0.5, merge: !software, software, paintCache });
     const h = THREE.MathUtils.degToRad(hdg), dir = [Math.sin(h), -Math.cos(h)];   // heading clockwise from north
     a.group.rotation.y = -Math.atan2(dir[1], dir[0]);
     a.group.position.set(x - dir[0] * spec.origin, -spec.ground, z - dir[1] * spec.origin);   // x, z is the nose
@@ -228,7 +230,10 @@ if (WITH_AIRCRAFT) {
 
 /* build the pieces, each in its own group; one failing does not stop the rest */
 const status = {}, updaters = [], groups = { aircraft: fleet };
-for (const name of ORDER) {
+// Build the texture-heavy ground right before the first draw. Keep the layer
+// controls in their original order and avoid an extra event-loop wait here.
+const buildOrder = lite ? ORDER : [...ORDER.slice(1), 'ground'];
+for (const name of buildOrder) {
   const piece = AUS.pieces[name];
   if (software && !['ground','terminal','bridges','airside','landside'].includes(name)) { status[name] = 'skipped'; continue; }
   if (lite && !ONLY && ['vehicles', 'horizon'].includes(name)) { status[name] = 'skipped'; continue; }
@@ -438,11 +443,11 @@ if (Q.get('view') === 'ortho') {
 else home({ snap: true });
 
 /* The opening: down through the evening haze to the airport, once, when the page is opened without a view.
-   ?intro=0 skips it; so does a preference for reduced motion. ?introAt=0.3 holds it at that point, for checking. */
+   Use ?intro=1 to play it unless reduced motion is requested. ?introAt=0.3 holds it at that point, for checking. */
 let intro = null;
 loadBar.style.width = '100%';
 veil.classList.add('built');
-if (!lite && !ortho && (!Q.has('view') || Q.has('introAt')) && !Q.has('pick') && Q.get('intro') !== '0' && (Q.has('introAt') || !window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+if (!lite && !ortho && (!Q.has('view') || Q.has('introAt')) && !Q.has('pick') && (Q.get('intro') === '1' || Q.has('introAt')) && (Q.has('introAt') || !window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
   const v = VIEWS[homeName()], end = new THREE.Vector3(...v.pos), at = new THREE.Vector3(...v.at);
   intro = { t: Q.has('introAt') ? 5.6 * Number(Q.get('introAt')) : 0, hold: Q.has('introAt'), dur: 5.6, from: end.clone().add(new THREE.Vector3(-160, 1100, 260)), end, at };
   controls.enabled = false;
@@ -480,7 +485,7 @@ function frame() {
   }
   if (!ortho) {
     if (flight) {
-      flight.t += Math.min(dt, lite ? 0.1 : 1 / 30);
+      flight.t += Math.min(dt, 0.1);
       const k = Math.min(1, flight.t / flight.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       camera.position.lerpVectors(flight.p0, flight.p1, e);
       camera.position.y += Math.sin(Math.PI * e) * flight.lift;
@@ -495,9 +500,9 @@ function frame() {
     }
     if (camera.position.y < 0.5) camera.position.y = 0.5;
     const away = camera.position.distanceTo(controls.target);
-    scene.fog.density = Math.min(0.00032, 0.58 / (away * 3 + 600));   // haze thins as the view widens, so the far side of the field shows
+    scene.fog.density = Math.min(0.00055, 0.9 / (away * 3 + 600));   // haze thins as the view widens, so the far side of the field shows
     const reach = THREE.MathUtils.clamp(away * 0.75, 60, 1800);
-    if ((!desktop || !flight || !Number.isFinite(shadowAt.reach)) && (shadowAt.distanceTo(controls.target) > reach * 0.15 || Math.abs(reach - (shadowAt.reach || 0)) > reach * 0.2)) { shadowAt.copy(controls.target); shadowAt.reach = reach; aimShadows(new THREE.Vector3(controls.target.x, 0, controls.target.z), reach); }
+    if ((!flight || !Number.isFinite(shadowAt.reach)) && (shadowAt.distanceTo(controls.target) > reach * 0.15 || Math.abs(reach - (shadowAt.reach || 0)) > reach * 0.2)) { shadowAt.copy(controls.target); shadowAt.reach = reach; aimShadows(new THREE.Vector3(controls.target.x, 0, controls.target.z), reach); }
   }
   const moving = (intro && !intro.hold) || flight || controls.autoRotate ||
     Math.abs(zoom.log) >= 1e-4 || Math.abs(inset.r - inset.right) > 0.5 ||
@@ -505,7 +510,7 @@ function frame() {
   if (moving || ambient) requestDraw();
   // Retain full detail for inspection and screenshots. Reduce only the moving
   // drawing buffer on high-DPI displays. The geometry and textures stay intact.
-  const ratio = moving ? Math.min(software ? 980 / Math.max(innerWidth, innerHeight) : desktop ? 1 : 1.25, pixelRatio()) : pixelRatio();
+  const ratio = moving ? Math.min(software ? 980 / Math.max(innerWidth, innerHeight) : 1, pixelRatio()) : pixelRatio();
   if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
   if (ui) { try { ui.frame(dt, !moving); } catch (e) { /* the interface must not stop the frame */ } }
   renderer.render(scene, ortho || camera);

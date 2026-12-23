@@ -8,18 +8,16 @@ window.startAUS = async function (build) {
     history.replaceState(history.state, '', url.href);
   }
   const quality = recovery === 'lite' || recovery === 'cpu' ? recovery : url.searchParams.get('quality');
-  const chromeMac = /Macintosh/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent);
+  // The detailed scene is the default on desktops, including Chrome on macOS.
   let software = quality === 'cpu' || quality === '2d';
-  let lite = software || quality === 'lite' || (!quality && (chromeMac || matchMedia('(pointer: coarse)').matches));
-  // A stationary Mac view can use more pixels without a continuous render loop.
-  let desktop = chromeMac && !quality && !matchMedia('(pointer: coarse)').matches;
+  let lite = software || quality === 'lite' || (!quality && matchMedia('(pointer: coarse)').matches);
   let stopped = false, renderer;
   let creationError = '';
   let stage = 'library';
   const retry = () => {
     if (stopped) return;
     stopped = true;
-    url.searchParams.set('recover3d', desktop || !lite ? 'lite' : 'cpu');
+    url.searchParams.set('recover3d', !lite ? 'lite' : 'cpu');
     location.replace(url.href);
   };
   try {
@@ -35,7 +33,7 @@ window.startAUS = async function (build) {
       }, { once: true });
       try {
         renderer = new THREE.WebGLRenderer({
-          canvas, antialias: desktop || !lite, logarithmicDepthBuffer: true,
+          canvas, antialias: !lite, logarithmicDepthBuffer: true,
           powerPreference: lite ? 'low-power' : 'default',
         });
         canvas.addEventListener('webglcontextlost', retry, {once:true});
@@ -47,8 +45,7 @@ window.startAUS = async function (build) {
         canvas.replaceWith(fresh);
         canvas = fresh;
         // Try WebGL without multisampling before switching to software.
-        if (desktop || !lite) {
-          desktop = false;
+        if (!lite) {
           lite = true;
         } else software = true;
       }
@@ -60,8 +57,7 @@ window.startAUS = async function (build) {
     const pixelRatio = () => {
       const size = Math.max(innerWidth, innerHeight);
       if (software) return Math.min(1.5, 1920 / size);
-      if (desktop) return Math.min(1.6, 2560 / size, Math.max(1,devicePixelRatio || 1));
-      return lite ? Math.min(1, 1536 / size) : Math.min(2, devicePixelRatio || 1);
+      return lite ? Math.min(1, 1536 / size) : Math.min(2, 2880 / size, devicePixelRatio || 1);
     };
     const graphics = {
       name: software ? 'Software 3D' : renderer.capabilities.isWebGL2 ? 'WebGL 2' : 'WebGL 1',
@@ -69,7 +65,7 @@ window.startAUS = async function (build) {
       creationError: software ? creationError : ''
     };
     stage = 'scene';
-    await build({ THREE, OrbitControls, canvas, renderer, lite, software, graphics, desktop: desktop && !software, pixelRatio, stopped: () => stopped });
+    await build({ THREE, OrbitControls, canvas, renderer, lite, software, graphics, pixelRatio, stopped: () => stopped });
     if (!software && renderer.getContext().isContextLost()) retry();
   } catch (error) {
     console.error('3D startup failed',error);
