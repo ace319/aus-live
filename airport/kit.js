@@ -146,6 +146,7 @@
   // Close the narrow gap between the mapped apron and the terminal walls.
   // The service drive curves into the apron below the departures viaduct.
   AUS.westInfill = [
+    [[-710,-151],[-706,-159],[-669,-111],[-624,-62],[-636,-60],[-710,-146]],
     [[-872,-47],[-675,-42],[-675,-30],[-872,-25]],
     [[-678,-111],[-668,-119],[-640,-86],[-623,-70],[-604,-63],
      [-580,-62],[-580,-34],[-688,-29],[-688,-47],[-674,-53]],
@@ -155,6 +156,9 @@
   // origin and orientation with the pavement paint. +Z faces south.
   // [first stall centre X, Z, direction, stall pitch, equipment in order]
   AUS.westBays = [
+    [-701, -119, -1, 2.3, ['cartC','cartE','cartE','tractor']],
+    [-686, -99, -1, 2.3, ['cartB','cartC','cartC','cartE']],
+    [-676.7, -89, -1, 2.3, ['cartE','cartC','cartB']],
     [-866.6, -48.6, -1, 2.3, ['cartC','cartE','tractor','cartB']],
     [-837, -49, -1, 2.9, ['tug','tractor',null,'cartC']],
     [-800.8, -39.8, -1, 2.3, ['cartE','cartB','cartE','tractor','cartC']],
@@ -487,6 +491,11 @@
   // and pale concrete finish of a parking aisle.
   const garageDrive = r => r.kind === 'service' && r.oneway && !r.service && !r.bridge &&
     r.p.some(([x,z]) => x < -795 && x > -840 && z < -422 && z > -730);
-  AUS.westDrive = fillet([[-667,-115],[-638.3,-78.3],[-616,-57.2],[-615.6,-43]],8,1.5);
+  // Tie the perimeter service lane into the apron access road at the
+  // west fork. The airport fence stays on the airfield side of the lane.
+  AUS.westDrive = fillet([[-783.4,-198.2],[-773.2,-193],[-718.4,-178.4],
+    [-713.6,-175.5],[-638.3,-78.3],[-616,-57.2],[-615.6,-43]],8,1.5);
+  AUS.westFence = offset(AUS.westDrive,-3.45);
+  AUS.westBlast = [[-711,-154.4],[-779,-153.1]];
   AUS.util = { garageDrive, dist, segDist, inside, length, at, resample, fillet, offset, rand, fromAerial, toAerial, fromImage, toImage, fromLatLon };
 })();

@@ -439,7 +439,7 @@ test('arrivals traffic stays at street level, clears supports and reaches the ex
   const model=pieces.context;
   const {deck,piers,stops}=model.arrivalProfile(util,field.roads);
   assert.equal(stops.length,12);
-  const columns=piers.flatMap(i=>[-deck.widths[i]/2-1,model.outerPier(deck.pts[i][0],deck.widths[i])]
+  const columns=piers.flatMap(i=>[model.innerPier(deck.pts[i][0],deck.widths[i]),model.outerPier(deck.pts[i][0],deck.widths[i])]
     .map(off=>util.offset(deck.pts,off)[i]));
   const routes=model.terminalTraffic(util,field.roads).filter(r=>r.arrival);
   assert.ok(routes.some(r=>r.arrival==='through'));
@@ -593,8 +593,8 @@ test('garage exits join the nearest through lanes and the parking roads reach th
 
 test('rental flyover supports clear the lanes below',()=>{
   const runs=window.AUS.roads.sections(field.roads);
-  const {pts,tops}=roadProfile(util,true);
-  let d=0;
+  const {pts,tops,lead}=roadProfile(util,true);
+  let d=lead;
   for(let i=1;i<pts.length;i++){
     d+=util.dist(pts[i-1],pts[i]);
     if(d<22 || tops[i]<4.2 || (pts[i][0]>-52 && pts[i][0]<-16))continue;
@@ -602,6 +602,148 @@ test('rental flyover supports clear the lanes below',()=>{
     for(const run of runs) for(let k=1;k<run.pts.length;k++){
       assert.ok(util.segDist(pts[i],run.pts[k-1],run.pts[k])>run.widths[k]+0.7,
         'pier '+i+' near street '+field.roads.indexOf(run.road));
+    }
+  }
+});
+
+test('rental ramp carries a car up to the roof, around the drum and out to the surface road',()=>{
+  const model=pieces.context, exit=roadProfile(util,true);
+  const ramp=model.rentalSpiral(util,exit);
+  const {pts,tops,entry,bottom,steps}=ramp;
+  const route=model.terminalTraffic(util,field.roads).find(r=>r.spiral);
+  assert.ok(route && route.count>0);
+  assert.equal(tops.at(-1),exit.tops[0]);
+  for(const side of [-1,1]){
+    const a=util.offset(pts,side*ramp.widths.at(-1)/2).at(-1);
+    const b=util.offset(exit.pts,side*exit.widths[0]/2)[0];
+    assert.ok(util.dist(a,b)<0.001,'flyover edge gap');
+  }
+  assert.ok(tops[0]<16 && tops[entry]>=19 && tops[bottom]===9);
+  let d=0;
+  for(let i=1;i<pts.length;i++){
+    const ds=util.dist(pts[i-1],pts[i]);
+    assert.ok(ds>0 && Math.abs(tops[i]-tops[i-1])/ds<0.1);
+    if(i>entry && i<=bottom)assert.ok(tops[i]<tops[i-1]);
+    if(i>=entry+steps && i<=bottom){
+      assert.ok(util.dist(pts[i],pts[i-steps])<0.001);
+      assert.ok(tops[i-steps]-tops[i]-0.38>3,'headroom above the lower turn');
+    }
+    d+=ds;
+    const [x,y,z]=route.pose(d);
+    assert.ok(util.dist([x,z],pts[i])<0.001 && Math.abs(y-tops[i])<0.001);
+  }
+  const [x,y,z]=route.pose(route.length);
+  assert.ok(util.dist([x,z],window.AUS.roads.path(field.roads[858]).at(-1))<0.001);
+  assert.ok(y<0.02);
+});
+
+test('parking aisles, Employee Avenue and the west service loops meet across a car width',()=>{
+  const roads=field.roads, runs=window.AUS.roads.sections(roads);
+  const run=id=>runs.find(r=>r.road===roads[id]);
+  for(const [id,a,b] of [[620,642,624],[621,642,630],[630,631,624],[639,642,642],
+    [716,2564,237],[719,2564,237],[717,296,296],[718,717,296],[1673,717,717],
+    [299,244,237],[592,1808,1382],[2589,1808,244],[1835,106,106],
+    [2083,106,1835],[2081,2082,2083],[2082,2083,2081]]){
+    const road=run(id);
+    for(const [index,other] of [[0,a],[road.pts.length-1,b]]){
+      const to=run(other);
+      for(const off of [-1,0,1]){
+        const point=road.xy(index,off);
+        assert.ok(to.pts.some((q,i)=>i && util.segDist(point,to.pts[i-1],q)<to.widths[i]),
+          'disconnect from '+id+' to '+other);
+      }
+    }
+    const nearby=field.buildings.filter(b=>b.p.some(p=>road.pts.some(q=>util.dist(p,q)<35)));
+    for(let i=0;i<road.pts.length;i++)for(const offset of [-2,0,2]){
+      assert.ok(!nearby.some(b=>util.inside(road.xy(i,offset),b.p)),'building in road '+id);
+    }
+  }
+});
+
+test('the perimeter service lane clears departure supports and the west blast screen',()=>{
+  const {westDrive,westBlast}=window.AUS, model=pieces.context;
+  const {deck,piers}=model.arrivalProfile(util,field.roads);
+  assert.deepEqual(window.AUS.roads.path(field.roads[2080]),westDrive);
+  assert.deepEqual(westDrive[0],field.roads[2083].p[4]);
+  const clear=(p,w)=>westDrive.slice(1).every((q,i)=>util.segDist(p,westDrive[i],q)>w);
+  for(const i of piers){
+    for(const side of [model.innerPier,model.outerPier]){
+      const column=util.offset(deck.pts,side(deck.pts[i][0],deck.widths[i]))[i];
+      assert.ok(clear(column,3.45+0.65),'support at '+column);
+    }
+  }
+  for(const p of util.resample(westBlast,2))assert.ok(clear(p,3.45+2));
+});
+
+test('the unified rental deck meets its ramp well and both spiral destinations',()=>{
+  const {rentalSpiral,parking,terminalTraffic}=pieces.context;
+  const {level,floors,outline,well}=parking.rental;
+  const ramp=rentalSpiral(util), {bottom,lower}=ramp;
+  assert.ok(well.every(p=>util.inside(p,outline)));
+  assert.ok(Math.abs(ramp.tops[ramp.well]-level*(floors-1))<0.05);
+  assert.ok(Math.abs(ramp.tops[ramp.landing]-level*floors)<0.05);
+  assert.ok(util.dist(ramp.pts[bottom],lower.pts[0])<0.001);
+  assert.equal(ramp.tops[bottom],lower.tops[0]);
+  assert.ok(lower.tops.at(-1)<0.04);
+  const street=terminalTraffic(util,field.roads).find(r=>r.rental);
+  let distance=street.distances[bottom];
+  for(let i=1;i<lower.pts.length;i++){
+    const ds=util.dist(lower.pts[i-1],lower.pts[i]);
+    const fall=lower.tops[i-1]-lower.tops[i];
+    assert.ok(ds>0 && fall>=0 && fall/ds<0.09);
+    if(i>=lower.steps && i<=lower.end){
+      assert.ok(lower.tops[i-lower.steps]-lower.tops[i]>3.2);
+    }
+    distance+=ds;
+    const [x,y,z]=street.pose(distance);
+    assert.ok(util.dist([x,z],lower.pts[i])<0.001 && Math.abs(y-lower.tops[i])<0.001);
+  }
+  const [x,y,z]=street.pose(street.length);
+  assert.ok(util.dist([x,z],window.AUS.roads.path(field.roads[983]).at(-1))<0.001 && y<0.04);
+});
+
+test('cars stay separated on shared turns and alternate exits every eight seconds',()=>{
+  const routes=pieces.context.terminalTraffic(util,field.roads).filter(r=>r.rental||r.spiral);
+  assert.equal(routes.length,2);
+  for(const r of routes)assert.ok(Math.abs(r.distance(r.period)-r.length)<0.001);
+  for(let t=0;t<16;t+=0.1){
+    const cars=routes.flatMap(r=>Array.from({length:r.count},(_,i)=>
+      r.pose(r.distance((r.phase(i)+t)%r.period))));
+    for(let i=0;i<cars.length;i++)for(let j=0;j<i;j++){
+      const [x,y,z]=cars[i], [X,Y,Z]=cars[j];
+      assert.ok(Math.abs(y-Y)>2.15 || Math.hypot(x-X,z-Z)>6,'rental traffic conflict');
+    }
+  }
+});
+
+test('rental street joins match at both shoulders and neither lot covers the carriageway',()=>{
+  const api=window.AUS.roads, runs=api.sections(field.roads);
+  const find=id=>runs.find(r=>r.road===field.roads[id]);
+  for(const [a,b] of [[1715,1716],[1716,1742],[1742,983]]){
+    const from=find(a),to=find(b);
+    for(const side of [-1,1]){
+      assert.ok(util.dist(from.xy(from.pts.length-1,from.widths.at(-1)*side),
+        to.xy(0,to.widths[0]*side))<0.01,'road edge gap at '+a);
+    }
+  }
+  for(const outer of [false,true]){
+    const polygon=api.rentalLot(field,outer);
+    for(const [x,z] of find(237).pts){
+      if(x>-330 && x<-150 && z>-430)assert.ok(!util.inside([x,z],polygon));
+    }
+  }
+});
+
+test('the eastern roof aisle returns to the through lane and meets the spiral entrance',()=>{
+  const model=pieces.context, aisle=model.rentalRoof(util), ramp=model.rentalSpiral(util);
+  const {outline,well}=model.parking.rental;
+  const thru=aisle.filter(([x,z])=>z<-373.7 && x<-180);
+  assert.ok(thru.slice(1).some((q,i)=>util.segDist(aisle[0],thru[i],q)<0.01));
+  assert.ok(util.dist(aisle.at(-1),ramp.pts[ramp.entry-1])<0.01);
+  for(const side of [-1,1]){
+    for(const p of util.offset(aisle,side*1.2)){
+      assert.ok(!util.inside(p,well));
+      if(p[0]>-216.5)assert.ok(util.inside(p,outline));
     }
   }
 });

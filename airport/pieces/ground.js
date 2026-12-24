@@ -647,10 +647,14 @@
       {
         /* landside: public roads and lots from OpenStreetMap, widths by class */
         const lotRings = data.parking.concat(px([[1070, 250], [1235, 250], [1250, 395], [1240, 520], [1130, 525], [1065, 420]]).length ? [px([[1070, 250], [1235, 250], [1250, 395], [1240, 520], [1130, 525], [1065, 420]]), px([[1610, 365], [1740, 350], [1745, 520], [1690, 560], [1615, 545]]), px([[1340, 760], [1560, 760], [1560, 800], [1340, 800]]), px([[880, 690], [1000, 640], [1150, 600], [1290, 700], [1290, 780], [880, 780]])] : []);
-        for (const ring of lotRings) A.poly(ring, Y.lot, AUV, tint.lot);
+        for(const ring of lotRings){
+          const outer=ring===data.parking[3];
+          const outline=outer || ring===data.parking[1]?AUS.roads.rentalLot(ctx.field||AUS.field,outer):ring;
+          A.poly(outline,Y.lot,AUV,tint.lot);
+        }
         const onApron = (p) => p[0] > 181 || kit.inside(p, apronRing);
         // Superseded traces otherwise show pale strips next to realigned exits.
-        const replaced=new Set([3,4,8,25,36,39,40,41,58,59,61,63,80,81,82].map(i=>data.roads[i]));
+        const replaced=new Set([3,4,8,11,12,13,14,15,25,36,38,39,40,41,58,59,61,63,80,81,82].map(i=>data.roads[i]));
         for (const r of data.roads) {
           if(replaced.has(r))continue;
           if (r.bridge || r.layer > 0) continue;
@@ -827,7 +831,10 @@
         const conc = [], apr = [], asp = [], aspLots = [], aspMain = [];
         const polyWidth = (Lp, Rp) => { let s = 0; for (const p of Lp) { let m = 1e9; for (let i = 1; i < Rp.length; i++) m = Math.min(m, kit.segDist(p, Rp[i - 1], Rp[i])); s += m; } return s / Lp.length; };
         const lotRings = F.parking.filter((p) => { const c = p.p[0]; return inField(c[0], c[1]); });
-        for (const p of lotRings) aspLots.push(mk(p.p, 4));
+        for(const p of lotRings){
+          const outer=p===F.parking[80];
+          aspLots.push(mk(outer||p===F.parking[4]?AUS.roads.rentalLot(F,outer):p.p,4));
+        }
         const roadW = (r) => { const k = r.kind; if (k === 'motorway' || k === 'trunk') return Math.max(2, r.lanes || 2) * 3.6 + 2; if (k === 'secondary' || k === 'primary') return Math.max(2, r.lanes || 2) * 3.55 + 1.2; if (k.indexOf('_link') > 0) return 6.5; if (k === 'tertiary' || k === 'unclassified') return 7.2; if (k === 'residential') return 6; if (r.service === 'parking_aisle') return 6; if (r.service === 'driveway') return 4.5; return 5.5; };
         const roadCls = (r) => (['motorway', 'trunk', 'primary', 'secondary'].indexOf(r.kind.replace('_link', '')) >= 0 ? 2 : r.service === 'parking_aisle' ? 4 : 3);
         const roadFeatures = (pts, w, cls, out) => {

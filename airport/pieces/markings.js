@@ -760,6 +760,11 @@
         line(U.offset(AUS.westDrive,side*3.02),0.15,'white',{wear:0.35});
       }
       line(AUS.westDrive,0.15,'white',{wear:0.42,dash:[2.8,5.1]});
+      // Hatched clear strip between the staging bays and perimeter.
+      const clear=[[-710,-151],[-633,-66]];
+      for(const d of [0,-3.6]) line(U.offset(clear,d),0.15,'white');
+      for(let d=1;d<U.length(clear)-3;d+=2.35)
+        line([U.at(clear,d).p,U.at(U.offset(clear,-3.6),d+2.4).p],0.18,'red');
       stats.stands = nStand;
 
       /* ---- vehicle roads on and beside the aprons: a worn dashed center line, and edge lines on wider ones ---- */

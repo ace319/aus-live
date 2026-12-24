@@ -511,7 +511,7 @@
       const segs = [];
       for (const r of F.roads) {
         // The raised ramp and its exit are driven at deck height in context.
-        if(r===F.roads[332] || r===F.roads[807]) continue;
+        if(r===F.roads[332] || r===F.roads[807] || r===F.roads[858] || r===F.roads[983]) continue;
         if(AUS.pieces.context?.parking.drives.some(id=>r===F.roads[id])) continue;
         if(r===F.roads[2080]) continue; // restricted west service drive beside the ramp
         if(r===service?.south || AUS.pieces.context?.lowerRoads.some(id=>r===F.roads[id])) continue;

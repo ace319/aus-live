@@ -106,8 +106,45 @@
       lines.set(roads[1779],[atLane(1361,24,7.1),...roads[1779].p.slice(1)]);
       // Continue the north lot road into the east side of the Blue exit.
       lines.set(roads[237],[[-456,-393],[-444,-392],...roads[237].p.slice(0,2),
-        [-309,-395.5],[-277,-404],[-253,-407.4],[-231,-407.7],[-205,-405],
+        [-309,-396],[-277,-405],[-253,-409.4],[-231,-409.7],[-205,-405],
         [-171,-399],...roads[237].p.slice(2)]);
+      // Pull the first parking cross aisle back from the outer bend of
+      // Rental Car Lane. Its side aisles and parking rows share the new ends.
+      const bank=roads[1103].p.map(([x,z])=>{
+        const offset=Math.max(0,Math.min(1,(x+340)/72,(-148-x)/61));
+        return [x,z-9*offset*offset*(3-2*offset)];
+      });
+      lines.set(roads[1103],bank);
+      for(let id=598;id<=611;id++){
+        const row=roads[id].p;
+        lines.set(roads[id],row.map(p=>{
+          const i=roads[1103].p.findIndex(q=>u.dist(q,p)<0.1);
+          return i<0?p:bank[i];
+        }));
+      }
+      // Follow the service building frontage back to Spirit of Texas
+      // Drive, keeping clear of the building and the perimeter gate.
+      const forecourt=[-797,-241];
+      lines.set(roads[1835],[...roads[1835].p.slice(0,-1),forecourt,[-794,-232],
+        [-818,-212],[-831,-208.5],roads[106].p.at(-4)]);
+      lines.set(roads[2083],[...roads[2083].p.slice(0,5),[-765,-207],[-764,-217],[-767,-230],
+        [-776,-243],[-786,-246],forecourt]);
+      const yard=[-801,-197];
+      lines.set(roads[2081],[yard,roads[2081].p.at(-1)]);
+      lines.set(roads[2082],[roads[2083].p[4],[-794,-201],yard]);
+      lines.set(roads[2080],A.westDrive);
+      // Complete the outer lot loops at their neighbouring cross aisles.
+      // Share the same paths with the asphalt, parking rows and clearances.
+      // Join the rounded corners inside their original square map nodes.
+      lines.set(roads[620],[...roads[620].p,[15.3,-562.2],[17.9,-540.6]]);
+      lines.set(roads[621],[roads[620].p[0],...roads[621].p]);
+      lines.set(roads[630],[...roads[630].p,[16.7,-462],[19.7,-489.3]]);
+      lines.set(roads[639],[roads[642].p[18],...roads[639].p]);
+      // Employee Avenue wraps the service building. Join the two driveways
+      // to the circulation road instead of ending them in the grass.
+      tail(1673,1,[[-282.1,-736.5]]);
+      lines.set(roads[716],[...roads[716].p,[-331,-572],[-350,-573.5]]);
+      lines.set(roads[719],[roads[2564].p[3],[-240,-614],...roads[719].p]);
       // The circular rental ramp extends beyond the mapped wall. Keep
       // its service lane between the drum and the north lot road.
       lines.set(roads[2196],[[-211.2,-363],[-218,-363],[-221.9,-367],[-222.2,-391.8]]);
@@ -362,7 +399,7 @@
       616,1102,1103,618,619,620,621,622,623,624,625,626,627,628,629,630,631,639,642,1367,1382,1383,1384].map(i=>roads[i]));
     const access=new Set([96,236,237,295,297,298,399,439,440,441,443,612,858,983,991,992,993,995,996,997,
       1052,1101,1104,1105,1106,1107,1108,1109,1243,1245,1446,1289,1290,1399,1538,1683,1684,1689,1690,1713,1714,
-      1715,1716,1742,1779,2196,2197,2198,2174,2357,2720,2781].map(i=>roads[i]));
+      244,299,592,716,717,718,719,1673,1808,1835,2081,2082,2083,2589,1715,1716,1742,1779,2196,2197,2198,2174,2357,2720,2781].map(i=>roads[i]));
     for (const road of roads) {
       if(crossing.members.has(road) || freeway.members.has(road)) continue;
       if (road.bridge || road.layer>0) continue;
@@ -405,6 +442,8 @@
         const after=end===0 ? pts[1] : next.pts[1];
         const len=u.dist(before,after);
         if (len>0.5) normals[end]=[(after[1]-before[1])/len,(before[0]-after[0])/len];
+        // The extra lane starts after the bend, where the spiral merges.
+        if(road===roads[1716] && next.road===roads[1742])continue;
         const extra=next.half-half;
         if(extra<=0 || !(boulevard(road) || freeway.frontage.has(road) || (run.link && !next.aisle && !run.aisle) || run.garage)) continue;
         const count=Math.min(Math.floor(last/2),Math.ceil(extra*9));
@@ -416,7 +455,10 @@
       // A turn out of the rental structure picks up a second lane
       // before it narrows into the one-way exit.
       if(road===roads[1742]){
-        for(let j=0;j<8;j++)widths[j]=2.75+1.4*j/7;
+        for(let j=0;j<=9;j++){
+          const t=j/9;
+          widths[j]=2.75+1.4*t*t*(3-2*t);
+        }
       }
       if(road===roads[2590] && road.name==='Hotel Drive'){
         run.turn=pts.map(p=>hotelFlare(p,road));
@@ -520,6 +562,9 @@
       for(let i=1;i<pts.length;i++) add([pts[i-1],pts[i]],Math.max(-edge(i,-1),edge(i,1))+1);
     }
     for (const r of detail.roads) add(r.p,width(r)/2+0.75);
+    add(A.westDrive,4.2);
+    add(A.westBlast,3.2);
+    if(A.pieces.context) add(A.pieces.context.rentalSpiral(u).pts,5);
     if(A.pieces.context) for(const garage of [true,false]) {
       const {pts,widths}=A.pieces.context.roadProfile(u,garage);
       for(let i=1;i<pts.length;i++) add([pts[i-1],pts[i]],Math.max(widths[i],widths[i-1])/2+1.25);
@@ -543,10 +588,20 @@
     for(let i=0;i<p.count;i++) r=Math.max(r,Math.hypot(p.getX(i),p.getZ(i)));
     return r;
   }
+  // Stop the parking pavement at the adjusted cross aisle. The grass
+  // strip between the parking lot and the bend belongs to neither road.
+  function rentalLot(field,outer=false){
+    const lot=field.parking[outer?80:4].p;
+    const edge=path(field.roads[1103],field.roads).slice(-14).reverse()
+      .map(([x,z])=>[x,z+3.75]);
+    // The larger airport parking boundary also covers this same lot.
+    if(outer)return [...lot.slice(0,16),...edge.reverse(),...lot.slice(16)];
+    return [...lot.slice(0,10),...edge,...lot.slice(10)];
+  }
   let network;
   function clear(x,z,r) {
     network ??= index(A.field,A.data);
     return network.clear(x,z,r);
   }
-  A.roads={width,path,eastService,highway,surfaceLane,boulevardCrossings,sections,medians,lampSite,index,clear,radius};
+  A.roads={width,path,rentalLot,eastService,highway,surfaceLane,boulevardCrossings,sections,medians,lampSite,index,clear,radius};
 })();

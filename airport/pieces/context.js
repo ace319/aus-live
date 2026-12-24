@@ -51,12 +51,97 @@
     // Raise the two zebra crossings flush with the sidewalk. The same
     // samples drive the pavement, painted markings and vehicle suspension.
     if(!garage) for(const i of parking.crossings)for(let j=i-1;j<=i+1;j++)tops[j]=6;
-    return {pts,widths,tops};
+    // Preserve the surveyed support stations when the curved exit
+    // replaces the straight stub that used to run into the drum.
+    const lead = garage ? kit.length(pts.slice(0,7)) : 0;
+    if (garage) {
+      for (const list of [pts,widths,tops]) list.splice(0,6);
+      for (let i=0;i<7;i++) widths[i]=6+3.2*i/7;
+    }
+    return {pts,widths,tops,lead};
+  }
+
+  // A single centreline drives the slab, markings, guardrails and traffic.
+  // The footprint and deck height are traced. The turns and grades are
+  // inferred between the upper parking floor and the outbound flyover.
+  function rentalSpiral(u,exit=roadProfile(u,true)) {
+    const hx=-242.75, hz=-383.75, radius=10, steps=64;
+    const roof=parking.rental.level*parking.rental.floors+0.04;
+    const pts=[], tops=[], widths=[];
+    function add(x,z,y,w=6) {
+      pts.push([x,z]); tops.push(y); widths.push(w);
+    }
+    // The approach starts inside the garage on the floor below the
+    // roof. Both ends of the incline meet a flat circulation aisle.
+    const approach=u.resample(u.fillet([[-256,-285],[-225.5,-285],[-225.5,-293]],8,1),1);
+    for(const [x,z] of approach.slice(0,-1))add(x,z,roof-parking.rental.level);
+    const well=pts.length;
+    for(let i=0;i<=49;i++){
+      const t=i/49;
+      const rise=t<0.1 ? 5*t*t : t>0.9 ? 0.9-5*(1-t)**2 : t-0.05;
+      add(-225.5,-293-i,roof-parking.rental.level*(1-rise/0.9),7.96);
+    }
+    const landing=pts.length-1;
+    for(let i=1;i<=22;i++) add(-225.5,-342-i,roof,7.96-1.96*Math.min(1,i/16));
+    const bend=pts.length-1;
+    for(let i=1;i<=16;i++){
+      const a=i*Math.PI/32;
+      add(-235.25+9.75*Math.cos(a),-364-9.75*Math.sin(a),roof);
+    }
+    const entry=pts.length;
+    const turns=2.5*steps;
+    for(let i=0;i<=turns;i++){
+      const a=Math.PI*(0.5+2*i/steps), t=i/turns;
+      // Short grade transitions at both tangencies, uniform pitch between.
+      const ease=t<0.05 ? t*t*10 : t>0.95 ? 0.95-10*(1-t)**2 : t-0.025;
+      add(hx+radius*Math.cos(a),hz+radius*Math.sin(a),roof-(roof-exit.tops[0])*ease/0.95);
+    }
+    const bottom=pts.length-1;
+    const [x,z]=exit.pts[0], [nx,nz]=exit.pts[1];
+    for(let i=1;i<=30;i++){
+      const t=(i-10)/20, f=1-t;
+      const cubic=(a,b,c,d)=>f**3*a+3*t*f*f*b+3*t*t*f*c+t**3*d;
+      // Leave a tangent for the fork, then ease into the elevated road.
+      if(i<=10)add(hx+i,hz-radius,exit.tops[0]);
+      else add(cubic(hx+10,hx+17,x-7,x),cubic(hz-radius,hz-radius,z-7*(nz-z)/(nx-x),z),exit.tops[0]);
+    }
+    // Identical end normals keep both slab edges flush at the join.
+    pts[pts.length-2]=[x-1,z-(nz-z)/(nx-x)];
+    // The outside lane leaves at the flyover. The inside lane continues
+    // another two turns to the one-way exit at grade. Keep the fork level
+    // until the two lanes clear each other, then ease into an 8% slope.
+    const lower={pts:[],tops:[],widths:[],steps,end:2*steps};
+    const push=(x,z,y)=>{lower.pts.push([x,z]);lower.tops.push(y);lower.widths.push(6);};
+    for(let i=0;i<=lower.end;i++){
+      const a=2*Math.PI*i/steps, d=Math.max(0,i-10), length=lower.end-10;
+      const run=d<4 ? d*d/8 : d>length-4 ? length-4-(length-d)**2/8 : d-2;
+      push(hx+radius*Math.sin(a),hz-radius*Math.cos(a),0.026+(tops[bottom]-0.026)*(1-run/(length-4)));
+    }
+    for(let i=1;i<=22;i++){
+      const t=i/22;
+      push(hx+21.45*t,hz-radius+1.95*smooth(t),0.026);
+    }
+    return {hx,hz,pts,widths,tops,well,landing,bend,entry,bottom,steps,lower};
+  }
+  // The north aisle is the through route to the spiral. The return
+  // aisle comes back between two parking banks on the eastern roof.
+  function rentalRoof(u){
+    const north=-373.75;
+    const line=u.fillet([[-207.5,north],[-207.5,-285],[-172.7,-285],
+      [-172.7,north],[-235.25,north]],11,1);
+    return u.resample(line,1);
   }
   // Use the mapped garage footprints and one-way road vertices. Elevations
   // between the curb, garage decks and street approaches are approximate.
   const parking={
     red:3.2, blue:3.7,
+    // One footprint and level spacing across the former x=-300 seam.
+    rental:{
+      level:3.8, floors:5,
+      outline:[[-425,-377],[-300,-375],[-254,-373.9],[-236,-367],[-216.5,-367],
+        [-216.5,-377],[-155,-377],[-155,-277],[-201.5,-276.5],[-234,-259.5],[-425,-259]],
+      well:[[-229.5,-342],[-221.5,-342],[-221.5,-293],[-229.5,-293]]
+    },
     crossings:[94,130], // centre stations on the resampled departures deck
     blueWalks:[-562,-482],
     blueDoors:[-713.7,-655.4,-606,-556.8,-508.6,-461.6],
@@ -75,7 +160,10 @@
     // Keep the pedestrian routes and garage thresholds open on each floor.
     function passage(key,[x,z],margin=0){
       const close=(a,b)=>Math.abs(a-b)<3.25+margin;
-      if(key==='West')return (x>-363-margin && x<-333+margin && close(z,-364)) || (x< -406+margin && close(z,-370.7)) ||
+      if(key==='West')return (x> -230-margin && x< -221+margin && z< -279+margin) ||
+        (x> -261-margin && x< -219+margin && close(z,-285)) ||
+        (x> -227-margin && x< -207+margin && z< -358+margin) ||
+        (x>-363-margin && x<-333+margin && close(z,-364)) || (x< -406+margin && close(z,-370.7)) ||
         (z< -351+margin && (close(x,-356) || close(x,-339)));
       if(key==='Red'){
         return (z<-211+margin && z>-224-margin && x<-317+margin) ||
@@ -200,6 +288,10 @@
 
   // Shift the ramp supports inboard where the lower road passes close
   // to the fascia, keeping the existing cross beams continuous.
+  function innerPier(x,width){
+    // At the first three bents the service drive runs under the edge.
+    return -width/2+(x< -624 ? 2.85 : -1);
+  }
   function outerPier(x,width){
     if(x> -310 && x< -290) return 7.85;
     if(x>=-290 && x< -250) return 9.2;
@@ -305,9 +397,37 @@
     through.departure='through';
     const lanes=[through,...curbTraffic(lane,pull=>upper(-1,pull),
       dropoffs.map(s=>s.x),[3,0,6,2,5,1,7,4],'departure')];
-    lanes.push(lane(garage.pts.map(([x,z],i)=>[x,z,garage.tops[i]]),7,6));
+    const spiral=rentalSpiral(kit,garage);
+    const right=kit.offset(garage.pts,-1.78);
+    const outbound=lane([
+      ...spiral.pts.slice(0,-1).map(([x,z],i)=>[x,z,spiral.tops[i]]),
+      ...garage.pts.map(([x,z],i)=>{
+        const f=smooth((garage.widths[i]-6)/3.2);
+        return [x+f*(right[i][0]-x),z+f*(right[i][1]-z),garage.tops[i]];
+      }),
+      ...kit.fillet(AUS.roads.path(roads[858],roads),7,1.5).slice(1).map(([x,z])=>[x,z,0.015])
+    ],5.2,8);
+    outbound.spiral=true;
+    const {lower,bottom}=spiral;
+    const street=kit.fillet([lower.pts.at(-1),[-211.3,-389.8],...AUS.roads.path(roads[983],roads)],7,1.5);
+    const local=lane([
+      ...spiral.pts.slice(0,bottom).map(([x,z],i)=>[x,z,spiral.tops[i]]),
+      ...lower.pts.map(([x,z],i)=>[x,z,lower.tops[i]]),
+      ...street.slice(1).map(([x,z])=>[x,z,0.024])
+    ],5.2,7);
+    local.rental='Rental street exit';
+    // Alternate destinations every eight seconds. Spacing stays constant
+    // throughout the shared approach even though the exits differ in length.
+    for(const route of [outbound,local]){
+      const split=route.distances[bottom], turn=split/route.speed;
+      route.period=16*route.count;
+      route.phase=i=>i*16+(route===local?8:0);
+      route.distance=t=>t<turn ? t*route.speed :
+        split+(route.length-split)*(t-turn)/(route.period-turn);
+      lanes.push(route);
+    }
     for (const car of exitCars(roads)) {
-      if (car.index===807 || car.index===1417) continue; // joined to the terminal roads
+      if (car.index===807 || car.index===1417 || car.index===983) continue; // joined to the terminal roads
       const pts=kit.offset(AUS.roads.path(roads[car.index],roads),car.offset);
       const route=lane(pts.map(([x,z])=>[x,z,0.015]),car.index===1417 ? 8 : 5,1);
       route.start=car.station;
@@ -335,8 +455,8 @@
     return lanes;
   }
   AUS.pieces.context = {
-    exitCars, terminalTraffic, dropoffs, lowerRoads, arrivalProfile, outerPier,
-    roadProfile, garageLinks, parking, parkingPlan,
+    exitCars, terminalTraffic, dropoffs, lowerRoads, arrivalProfile, innerPier, outerPier,
+    roadProfile, rentalSpiral, rentalRoof, garageLinks, parking, parkingPlan,
     isTerminalBridge: r => (r.bridge || r.layer > 0) && (r.name === 'Presidential Boulevard' || r.kind === 'secondary_link')
       && r.p.every(([x,z]) => x > -660 && x < -200 && z > -110 && z < -60),
     onDeck(p, clearance = 0) {
@@ -375,32 +495,6 @@
         g.strokeStyle = 'rgba(25,25,27,0.5)'; g.lineWidth = 1.2;
         for (let i = 0; i < 7; i++) { let x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { x += (r() - 0.5) * 60; y += (r() - 0.3) * 40; g.lineTo(x, y); } g.stroke(); }
       });
-      /* one bay of an open parking level: slab edge on top, the dark opening, the guard wall below, a column */
-      const paintFacade = (glow) => (g, w, h) => {
-        const r = kit.rand(21);
-        if (glow) {
-          g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-          for (let i = 0; i < 5; i++) { const x = w * (0.16 + 0.18 * i) + r() * 12, y = h * 0.14, gr = g.createRadialGradient(x, y, 0, x, y, 30); gr.addColorStop(0, 'rgba(255,214,150,0.95)'); gr.addColorStop(0.25, 'rgba(255,186,110,0.4)'); gr.addColorStop(1, 'rgba(255,180,100,0)'); g.fillStyle = gr; g.fillRect(x - 30, y - 30, 60, 60); }
-          const gr = g.createLinearGradient(0, h * 0.05, 0, h * 0.63); gr.addColorStop(0, 'rgba(255,190,120,0.16)'); gr.addColorStop(1, 'rgba(255,190,120,0.02)'); g.fillStyle = gr; g.fillRect(0, h * 0.05, w, h * 0.58);
-          g.fillStyle = '#000'; g.fillRect(0, h * 0.63, w, h * 0.37); g.fillRect(0, 0, w * 0.07, h); g.fillRect(0, 0, w, h * 0.05);
-          return;
-        }
-        const gr = g.createLinearGradient(0, 0, 0, h * 0.63); gr.addColorStop(0, '#0d0f12'); gr.addColorStop(1, '#2a2d30'); g.fillStyle = gr; g.fillRect(0, 0, w, h * 0.63);
-        g.fillStyle = 'rgba(70,72,74,0.5)'; for (let i = 0; i < 6; i++) g.fillRect(0, h * (0.06 + i * 0.012), w, 1);   // ceiling tees
-        for (let i = 0; i < 4; i++) { g.fillStyle = ['rgba(150,155,160,0.28)', 'rgba(60,64,70,0.5)', 'rgba(170,170,165,0.25)', 'rgba(110,40,36,0.3)'][i]; const x = w * (0.12 + 0.22 * i) + r() * 20; g.fillRect(x, h * 0.5, 74, h * 0.13); g.fillRect(x + 12, h * 0.44, 46, h * 0.07); }   // parked cars seen over the guard wall
-        for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(255,214,160,0.9)'; g.fillRect(w * (0.16 + 0.18 * i) - 5, h * 0.13, 10, 3); }
-        g.fillStyle = '#cdc6ba'; g.fillRect(0, 0, w, h * 0.05); g.fillRect(0, h * 0.63, w, h * 0.37); g.fillRect(0, 0, w * 0.07, h);
-        speckle(g, w, h * 0.05, 300, r, ['#b9b2a6', '#dad4c9'], 0.2, 0.5);
-        g.save(); g.beginPath(); g.rect(0, h * 0.63, w, h * 0.37); g.clip();
-        speckle(g, w, h, 5000, r, ['#b9b2a6', '#dad4c9', '#c2bbaf'], 0.2, 0.5);
-        for (let i = 0; i < 14; i++) { const x = r() * w, len = 20 + r() * 60, s = g.createLinearGradient(0, h * 0.63, 0, h * 0.63 + len); s.addColorStop(0, 'rgba(60,52,44,0.25)'); s.addColorStop(1, 'rgba(60,52,44,0)'); g.fillStyle = s; g.fillRect(x, h * 0.63, 3 + r() * 8, len); }
-        g.restore();
-        g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(0, h * 0.63, w, 3); g.fillRect(0, h * 0.05, w, 4);
-        g.strokeStyle = 'rgba(40,36,30,0.4)'; g.lineWidth = 2;
-        for (const x of [0.07, 0.38, 0.69]) { g.beginPath(); g.moveTo(w * x, h * 0.63); g.lineTo(w * x, h); g.stroke(); }
-        g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(w * 0.07 - 2, h * 0.05, 3, h * 0.58);
-      };
-      const tFacade = tex(512, 256, paintFacade(false)), tFacadeGlow = tex(512, 256, paintFacade(true));
       const tSiding = tex(256, 256, (g, w, h) => {          // ribbed metal wall panel, ribs upright
         const r = kit.rand(31);
         for (let x = 0; x < w; x += 16) { const gr = g.createLinearGradient(x, 0, x + 16, 0); gr.addColorStop(0, '#f2f2f0'); gr.addColorStop(0.45, '#e2e2df'); gr.addColorStop(0.55, '#b9b9b6'); gr.addColorStop(0.75, '#cfcfcc'); gr.addColorStop(1, '#f2f2f0'); g.fillStyle = gr; g.fillRect(x, 0, 16, h); }
@@ -464,11 +558,6 @@
         g.globalAlpha = 1;
         for (let i = 0; i < 1500; i++) { const a = r() * 2 * PI, d = Math.pow(r(), 0.7) * 235, x = w * 0.75 + Math.cos(a) * d, y = h / 2 + Math.sin(a) * d; leaf(x, y, 5 + r() * 11, greens[(r() * greens.length) | 0]); }
       });
-      const tHatch = kit.canvasTexture(128, 128, (g, w, h) => {
-        g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(214,214,208,0.8)'; g.lineWidth = 12;
-        for (let k = -h; k < w + h; k += 64) { g.beginPath(); g.moveTo(k, h); g.lineTo(k + h, 0); g.stroke(); }
-      }, { repeat: [1, 1] });
-      const tLanes = kit.canvasTexture(128, 16, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(222,222,216,0.85)'; g.fillRect(0, 0, 6, h); }, { repeat: [1, 1] });
       const tFan = kit.canvasTexture(256, 256, (g, w, h) => {
         g.clearRect(0, 0, w, h); g.fillStyle = '#17191b'; g.beginPath(); g.arc(128, 128, 126, 0, 2 * PI); g.fill();
         g.fillStyle = '#d6d3c8';
@@ -495,7 +584,6 @@
       const M = {
         concrete: std({ map: tConcrete }),
         asphalt: std({ map: tAsphalt, roughness: 0.95 }),
-        facade: std({ map: tFacade, emissiveMap: tFacadeGlow, emissive: 0xffffff, emissiveIntensity: 0.85 }),
         siding: std({ map: tSiding, roughness: 0.6, metalness: 0.25 }),
         seam: std({ map: tSeam, roughness: 0.5, metalness: 0.35 }),
         membrane: std({ map: tMembrane }),
@@ -505,8 +593,6 @@
         metal: std({ roughness: 0.42, metalness: 0.8 }),
         chain: std({ map: tChain, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.6, alphaTest: 0.04 }),
         wire: std({ map: tWire, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.6, alphaTest: 0.04 }),
-        hatch: std({ map: tHatch, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
-        lanes: std({ map: tLanes, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
         fan: std({ map: tFan, alphaTest: 0.5 }),
         sign: std({ map: tSign, roughness: 0.6, alphaTest: 0.5, side: THREE.DoubleSide }),
         lamp: new THREE.MeshStandardMaterial({ color: 0x2a2620, emissive: 0xffe9c4, emissiveIntensity: 3.2, roughness: 0.4 }),
@@ -644,66 +730,99 @@
       const rectPts = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
       const footprints = [];                       // outlines that trees must stay out of
       const B = {
-        concrete: bucket(M.concrete), asphalt: bucket(M.asphalt), facade: bucket(M.facade), siding: bucket(M.siding), seam: bucket(M.seam),
+        concrete: bucket(M.concrete), asphalt: bucket(M.asphalt), siding: bucket(M.siding), seam: bucket(M.seam),
         membrane: bucket(M.membrane), office: bucket(M.office), portable: bucket(M.portable), paint: bucket(M.paint), metal: bucket(M.metal),
-        chain: bucket(M.chain, { cast: false, order: 3 }), wire: bucket(M.wire, { cast: false, order: 3 }), hatch: bucket(M.hatch, { cast: false, order: 2 }),
-        lanes: bucket(M.lanes, { cast: false, order: 1 }), fan: bucket(M.fan, { cast: false }), sign: bucket(M.sign), lamp: bucket(M.lamp, { cast: false }),
+        chain: bucket(M.chain, { cast: false, order: 3 }), wire: bucket(M.wire, { cast: false, order: 3 }),
+        fan: bucket(M.fan, { cast: false }), sign: bucket(M.sign), lamp: bucket(M.lamp, { cast: false }),
       };
       const lampsBig = [], lampsSmall = [];        // where glows go: floodlight heads, street light lenses
 
-      /* ================================================================== the newer garage with its open deck
-         Outline traced on the photo. Its shadow reaches 19 m north of the north face: six levels of 3.17 m.
-         Cut at the slice's west edge, x = -300. */
-      const GH = 19, GP = 1.1;
-      const garage = [[-300, -375], [-254, -375], [-236, -367], [-216.5, -367], [-216.5, -377], [-155, -377], [-155, -277], [-201.5, -276.5], [-234, -259.5], [-300, -259]];
-      const well = rectPts(-229.5, -342, -221.5, -293);
+      // Landside builds all rental parking floors. Only the ramp, its
+      // approach and the exposed parapets beside the roof opening live here.
+      const garage=parking.rental.outline, GH=parking.rental.level*parking.rental.floors;
       footprints.push(garage);
       {
-        const sg = Math.sign(area2(garage)) || 1;
-        // Leave both mapped ground lanes open under the rental decks.
-        const level=GH/6;
-        walls(B.facade,garage,level,GH,9,level);
-        walls(B.facade,[[-207.5,-377],...garage.slice(6),...garage.slice(0,3),[-225.7,-367]],
-          0,level,9,level,{closed:false});
-        walls(B.facade,[[-218.4,-367],garage[3],garage[4],[-215,-377]],0,level,9,level,{closed:false});
-        const lobby=[[-226,-367],[-226,-355],[-205,-355],[-205,-377]];
-        walls(tint(B.concrete,'#665f56'),lobby,0,level,4,level,{closed:false,both:true});
-        cap(tint(B.asphalt,'#83888b'),lobby,0.012,6);
-        cap(B.concrete,lobby,level,4,{down:true});
-        tint(B.concrete, '#e9e4da');
-        thickWall(B.concrete, kit.offset(garage, -0.17 * sg, true), GH - 0.02, GH + GP, 0.3, 3, { closed: true });
-        thickWall(B.concrete, kit.offset(well, 0.2 * (Math.sign(area2(well)) || 1), true), GH - 3.2, GH + GP, 0.3, 3, { closed: true });
-        tint(B.asphalt, '#c2c4c5'); cap(B.asphalt, garage, GH, 11, { holes: [well] });
-        tint(B.asphalt, '#77797b'); cap(B.asphalt, well, GH - 3.2, 11);
-        // lane lines the stored cars queue in (2.9 m apart on the photo) and the hatched walkways with the light poles
-        const flatRect = (b, x0, z0, x1, z1, y, tu, tvv) => quad(b, [x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], [0, 1, 0], [[x0 / tu, z1 / tvv], [x1 / tu, z1 / tvv], [x1 / tu, z0 / tvv], [x0 / tu, z0 / tvv]]);
-        for (const r of [[-298.4, -369, -237.6, -289], [-278, -289, -237.6, -262], [-214.6, -371, -159.4, -281]]) flatRect(B.lanes, r[0], r[1], r[2], r[3], GH + 0.012, 2.9, 2.9);
-        for (const r of [[-293.3, -368, -291.2, -289], [-258.5, -368, -256.3, -262], [-240, -366, -237.6, -262], [-206, -370, -203.8, -281], [-171, -370, -168.8, -281], [-236, -366.5, -217, -343], [-234.5, -292.5, -217, -278]]) flatRect(B.hatch, r[0], r[1], r[2], r[3], GH + 0.02, 1.5, 1.5);
-        // stair towers on the east face, a penthouse and the solar array at the southwest corner
-        tint(B.concrete, '#d9d3c6');
-        box(B.concrete, -153.2, 0, -373.4, 3.6, GH + 3.4, 7, 0, 3); box(B.concrete, -153.2, 0, -284.5, 3.6, GH + 3.4, 7, 0, 3);
-        box(B.concrete, -283, GH, -274.5, 4.2, 3.2, 5.2, 0, 3); box(B.concrete, -288, GH, -266, 6, 1.6, 3, 0, 3);
-        tint(B.paint, '#1b2a45'); box(B.paint, -296, GH + 0.9, -275.4, 7.6, 0.1, 7.2, 0, 1, { rx: 0.12, bottom: true });
-        tint(B.metal, '#9a9da0'); for (const x of [-299.2, -292.8]) for (const z of [-278.4, -272.4]) tube(B.metal, [x, GH, z], [x, GH + 0.9, z], 0.05, 5);
-        // the helical ramp at the north side: the photo shows the ramp ring, an open core and fins around the core
-        const hx = -242.75, hz = -383.75, HR = 13.1, hr = 6.9;
-        footprints.push(Array.from({ length: 16 }, (_, k) => [hx + Math.cos(k * PI / 8) * HR, hz + Math.sin(k * PI / 8) * HR]));
-        // The outbound flyover leaves the third ramp turn through an
-        // opening in the drum. Keep the other five levels continuous.
-        const ring=Array.from({length:35},(_,i)=>{
-          const a=(i+3)*PI/20;
-          return [hx+Math.cos(a)*HR,hz+Math.sin(a)*HR];
+        const spiral=rentalSpiral(kit);
+        tint(B.concrete,'#dfdbd1');
+        cap(B.concrete,rectPts(-222.5,-370.75,-216.5,-367),GH+0.17,3);
+        thickWall(B.concrete,[[-222.5,-367],[-216.5,-367],[-216.5,-370.75]],GH-0.35,GH+0.17,0.3,3);
+        thickWall(B.concrete,[[-235.25,-376.56],[-216.5,-376.56]],GH-0.35,GH+0.93,0.36,3);
+        for(const x of [-229.65,-221.35])
+          thickWall(B.concrete,[[x,-293],[x,-342]],GH-parking.rental.level,GH+1.1,0.3,3);
+        thickWall(B.concrete,[[-229.8,-292.85],[-221.2,-292.85]],GH-0.28,GH+1.1,0.3,3);
+        // Turn directly into the eastern parking aisle, centered on the
+        // open strip between the two 5.2 m rows of stalls.
+        const aisle=rentalRoof(kit);
+        const start=aisle.findIndex(([,z])=>z>=-370.75);
+        const lane=aisle.slice(start);
+        lane[0]=[-207.5,-370.75];
+        const left=kit.offset(lane,3),right=kit.offset(lane,-3);
+        cap(tint(B.asphalt,'#96999c'),left.concat(right.reverse()),GH+0.032,9);
+        cap(B.asphalt,[[-243,-376.75],[-235.25,-376.75],[-235.25,-370.75],[-243,-370.75]],GH+0.032,9);
+        for(const side of [1,-1]){
+          const lines=[2.28,2.42].map(d=>kit.offset(lane,d*side));
+          const v=(i,k)=>[lines[k][i][0],GH+0.055,lines[k][i][1]];
+          for(let i=1;i<lane.length;i++){
+            const [x,z]=lane[i];
+            if(side>0 && z<-373.7 && (x<-217 || Math.abs(x+207.5)<3.6))continue;
+            quad(tint(B.paint,side>0?'#efbf52':'#faf8ef'),v(i-1,0),v(i-1,1),v(i,1),v(i,0),[0,1,0]);
+          }
+        }
+        thickWall(tint(B.concrete,'#e5dfd5'),[[-216.5,-370.75],[-222.5,-370.75],[-222.5,-364]],GH-0.35,GH+1.1,0.28,3);
+        const {hx,hz,tops,bend,entry,bottom,steps}=spiral;
+        const ring=Array.from({length:steps},(_,i)=>{
+          const a=i*2*PI/steps;
+          return [hx+13*Math.cos(a),hz+13*Math.sin(a)];
         });
-        for(const [base,height] of [[0,9],[12.6,GH-12.6]])
-          cyl(B.facade,hx,base,hz,HR,HR,height,40,{tu:2*PI*HR/9,tv:level});
-        walls(B.facade,ring,9,12.6,9,level,{closed:false});
-        cap(tint(B.asphalt,'#7d8184'),[[-235,-389],[-227,-389],[-227,-379],[-235,-379]],9,6);
-        tint(B.concrete, '#e9e4da');
-        cyl(B.concrete, hx, GH, hz, HR, HR, GP, 40, { tu: 3, tv: 3 }); cyl(B.concrete, hx, GH, hz, HR - 0.3, HR - 0.3, GP, 40, { tu: 3, tv: 3, inside: true }); disc(B.concrete, hx, GH + GP, hz, HR - 0.3, HR, 40, 3);
-        cyl(B.concrete, hx, GH - 0.3, hz, hr + 0.3, hr + 0.3, GP + 0.3, 32, { tu: 3, tv: 3 }); disc(B.concrete, hx, GH + GP, hz, hr, hr + 0.3, 32, 3);
-        tint(B.concrete, '#8f8b84'); cyl(B.concrete, hx, GH - 7, hz, hr, hr, GP + 7, 32, { tu: 3, tv: 3, inside: true }); disc(B.concrete, hx, GH - 7, hz, 0, hr, 32, 3);
-        tint(B.concrete, '#dcd7cc'); disc(B.concrete, hx, GH, hz, hr + 0.3, HR - 0.3, 40, 3);
-        for (let k = 0; k < 12; k++) { const a = (k / 12) * 2 * PI; box(B.concrete, hx + Math.cos(a) * (hr - 0.8), GH + 0.2, hz + Math.sin(a) * (hr - 0.8), 1.9, 1.0, 0.4, -a, 3); }
+        footprints.push(ring);
+        // Individual columns support every winding, with open exits.
+        disc(tint(B.asphalt,'#898a87'),hx,0.05,hz,0,6.95,steps,5);
+        tint(B.concrete,'#d0cbbf');
+        for(let k=0;k<steps;k+=4){
+          const i=entry+k, a=PI*(0.5+k*2/steps);
+          const post=(r,y)=>box(B.concrete,hx+r*Math.cos(a),0,hz+r*Math.sin(a),
+            0.48,y,0.48,-a,3);
+          post(6.76,tops[i]);
+          // Open portals for the tangents on the south and northeast.
+          if(k>4 && k<32 || k>=48 && k<=56)post(13.12,tops[i]);
+          // Recessed fixtures beneath the helical slab.
+          if(k%8===0)for(const profile of [spiral,spiral.lower]){
+            const end=profile===spiral ? bottom : profile.end;
+            for(let j=(profile===spiral?entry:0)+k;j<end;j+=steps){
+              if(profile.tops[j]<3.5)continue;
+              const [x,z]=profile.pts[j];
+              box(B.lamp,x,profile.tops[j]-0.46,z,1.25,0.07,0.14,-a,1,{bottom:true});
+            }
+          }
+        }
+        function rampDeck(profile,down){
+          const {pts,tops,widths}=profile;
+          const v=viaduct(pts,widths,tops,{depth:0.38,road:'#96999c',spiral,down});
+          const at=(i,d)=>[pts[i][0]+d*v.nrm[i][0],tops[i]+0.018,pts[i][1]+d*v.nrm[i][1]];
+          for(let i=1;i<pts.length;i++){
+            for(const side of [-1,1]){
+              if(down ? (side===1 && i<=11) || i>profile.end+9 :
+                (side===-1 && ((i>bend && i<entry) || (i>bottom && i<=bottom+12))))continue;
+              const edge=(j,w)=>at(j,side*(widths[j]/2-0.65+w));
+              quad(tint(B.paint,side>0?'#efbf52':'#faf8ef'),edge(i-1,-0.075),edge(i-1,0.075),
+                edge(i,0.075),edge(i,-0.075),[0,1,0]);
+            }
+            if(i>2 && i%16===7 && (down?i>11:Math.abs(i-bottom)>11)){
+              for(const side of [-1,1])
+                quad(tint(B.paint,'#faf8ef'),at(i-1,side*0.82),at(i-1,side*0.46),
+                  at(i,0),at(i,side*0.35),[0,1,0]);
+            }
+          }
+        }
+        rampDeck(spiral,false);
+        rampDeck(spiral.lower,true);
+        for(const [x,z,dx,dz] of [[-186,-373.75,-1,0],[-198,-373.75,-1,0],
+          [-207.5,-349,0,1],[-207.5,-317,0,1],[-190,-285,1,0],
+          [-172.7,-314,0,-1],[-172.7,-349,0,-1]]){
+          const point=(d,w)=>[x+dx*d-dz*w,GH+0.052,z+dz*d+dx*w];
+          for(const side of [-1,1])quad(tint(B.paint,'#faf8ef'),point(-1,side*0.9),
+            point(-1,side*0.5),point(0.5,0),point(0.5,side*0.4),[0,1,0]);
+        }
       }
 
       // The full Red Garage, including the part east of the detail seam,
@@ -726,7 +845,15 @@
       /* ================================================================== the utility yard east of the garage */
       {
         tint(B.concrete, '#cfc8b9');
-        thickWall(B.concrete, [[-155, -362.5], [-127.75, -362.5], [-104, -325], [-106, -322.8], [-124, -313.75], [-155, -313.75]], 0, 3.2, 0.25, 3);
+        // Paved equipment court. The public road runs outside the fence,
+        // with a recessed opening to the service yard between the walls.
+        const court=[[-155,-362.5],[-140,-362.5],[-116.5,-322.5],[-125,-314],[-155,-314]];
+        cap(tint(B.asphalt,'#adafac'),court,0.031,8);
+        thickWall(B.concrete,[court[0],court[1],[-132,-349]],0,1.35,0.26,3);
+        thickWall(B.concrete,[[-127.4,-341.2],...court.slice(2)],0,1.35,0.26,3);
+        cap(tint(B.asphalt,'#888b90'),[[-137,-348],[-130,-336],[-121,-341],[-127,-352]],0.032,6);
+        for(const [x,z] of [[-132,-349],[-127.4,-341.2]])
+          cyl(tint(B.paint,'#efbc35'),x,0,z,0.16,0.16,1.55,8,{top:true});
         tint(B.office, '#ffffff'); walls(B.office, rectPts(-155.25, -342.25, -145.25, -330), 0, 5.6, 5, 5.6);
         cap(B.membrane, rectPts(-155.25, -342.25, -145.25, -330), 5.6, 24);
         tint(B.concrete, '#e3ded3'); thickWall(B.concrete, rectPts(-155.1, -342.1, -145.4, -330.15), 5.58, 6.0, 0.25, 3, { closed: true });
@@ -1127,12 +1254,18 @@
       function viaduct(pts, widths, tops, o = {}) {
         const nrm = kit.offset(pts, 1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]), depth = o.depth || 1.3;
         const Lp = pts.map((p, i) => [p[0] + (nrm[i][0] * widths[i]) / 2, p[1] + (nrm[i][1] * widths[i]) / 2]), Rp = pts.map((p, i) => [p[0] - (nrm[i][0] * widths[i]) / 2, p[1] - (nrm[i][1] * widths[i]) / 2]);
+        // The two flat fork surfaces meet on one edge. Avoid drawing
+        // duplicate asphalt and a concrete seam across the through lane.
+        if(o.down){
+          for(let i=0;i<=10;i++)Lp[i][1]=o.spiral.hz-7;
+          Lp[0]=Rp[0].slice();
+        }
         let run = 0;
         for (let i = 0; i < pts.length - 1; i++) {
           const j = i + 1, len = kit.dist(pts[i], pts[j]), v0 = run / 10, v1 = (run + len) / 10; run += len;
           // Match the asphalt at the foot of the concrete ramp.
           tint(B.asphalt,o.road || '#8e9091');
-          if(i>pts.length-17){
+          if(!o.spiral && i>pts.length-17){
             const t=smooth((i-pts.length+17)/14), dark=lin('#83868b');
             B.asphalt.tint=B.asphalt.tint.map((v,j)=>v+t*(dark[j]-v));
           }
@@ -1144,13 +1277,38 @@
         tint(B.concrete, '#ddd8ce');
         const solid = tops.map((t) => (t < (o.wallBelow || 0) ? 0 : Math.max(0, t - depth)));      // low parts stand on retaining walls
         for (const [edge, s] of [[Lp, 1], [Rp, -1]]) {
-          thickWall(B.concrete, kit.offset(edge, -0.2 * s), solid, tops.map((t) => t + 0.02), 0.06, 3);                 // fascia or retaining wall
+          const fascia=(a,b)=>thickWall(B.concrete,kit.offset(edge.slice(a,b),-0.2*s),
+            solid.slice(a,b),tops.slice(a,b).map(t=>t+0.02),0.06,3);
+          if(o.down && s>0)fascia(10);
+          else if(o.spiral && !o.down && s<0){
+            fascia(0,o.spiral.bottom+1);
+            fascia(o.spiral.bottom+11);
+          }else fascia(0);
           // The drop-off curb opens onto a sidewalk instead of a barrier.
           const rail = (start,end) => {
             const heights = tops.slice(start,end);
-            thickWall(B.concrete, kit.offset(edge.slice(start,end), -0.22*s), heights.map(t=>t-0.05), heights.map(t=>t+0.86), 0.36, 3);
+            const line=kit.offset(edge.slice(start,end), -0.22*s);
+            thickWall(B.concrete,line,heights.map(t=>t-0.05),heights.map(t=>t+0.86),0.36,3);
+            if(o.curb){
+              const steel=tint(B.metal,'#a9b5be');
+              for(const h of [0.98,1.21])
+                thickWall(steel,line,heights.map(t=>t+h),heights.map(t=>t+h+0.085),0.105,2);
+              line.forEach(([x,z],i)=>box(steel,x,heights[i]+0.84,z,0.1,0.46,0.1,0,1));
+            }
           };
-          if (s < 0 && o.curb) {
+          if(o.spiral){
+            const {well,landing,bend,entry,bottom,lower}=o.spiral;
+            if(o.down){
+              rail(s>0?11:0,lower.end+5);
+            }else{
+              rail(well,landing+1);
+              if(s>0)rail(bend,pts.length);
+              else{
+                rail(entry-1,bottom+1);
+                rail(bottom+12,pts.length);
+              }
+            }
+          } else if (s < 0 && o.curb) {
             rail(0,o.curb[0]+1);
             rail(o.curb[1],pts.length);
           } else if (o.curb) {
@@ -1168,24 +1326,24 @@
         // the lower pickup lanes. Keep the beam above the arrivals canopy.
         const wide = w > 12, depth = wide ? 0.55 : 1.3;
         box(B.concrete, x, top-depth, z, wide ? w+3.8 : w*0.82, depth, 1.7, ry, 3, { bottom: true });
-        for (const k of wide ? [-w/2-1, outerPier(x,w)] : [0]) {
+        for (const k of wide ? [innerPier(x,w), outerPier(x,w)] : [0]) {
           cyl(B.concrete, x+across[0]*k, 0, z+across[1]*k, 0.65, 0.65, top-depth, 14, { tu: 3, tv: 3 });
         }
         pierSpots.push([x, z]);
       }
       {
         for (const garageExit of [false,true]) {
-          const {pts,widths,tops} = garageExit ? roadProfile(kit,true) : boulevard;
+          const {pts,widths,tops,lead} = garageExit ? roadProfile(kit,true) : boulevard;
           const first = pts.findIndex(p=>p[0]>=-582), last = pts.findIndex(p=>p[0]>=-273);
           const v = viaduct(pts,widths,tops,{ wallBelow:4.2, road:garageExit ? '#777b80' : '#dcd8cf', curb:garageExit ? null : [first,last] });
           footprints.push(v.L.concat(v.R.slice().reverse()));
           if (!garageExit) {
             // Continue the service drive to the building. Its curb follows
             // the inside of the bend under the elevated road.
-            const drive = AUS.westDrive;
-            const edge = kit.offset(drive,3.45);
-            cap(tint(B.asphalt,'#bebdba'),edge.concat(kit.offset(drive,-3.45).reverse()),0.023,10);
-            thickWall(tint(B.concrete,'#ebe7df'),edge,0,0.35,0.44,3);
+            const drive = kit.offset(AUS.westDrive,3.45).concat(AUS.westFence.slice().reverse());
+            footprints.push(drive);
+            cap(tint(B.asphalt,'#929599'),drive,0.023,10);
+            thickWall(tint(B.concrete,'#ebe7df'),AUS.westFence,0,0.22,0.3,3);
             // Extend the concourse to the curb and support the canopy posts.
             const walk = v.R.slice(first,last+1).concat([[-269,-64],[-274,-60.5],[-304,-60.5],[-324.5,-59],[-325,-49],
               [-532.9,-44],[-533,-50.4],[-583,-49.4]]);
@@ -1209,7 +1367,7 @@
           // Markings share the same cross sections as the pavement so that
           // lines follow the bends, the changing width and both inclines.
           const point = (i,t) => [v.L[i][0]+(v.R[i][0]-v.L[i][0])*t,tops[i]+0.018,v.L[i][1]+(v.R[i][1]-v.L[i][1])*t];
-          let spacing = 0;
+          let spacing = lead;
           for (let i=1;i<pts.length;i++) {
             const j=i-1;
             const stripe = (a,b,color) => {
@@ -1249,7 +1407,7 @@
               }
             }
             if (i%3===1) {
-              if (!split) stripe(0.5,0.5,'#f6f4e9');
+              if (!split && (!garageExit || widths[i]>8)) stripe(0.5,0.5,'#f6f4e9');
               if (widths[i]>14) for (const t of [0.25,0.75]) stripe(t,t,'#f6f4e9');
             }
             spacing += kit.dist(pts[i],pts[j]);
@@ -1271,11 +1429,13 @@
         const post=(x,y,z,r,h,color)=>cyl(tint(B.paint,color),x,y,z,r,r,h,8,{top:true});
         const stroke=(a,b,y,width,color)=>slab((a[0]+b[0])/2,y,(a[1]+b[1])/2,kit.dist(a,b),0.008,width,color,-Math.atan2(b[1]-a[1],b[0]-a[0]));
         const face=(a,b,c,d,color)=>quad(tint(B.paint,color),a,b,c,d,[0,1,0]);
-        const signs=kit.canvasTexture(1024,512,g=>{
+        const signs=kit.canvasTexture(1024,1024,g=>{
           const entries=[['P   RED GARAGE','#af2f30'],['P   BLUE GARAGE','#164b94'],
             ['↑   Departures','#0c3954'],['↑   Terminal','#0c3954'],
             ['Airport exit   ↑','#16654d'],['↑   Red Garage','#af2f30'],
-            ['↑   Blue Garage','#164b94'],['3    Short Term','#af2f30']];
+            ['↑   Blue Garage','#164b94'],['3    Short Term','#af2f30'],
+            ['↑   Airport Exit','#16654d'],['↱   Local Exit','#205661'],
+            ['Rental Cars','#205661'],['Exit   ↑','#16654d']];
           for(const [i,[label,color]] of entries.entries()){
             const x=i%2*512,z=Math.floor(i/2)*128;
             g.fillStyle=color;g.fillRect(x,z,512,128);
@@ -1287,10 +1447,10 @@
         function panel(x,y,z,angle,id,w=4.4,frame=true){
           const dx=w*Math.cos(angle)/2,dz=-w*Math.sin(angle)/2,h=w/4;
           const X=x+0.111*Math.sin(angle),Z=z+0.111*Math.cos(angle);
-          const u=id%2*0.5,v=1-Math.floor(id/2)*0.25;
+          const u=id%2*0.5,v=1-Math.floor(id/2)*0.125;
           if(frame)slab(x,y-0.05,z,w+0.1,h+0.1,0.21,'#27323b',angle);
           quad(art,[X-dx,y,Z-dz],[X+dx,y,Z+dz],[X+dx,y+h,Z+dz],[X-dx,y+h,Z-dz],
-            [-dz,0,dx],[[u+0.005,v-0.24],[u+0.495,v-0.24],[u+0.495,v-0.01],[u+0.005,v-0.01]]);
+            [-dz,0,dx],[[u+0.005,v-0.121],[u+0.495,v-0.121],[u+0.495,v-0.01],[u+0.005,v-0.01]]);
         }
         const signBridge=(x,z,angle,id,y,width)=>{
           for(const s of [-1,1]) {
@@ -1464,6 +1624,18 @@
             slab(x+0.51*i,1,z-0.011*i,0.3,17.5,0.32,i%3?'#19588c':'#327db3',0);
           if(x===-697 || x===-480)panel(x,13.2,z-0.33,PI,1,9.1);
         }
+        // Direct drivers before they reach the two-way split. Leave
+        // 2.45 m under the boards and hang them from the winding above.
+        for(const [z,id] of [[-394.92,8],[-392.58,9]]){
+          panel(-241.8,11.5,z,-PI/2,id,2.24);
+          post(-241.8,12.05,z,0.045,0.57,steel);
+        }
+        // Yellow reflectors on the nose of the split.
+        for(const i of [0,1,2]){
+          slab(-230.65+i*0.36,9.86,-390.3+i*0.12,0.21,0.08,0.28,yellow,-0.3);
+        }
+        for(const [x,z] of [[-356,-376.65],[-339,-376.4],[-211,-377.3],[-222,-367.3]])
+          panel(x,2.58,z,PI,11,3.25);
         // Recessed light bands line the rental exit doors.
         for(const [x,z] of [[-211.2,-377.3],[-222,-367.3]]){
           slab(x,2.58,z,7.3,0.57,0.48,steel);
@@ -1561,6 +1733,32 @@
         tint(B.paint, '#e9c21f'); for (const p of [a, c]) cyl(B.paint, p[0], 0, p[1], 0.11, 0.11, 2.6, 8, { top: true });
       }
       {
+        chainLink(AUS.westFence,{side:-1,signs:true});
+        // West blast screen as seen from the departures approach. Separate
+        // inclined panels leave a narrow gap above each horizontal stiffener.
+        const bays=kit.resample(AUS.westBlast,2.85);
+        const foot=(i,y,d=0)=>[bays[i][0],y,bays[i][1]+0.44*y+d];
+        thickWall(tint(B.concrete,'#aba89d'),bays,0,0.26,0.78,3);
+        for(let i=0;i<bays.length;i++){
+          const steel=tint(B.metal,'#a3adb1');
+          tube(steel,foot(i,0.1),foot(i,4.85),0.09,6);
+          tube(steel,foot(i,0,-1.8),foot(i,3.45),0.075,5);
+          tube(steel,foot(i,0,-1.8),foot(i,0.2),0.075,5);
+          if(i===0 || i===bays.length-1){
+            tube(steel,foot(i,4.8),foot(i,5.18),0.05,5);
+            const [x,y,z]=foot(i,5.1);
+            cyl(tint(B.paint,'#e13f28'),x,y,z,0.12,0.09,0.23,8,{top:true});
+          }
+          if(!i)continue;
+          for(let row=0;row<4;row++){
+            const low=0.3+row*1.13, high=low+1.06;
+            const panel=tint(B.siding,row%2?'#59656d':'#4b5860');
+            for(const side of [-1,1])
+              quad(panel,foot(i-1,low),foot(i,low),foot(i,high),foot(i-1,high),[0,0,side],
+                [[0,0],[3,0],[3,1],[0,1]]);
+            tube(steel,foot(i-1,high),foot(i,high),0.055,5);
+          }
+        }
         // the low blast fence along the apron's north edge (2 m shadow) and the tall one round the northeast corner
         // (6 to 7 m shadow), with steel posts behind it
         tint(B.concrete, '#c9c4b9'); thickWall(B.concrete, [[-98, -195], [100, -195]], 0, 2.1, 0.25, 3);
@@ -1673,8 +1871,6 @@
           list.push({x,y:0,z,ry:-a});
           lampsSmall.push([x+Math.sin(a)*2.9,10.85,z-Math.cos(a)*2.9]);
         }
-        // on the garage deck: 9 m poles with four heads, standing in the hatched walkways
-        for (const [x, zs] of [[-292, [-362, -325, -288]], [-256, [-363, -327, -288]], [-203, [-369, -338, -303]], [-168, [-369, -340, -304]]]) for (const z of zs) for (let k = 0; k < 4; k++) { list.push({ x, y: GH, z, ry: (k * PI) / 2, sy: 0.82, sz: 0.6 }); lampsSmall.push([x + Math.sin(-(k * PI) / 2) * 1.7, GH + 8.9, z - Math.cos(-(k * PI) / 2) * 1.7]); }
         group.add(kit.instances(toGeometry(pole), M.metal, list));
         const lm = kit.instances(toGeometry(lens), M.lamp, list); lm.castShadow = false; group.add(lm);
       }
@@ -1783,7 +1979,6 @@
           van: car([[-2.9, 0.36], [2.66, 0.36], [2.86, 0.8], [2.76, 1.2], [2.3, 1.24], [-2.9, 1.24]], [[-2.88, 1.23], [2.3, 1.23], [1.84, 2.12], [-2.88, 2.12]], [null, glass, body, body], 1.0, 0.98, [1.7, -1.7], 0.38, (g) => { lights(g, 2.87, -2.91, 1.0, 0.86); g.tint = body; for (const s of [-1, 1]) quad(g, [-2.86, 1.24, s * 0.985], [1.2, 1.24, s * 0.985], [1.2, 2.1, s * 0.985], [-2.86, 2.1, s * 0.985], [0, 0, s]); }),
         };
         const darks = ['#0d0e10', '#17191c', '#1f2226', '#241d1a', '#121c27', '#2a2c2f'], r = kit.rand(8), lists = { sedan: [], suv: [], pickup: [], van: [] }, cols = { sedan: [], suv: [], pickup: [], van: [] };
-        const deck = (p) => (kit.inside(p, garage) ? GH : 0);
         const parkPaint=kit.rand(4005);
         const place = (x, z, hdg, rgb, long) => {
           const lum = 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2], sat = Math.max(...rgb) - Math.min(...rgb), col = new THREE.Color();
@@ -1792,25 +1987,23 @@
           else if (sat < 26) col.set(lum > 128 ? '#b9bcbf' : r() < 0.5 ? '#8c9094' : '#6d7175');
           else col.setRGB(Math.min(1, (rgb[0] / 255) * 1.05), Math.min(1, (rgb[1] / 255) * 1.02), Math.min(1, rgb[2] / 255), THREE.SRGBColorSpace);
           const kind = long ? (lum > 150 ? 'van' : 'pickup') : r() < 0.46 ? 'sedan' : r() < 0.8 ? 'suv' : r() < 0.6 ? 'pickup' : 'sedan';
-          lists[kind].push({ x, y: deck([x, z]), z, ry: PI / 2 - ((hdg + (r() < 0.5 ? 180 : 0)) * PI) / 180, sx: 0.96 + r() * 0.06, sy: 0.97 + r() * 0.06 });
+          lists[kind].push({ x, y: 0, z, ry: PI / 2 - ((hdg + (r() < 0.5 ? 180 : 0)) * PI) / 180, sx: 0.96 + r() * 0.06, sy: 0.97 + r() * 0.06 });
           if(AUS.fleet?.ready){
             const car=lists[kind].pop();
             AUS.fleet.park(x,car.y,z,car.ry,{kind:long?'pickup':'car',color:col,rng:parkPaint,stall:[5.7,2.4]});
           }else cols[kind].push(col);
         };
-        // The aerial contains cars on grass and old access drives. Only
-        // retain positions on a current lot or the rental storage deck.
+        // Landside owns the entire rental garage and its parking rows.
         const lots=ctx.field.parking.map(l=>l.p).concat(ctx.data?.parking||[]);
-        for (const c of CARS) if((kit.inside(c,garage) ||
-          (c[1]>-393 && lots.some(r=>kit.inside(c,r)) && AUS.roads.clear(c[0],c[1],2.5))) &&
-          !kit.inside(c,redGarage) &&
+        for(const c of CARS)if(c[1]>-393 && lots.some(r=>kit.inside(c,r)) &&
+          AUS.roads.clear(c[0],c[1],2.5) && !kit.inside(c,garage) && !kit.inside(c,redGarage) &&
           !(c[0]>-273 && c[0]<-175 && c[1]>-227 && c[1]<-145)) place(c[0], c[1], c[2], [c[3], c[4], c[5]], c[6]);
         const traffic=[], rng=kit.rand(815), fleet=AUS.fleet?.ready ? AUS.fleet : null;
         for (const route of terminalTraffic(kit,ctx.field.roads)) {
           const spacing=route.length/route.count;
           for (let i=0;i<route.count;i++) {
-            const d=route.start ?? (i+0.2+rng()*0.6)*spacing;
-            traffic.push({route,d,id:fleet?.moving({kind:route.garage?'small':'car',rng})});
+            const d=route.phase?.(i) ?? route.start ?? (i+0.2+rng()*0.6)*spacing;
+            traffic.push({route,d,id:fleet?.moving({kind:route.garage||route.spiral||route.rental?'small':'car',rng})});
           }
         }
         // Light 3D reuses one of the parking lot meshes for all moving cars.

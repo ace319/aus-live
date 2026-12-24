@@ -169,6 +169,8 @@
           }
           const centre=!road.oneway && n===lanes/2;
           if(!edge && !centre && !dash) continue;
+          // Keep the entry to the spiral merge clear of shoulder paint.
+          if(road===roads[1742] && ((!edge && j<9) || (n===lanes && j<8)))continue;
           if(centre && run.link && insideOther(pts[j])) continue;
           // At the merge only the bypass carries a dashed divider onward.
           if(road===roads[1400] && !edge && insideOther(pts[j])) continue;
@@ -308,7 +310,7 @@
         fix: new THREE.MeshStandardMaterial({ color: 0xfff1cc, emissive: 0xffe6a8, emissiveIntensity: 0.9, roughness: 0.5 }),
         car: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.45, vertexColors: true }),
       };
-      for (const [k, c, t] of [['Red', '#b43a30'], ['Blue', '#2c5fa6'], ['Yellow', '#d9a91c'], ['West', '#7a8b6a']]) { M['screen' + k] = mk(screenTex(c), { roughness: 0.6, metalness: 0.4, alphaTest: 0.5 }); M['tower' + k] = mk(towerTex(c)); }
+      for (const [k, c, t] of [['Red', '#b43a30'], ['Blue', '#2c5fa6'], ['Yellow', '#d9a91c'], ['West', '#28747c']]) { M['screen' + k] = mk(screenTex(c), { roughness: 0.6, metalness: 0.4, alphaTest: 0.5 }); M['tower' + k] = mk(towerTex(c)); }
       const SIGN = (txt, bg) => new THREE.MeshStandardMaterial({ map: signTex(txt, bg), roughness: 0.5, side: THREE.DoubleSide });
 
       /* ------------------------------------------------------------------ geometry batches, one mesh per material per 500 m tile */
@@ -403,7 +405,15 @@
       const red = byName('Red Garage'), blue = byName('Blue Garage'), yel = byName('Yellow Garage');
       if (red) GAR.push({ k: 'Red', poly: dedupe(red.p), n: 2, lh: parking.red, canopy: 'ns', rampW: 11, name: 'RED GARAGE', signBg: '#a83228' });
       if (blue) GAR.push({ k: 'Blue', poly: dedupe(blue.p), n: 5, lh: parking.blue, canopy: 'ew', rampW: 11, name: 'BLUE GARAGE', signBg: '#244f90' });
-      GAR.push({ k: 'West', poly: [[-425, -377], [-300, -377], [-300, -259], [-425, -259]], n: 5, lh: 3.8, canopy: null, rampW: 11, joinSlice: true, name: 'RENTAL CARS', signBg: '#2b4c62' });
+      const rental=parking.rental;
+      const roofLane=AUS.pieces.context.rentalRoof(kit);
+      function onRoofLane(p,margin){
+        if(p[0]<-258 || p[1]>-271)return false;
+        if(p[1]<-370.75+margin && p[0]>-246-margin)return true;
+        return roofLane.some((q,j)=>j && kit.segDist(p,roofLane[j-1],q)<3+margin);
+      }
+      GAR.push({k:'West',poly:rental.outline,n:rental.floors,lh:rental.level,
+        canopy:null,rampW:11,name:'RENTAL CARS',signBg:'#205661'});
       const garagePolys = GAR.map((g) => g.poly);
       const garRects = [];      // everything on a deck that cars must keep out of: [x0, x1, z0, z1]
       const outward = (poly, a, c) => { const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz) || 1, m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2]; let n = [dz / L, -dx / L]; if (kit.inside([m[0] + n[0] * 0.6, m[1] + n[1] * 0.6], poly)) n = [-n[0], -n[1]]; return n; };
@@ -411,7 +421,7 @@
       for (const G of GAR) {
         const P = G.poly, n = G.n, LH = G.lh, roofY = n * LH, c0 = cent(P), key = G.k;
         const bb = P.reduce((r, p) => [Math.min(r[0], p[0]), Math.max(r[1], p[0]), Math.min(r[2], p[1]), Math.max(r[3], p[1])], [1e9, -1e9, 1e9, -1e9]);
-        const mid = (bb[2] + bb[3]) / 2, rx1 = bb[1] - 12 - (G.joinSlice ? 0 : 6), rx0 = rx1 - 38, rz0 = mid - G.rampW / 2, rz1 = mid + G.rampW / 2;
+        const mid = (bb[2] + bb[3]) / 2, rx1 = key==='West' ? -312 : bb[1]-18, rx0 = rx1 - 38, rz0 = mid - G.rampW / 2, rz1 = mid + G.rampW / 2;
         const ramp = [[rx0, rz0], [rx1, rz0], [rx1, rz1], [rx0, rz1]], okRamp = ramp.every((p) => kit.inside(p, P));
         /* module lines run across z (strips north to south on Red) or across x */
         const uvDeck = G.canopy === 'ew' ? (x,z)=>[(bb[1]-x)/2.6,(z-bb[2])/17.4]
@@ -419,8 +429,10 @@
         cap('deck',P,0.014,{uvf:uvDeck});
         for (let i = 1; i <= n; i++) {
           const y = i * LH;
-          cap('deck', P, y, { holes: okRamp ? [ramp] : [], uvf: uvDeck });
-          cap('under', P, y - 0.45, { holes: okRamp ? [ramp] : [], uv: 6 });
+          const holes=okRamp?[ramp]:[];
+          if(key==='West' && i===n)holes.push(rental.well);
+          cap('deck',P,y,{holes,uvf:uvDeck});
+          cap('under',P,y-0.45,{holes,uv:6});
         }
         /* facade: guard walls on every level above the first, spandrel beams under every slab, roof parapet */
         // Level 3 is the roof of Red. Open its parapet at the two terminal
@@ -431,7 +443,7 @@
           for(const x of parking.blueWalks)portals.push([x,access.redBack(x),roofY]);
           portals.push([-587.6,-214.9,LH],[-318.3,-227.1,LH]);
         }else if(key==='West'){
-          portals.push([-425,-370.7,LH]);
+          portals.push([-425,-370.7,LH],[-225.5,-367,roofY]);
         }else if(key==='Blue'){
           for(const x of parking.blueWalks)portals.push([x,access.blueFront(x),2*LH]);
           for(const x of [-713.5,-655.1,-605.5,-556.5,-503.9])portals.push([x,-354-(x+713.5)*0.021,LH]);
@@ -439,6 +451,7 @@
         function guard(y,h){
           for(let j=0;j<P.length;j++){
             const a=P[j],b=P[(j+1)%P.length],len=kit.dist(a,b);
+            if(key==='West' && y===roofY && a[0]===-216.5 && b[0]===-216.5)continue;
             if(len<0.01)continue;
             const dir=b.map((v,k)=>(v-a[k])/len);
             const at=d=>a.map((v,k)=>v+d*dir[k]);
@@ -482,9 +495,17 @@
         /* stair and elevator towers on the roof, with the colored screens on the facade beside them */
         const edges = []; for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length], L = kit.dist(a, c); if (L > 40) edges.push({ a, c, L }); }
         edges.sort((p, q) => q.L - p.L);
+        // Put the rental identification and stair cores on the visible
+        // north and east faces, clear of both vehicle portals.
+        if(key==='West'){
+          const frontage=[0,6,9].map(i=>({a:P[i],c:P[i+1],L:kit.dist(P[i],P[i+1])}));
+          edges.splice(0,edges.length,...frontage);
+        }
         let towers = 0;
-        for (const e of edges.slice(0, 3)) for (const t of [0.12, 0.88]) {
+        for (const e of edges.slice(0, 3)) for (const t of
+          key==='West' && e.a[0]===-155 ? [0.2,0.82] : [0.12,0.88]) {
           if (towers >= 5) break; const nn = outward(P, e.a, e.c), px = e.a[0] + (e.c[0] - e.a[0]) * t, pz = e.a[1] + (e.c[1] - e.a[1]) * t, cx = px - nn[0] * 5.5, cz = pz - nn[1] * 5.5, ang = Math.atan2(e.c[1] - e.a[1], e.c[0] - e.a[0]);
+          if(key==='West' && onRoofLane([cx,cz],5.8))continue;
           if (!kit.inside([cx, cz], P) || access.passage(key,[cx,cz],6.5) || (key==='Red' && cz>-124 && cx>-570 && cx<-365)) continue; towers++;
           box('tower' + key, cx, cz, 8, 8, roofY, roofY + 3.8, ang, 8); box('concrete', cx, cz, 8.4, 8.4, roofY + 3.8, roofY + 4.2, ang, 8);
           garRects.push([cx - 6, cx + 6, cz - 6, cz + 6]);
@@ -496,7 +517,17 @@
           for (let lv = 0; lv < Math.min(n+1, 5); lv++) for (const sd of [-1, 1]) { const m0 = [px + ux * sd * 10 + nn[0] * 0.08, pz + uz * sd * 10 + nn[1] * 0.08], hw = 1.1;
             if(access.passage(key,m0,hw)) continue;
             quad(Bt('lvl', px, pz), [m0[0] - ux * hw, (lv ? lv * LH : 0.5) + 0.12, m0[1] - uz * hw], [m0[0] + ux * hw, (lv ? lv * LH : 0.5) + 0.12, m0[1] + uz * hw], [m0[0] + ux * hw, (lv ? lv * LH : 0.5) + 0.88, m0[1] + uz * hw], [m0[0] - ux * hw, (lv ? lv * LH : 0.5) + 0.88, m0[1] - uz * hw], flipU ? (lv + 1) / 5 : lv / 5, 0, flipU ? lv / 5 : (lv + 1) / 5, 1); }
-          if (towers === 1 && G.name) { const sg = M['name' + key] || (M['name' + key] = SIGN(G.name, G.signBg)); const m1 = [px + nn[0] * 0.5, pz + nn[1] * 0.5]; quad(Bt('name' + key, px, pz), [m1[0] - ux * 6.5, roofY - 5.2, m1[1] - uz * 6.5], [m1[0] + ux * 6.5, roofY - 5.2, m1[1] + uz * 6.5], [m1[0] + ux * 6.5, roofY - 2.4, m1[1] + uz * 6.5], [m1[0] - ux * 6.5, roofY - 2.4, m1[1] - uz * 6.5], flipU ? 1 : 0, 0, flipU ? 0 : 1, 1); }
+          if ((towers === 1 || (key==='West' && e.a[0]===-155 && t<0.5)) && G.name) { const sg = M['name' + key] || (M['name' + key] = SIGN(G.name, G.signBg)); const m1 = [px + nn[0] * 0.5, pz + nn[1] * 0.5]; quad(Bt('name' + key, px, pz), [m1[0] - ux * 6.5, roofY - 5.2, m1[1] - uz * 6.5], [m1[0] + ux * 6.5, roofY - 5.2, m1[1] + uz * 6.5], [m1[0] + ux * 6.5, roofY - 2.4, m1[1] + uz * 6.5], [m1[0] - ux * 6.5, roofY - 2.4, m1[1] - uz * 6.5], flipU ? 1 : 0, 0, flipU ? 0 : 1, 1); }
+        }
+        if(key==='West'){
+          // Mark the stair core beside the flyover, with vertical fins
+          // matching the open panels on the rest of the parking complex.
+          const x=-180;
+          for(let i=-10;i<=10;i++)
+            box('screenWest',x+i*0.49,-377.32,0.22,0.48,0.25,roofY,0,3);
+          M.nameWest ??= SIGN(G.name,G.signBg);
+          const b=Bt('nameWest',x,-378);
+          quad(b,[x+6.5,14,-377.65],[x-6.5,14,-377.65],[x-6.5,17,-377.65],[x+6.5,17,-377.65],0,0,1,1);
         }
         /* ceiling light fixtures under every slab along the facade; level plaques and the garage name by each tower */
         for (let i = 0; i < P.length; i++) {
@@ -526,6 +557,18 @@
           }
         }
         /* cars: the open and covered rows of the roof deck, and the rows beside the facade on every level below */
+        if(key==='West'){
+          // Twin fixtures stand in the strips between the parking banks.
+          for(let row=1;row<=14;row+=2)for(const z of [-349,-294]){
+            const x=bb[0]+17.4*row;
+            if(!kit.inside([x,z],P) || access.passage(key,[x,z],3) || onRoofLane([x,z],0.8) ||
+                garRects.some(([a,b,c,d])=>x>a-2 && x<b+2 && z>c-2 && z<d+2))continue;
+            box('pole',x,z,0.16,0.16,roofY,roofY+7.7,0,1);
+            box('steel',x,z,3.1,0.22,roofY+7.55,roofY+7.77,0,2);
+            for(const side of [-1,1])box('fix',x+side*1.25,z,0.66,0.42,roofY+7.49,roofY+7.56,0,1);
+            posts.push([x,z]);
+          }
+        }
         const th = G.canopy === 'ew' ? PI / 2 : 0;
         const blocked=(p,obstacles)=>obstacles.some(([x,z])=>
           Math.abs(p[0]-x)<(th?1.55:2.93) && Math.abs(p[1]-z)<(th?2.93:1.55));
@@ -534,7 +577,7 @@
         for(let i=0;i<=n;i++){
           const top=i===n;
           cars(stalls(P,{theta:th,edge:true,inset:2.8,y:i*LH||0.016,occ:top?0.64:0.54,
-            skip:p=>skip(p) || (!top && !P.some((a,j)=>kit.segDist(p,a,P[(j+1)%P.length])<=16)) ||
+            skip:p=>skip(p) || (top && key==='West' && onRoofLane(p,2.85)) || (!top && !P.some((a,j)=>kit.segDist(p,a,P[(j+1)%P.length])<=16)) ||
               blocked(p,top?posts:colList),seed:20+i}));
         }
       }
@@ -679,7 +722,7 @@
       function bankCars(i,P,occ){
         const rng=kit.rand(410+i);
         for(const id of banks.get(i)){
-          const line=F.roads[id].p;
+          const line=AUS.roads.path(F.roads[id],F.roads);
           const length=kit.length(line);
           for(let d=6;d<length-5;d+=2.76){
             const {p,dir:[dx,dz]}=kit.at(line,d);
@@ -699,7 +742,8 @@
       const LOTS = { 4: { th: PI / 2, occ: 0.9 }, 5: { th: PI / 2, occ: 0.9 }, 7: { th: 0, occ: 0.9 }, 20: { th: 0, occ: 0.9 }, 51: { th: 0, occ: 0.85 }, 50: { th: 0.35, occ: 0.85 }, 80: { th: PI / 2, occ: 0.88 }, 38: { th: 0.6, occ: 0.5 } };
       const order = F.parking.map((p, i) => i).filter((i) => F.parking[i].kind !== 'carports' && inZone(cent(F.parking[i].p)) && F.parking[i].p.length >= 4).sort((a, b) => (LOTS[b] ? 1 : 0) - (LOTS[a] ? 1 : 0) || a - b);
       for (const i of order) {
-        const lot = F.parking[i], P = dedupe(lot.p), o = LOTS[i] || {};
+        const lot=F.parking[i], o=LOTS[i]||{};
+        const P=dedupe(i===4||i===80?AUS.roads.rentalLot(F,i===80):lot.p);
         if(banks.has(i)){bankCars(i,P,o.occ); continue;}
         let th = o.th; if (th == null) { let best = 0, ba = 0; for (let j = 0; j < P.length; j++) { const q = P[(j + 1) % P.length], L = kit.dist(P[j], q); if (L > best) { best = L; ba = Math.atan2(q[1] - P[j][1], q[0] - P[j][0]) + PI / 2; } } th = ba; }
         const list = stalls(P, { theta: th, edge: true, inset: 3.2, occ: o.occ || 0.7, seed: 40 + i, skip: (p) => nearRoad(p, 3.2) || inBuilding(p) || (i===80 && measured.some(r=>kit.inside(p,r))) });
@@ -820,6 +864,26 @@
           const batch=Bt('street',...pts[j]);
           tri(batch,a,b,c,uv(a),uv(b),uv(c));
           tri(batch,a,c,d,uv(a),uv(c),uv(d));
+        }
+      }
+      // Concrete curbs follow the two planted islands between the lot
+      // and the rental exit, stopping short of the access intersections.
+      for(const [id,side,start,end] of [[237,1,-338,-151],[237,-1,-325,-146],
+        [1715,1,-325,-251.6],[1716,1,-252,-233],[1742,1,-233,-180.7],[983,1,-181,-162]]){
+        const run=streets.find(r=>r.road===F.roads[id]);
+        const edge=[];
+        for(let i=0;i<run.pts.length;i++){
+          const [x,z]=run.pts[i];
+          if(x<start-0.01 || x>end+0.01 || z<-430)continue;
+          const curb=d=>run.xy(i,side*(run.widths[i]+d));
+          edge.push([curb(0),curb(0.21)]);
+        }
+        for(let i=1;i<edge.length;i++){
+          const [a,b]=edge[i-1],[c,d]=edge[i];
+          const point=([x,z],y)=>[x,y,z];
+          const batch=Bt('panel',...a);
+          quad(batch,point(a,0),point(c,0),point(c,0.15),point(a,0.15),0,0,1,0.2);
+          quad(batch,point(a,0.15),point(c,0.15),point(d,0.15),point(b,0.15),0,0,1,0.2);
         }
       }
       // Batch all the lane lines by tile, including the two garage drives.
@@ -963,7 +1027,7 @@
       }
       // White lane arrows approach the divide and the garage entrances.
       // Place the stem and head in each lane's tangent frame.
-      for (const [id,fromEnd] of [[1405,31],[1403,54],[238,44],[807,82],[1417,82],[805,22],[1428,55],[399,44],[1400,30],[806,27],[294,78],[443,67],[983,64],[991,18],[1290,91],[995,41],[997,107],[1399,48],[1715,82],[858,46],[1104,46],[1779,41]]) {
+      for (const [id,fromEnd] of [[1405,31],[1403,54],[238,44],[807,82],[1417,82],[805,22],[1428,55],[399,44],[1400,30],[806,27],[294,78],[443,67],[983,64],[991,18],[1290,91],[995,41],[997,107],[1399,48],[1715,82],[1715,35],[2198,26],[1742,13],[858,46],[1104,46],[1779,41]]) {
         const run=streets.find(r=>r.road===F.roads[id]);
         if(!run) continue;
         const {pts,lanes}=run;
