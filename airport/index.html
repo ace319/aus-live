@@ -92,7 +92,7 @@
 </div>
 <main id="fail" hidden></main>
 <section id="aircraft-sources" hidden>
-  <p><a href="?flights=live">Live ADS-B</a> shows reported airline positions near Austin. We filter the reports and remove registrations and aircraft addresses before plotting the flights in 3D.</p>
+  <p><a href="?flights=reports">ADS-B only</a> shows reported airline positions near Austin. We filter the reports and remove registrations and aircraft addresses before plotting the flights in 3D.</p>
   <p><strong>Primary and recorded data</strong><br>
     <span id="lol-credit"><a href="https://www.adsb.lol/" target="_blank" rel="noopener">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>)</span> · Every 3 minutes when available.</p>
   <p><strong>Backup feed</strong><br>
@@ -158,6 +158,7 @@ const ORDER = ['ground', 'runway', 'markings', 'terminal', 'bridges', 'vehicles'
 const ONLY = Q.get('only') ? Q.get('only').split(',') : null;      // ?only=ground,runway builds just those
 const HIDE = Q.get('hide') ? Q.get('hide').split(',') : [];        // ?hide=vehicles leaves those out
 const WITH_AIRCRAFT = Q.get('aircraft') !== '0';                   // ?aircraft=0 for an empty apron
+const attempt=AUS.live.automatic(Q)?AUS.live.firstReport():null;
 if (Q.get('hud') === '0') document.body.classList.add('bare');
 if (Q.get('dev') === '1') document.body.classList.add('dev');   // ?dev=1 shows the builder tools: pieces and checking views
 try { await Promise.race([document.fonts.load('600 20px "Hanken Grotesk"'), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* system font is fine */ }
@@ -326,7 +327,9 @@ const kit = AUS.makeKit(THREE);
 AUS.fleet = lite ? null : AUS.makeFleet(THREE);
 const replaySchedule = Q.get('flights') === 'departures';
 const snapshot = replaySchedule || Q.get('flights') === 'snapshot' ? await AUS.flightBoard.read(replaySchedule) : null;
-const live = WITH_AIRCRAFT && Q.get('flights') === 'live';
+const initial=await attempt;
+const live=WITH_AIRCRAFT && (Q.get('flights')==='reports' || !!initial?.data);
+const fallback=!!initial && !live;
 const demo = !snapshot && !live;
 const localDate = new Intl.DateTimeFormat('sv-SE',{ timeZone:'America/Chicago' }).format(new Date());
 const season = Q.has('season') ? Q.get('season') === 'summer' : localDate>='2027-04-11' && localDate<='2027-10-29';
@@ -962,7 +965,7 @@ let last = performance.now(), roadTime = 0;
 const hasPlayback = WITH_AIRCRAFT && (demo || live || (replaySchedule && queue.length > 0));
 let ui = null;
 if (!ortho) {
-  try { ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, turnBy, tiltBy, home: () => home(), zoomBy, groundPoint, requestDraw, setRotateHome, curb: () => { controls.autoRotate=false; show('curb',false); }, lite, software, live, snapshot, switchGate, traffic: hasPlayback ? traffic : null, startAt, season, follow }); }
+  try { ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, turnBy, tiltBy, home: () => home(), zoomBy, groundPoint, requestDraw, setRotateHome, curb: () => { controls.autoRotate=false; show('curb',false); }, lite, software, live, fallback, snapshot, switchGate, traffic: hasPlayback ? traffic : null, startAt, season, follow }); }
   catch (e) { console.error('interface failed', e); }
 }
 
@@ -1124,7 +1127,7 @@ if (finishLandscape) {
   requestDraw();
 }
 if(ui && !ortho && !Q.has('dev')) {
-  AUS.live.start({live,kit,fleet,ui,weather,release:releaseGroup,
+  AUS.live.start({live,initial,kit,fleet,ui,weather,release:releaseGroup,
     build:({spec,livery})=>window.Aircraft.build(THREE,spec,livery,{
       detail:software?0.25:lite?0.32:0.5,merge:!software,retractable:true,software,paintCache
     }),

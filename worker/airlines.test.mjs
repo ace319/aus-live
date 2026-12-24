@@ -190,3 +190,12 @@ test('schedule replay takes the earliest eligible departure at each gate and res
   assert.deepEqual(rows.map(r=>[r.gate,r.type,r.livery,r.flight.ident,r.at]),[['2','b772','ba','BA186',Date.parse(ba.estimatedOut)]]);
   assert.deepEqual(assignments(data),[]);
 });
+
+test('conflicting carriers never send a Southwest flight to an American model',()=>{
+  const conflicting={...arrival,ident:'SWA123',operator:'AA'};
+  assert.deepEqual(assignments(board([conflicting])),[]);
+  const outbound={...conflicting,gateOut:'6',from:'AUS',to:'DFW',scheduledOut:'2026-10-14T12:30Z'};
+  assert.deepEqual(AUS.flightBoard.departures({...board([]),scheduledDepartures:[outbound]}),[]);
+  const [matched]=assignments(board([{...arrival,ident:'SWA123',operator:'WN'}]));
+  assert.equal(matched.livery,'southwest');
+});

@@ -32,7 +32,7 @@ try {
     await p.keyboard.type(q);
     await p.click('.ui-row');
   };
-  await p.goto(url+'?quality=lite&traffic=0',{waitUntil:'domcontentloaded'});
+  await p.goto(url+'?flights=explore&quality=lite&traffic=0',{waitUntil:'domcontentloaded'});
   await ready();
   // Validate the built walls as well as the raw map. A missing west-facing
   // facade can send a portal around the corner and over-rotate the cab.
@@ -94,7 +94,9 @@ try {
   }
   assert(sim.closest>64);
   assert.equal(queries,0);
-  await mode('snapshot');
+  assert.equal(await p.$('.ui-mode option[value=snapshot]'),null);
+  await p.goto(url+'?flights=snapshot&quality=lite',{waitUntil:'domcontentloaded'});
+  await ready();
   assert.equal(await p.$('.ui-feed'),null);
   await search('Dallas');
   assert.match(await p.$eval('.ui-card',el=>el.innerText),/SOUTHWEST/);

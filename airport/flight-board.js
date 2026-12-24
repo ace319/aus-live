@@ -11,6 +11,14 @@
   const codes = { BCS3:'a223', E75L:'e175', E75S:'e175' };
   const maxAge = 90*60*1000;
 
+  // Keep conflicting marketing and operating carriers in search only.
+  function matchingAirline(f) {
+    const ident=clean(f.ident).replace(/\s+/g,'');
+    const prefix=ident.match(/^([A-Z]{3}|[A-Z][A-Z0-9])\d+[A-Z]?$/)?.[1];
+    const carrier=byCode.get(prefix);
+    return carrier && carrier===byCode.get(clean(f.operator)||prefix) ? carrier : null;
+  }
+
   function assignments(board) {
     const now = Date.parse(board?.fetched);
     if (!Number.isFinite(now) || !['AUS','KAUS'].includes(clean(board.airport))) throw Error('Invalid Austin board');
@@ -40,8 +48,7 @@
     for (const [gate,{f,tail}] of occupied) {
       if (!f || !AUS.field.gates.some(g => g.ref === gate)) continue;
       const ident = clean(f.ident).replace(/\s+/g,'');
-      const operator = clean(f.operator) || ident.match(/^([A-Z]{3}|[A-Z][A-Z0-9])(?=\d)/)?.[1];
-      const livery = byCode.get(operator);
+      const livery = matchingAirline(f);
       const code = clean(f.type), type = codes[code] || code.toLowerCase();
       const spec = Object.hasOwn(window.FLEET,type) && window.FLEET[type];
       if (!livery || !spec?.liveries?.[livery]) continue;
@@ -62,7 +69,7 @@
       const gate=clean(f.gateOut).replace(/^0+(?=\d)/,'');
       const out=f.estimatedOut || f.scheduledOut, at=Date.parse(out);
       if (!gate || !Number.isFinite(at) || at<now || at-now>6*3600000 || byGate.get(gate)?.at<=at) continue;
-      const livery=byCode.get(clean(f.operator)), type=codes[clean(f.type)] || clean(f.type).toLowerCase();
+      const livery=matchingAirline(f), type=codes[clean(f.type)] || clean(f.type).toLowerCase();
       byGate.set(gate,{gate,at,livery,type,stand:AUS.gateStands[gate],flight:{
         ident:clean(f.ident), registration:clean(f.registration), to:clean(f.to), out, city:f.toCity, status:f.status, scheduled:f.scheduledOut, estimated:f.estimatedOut
       }});
@@ -71,10 +78,22 @@
       && AUS.field.gates.some(g=>g.ref===row.gate)).sort((a,b)=>a.at-b.at);
   }
 
+  function localDeadline(seconds) {
+    return new Date(Date.now()+seconds*1000).toLocaleString('en-US',{
+      timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'
+    });
+  }
+
   async function read(replay=false) {
     try {
       const r = await fetch('/api/aus-flights', {cache:'no-store',signal:AbortSignal.timeout(12000)});
-      if (!r.ok) throw Error('Board unavailable');
+      if (!r.ok) {
+        const delay=Number(r.headers.get('Retry-After'));
+        const reason=r.status===403?'Private board · Owner access required'
+          : r.status===429 && delay>0?'Daily limit · Try after '+localDeadline(delay)
+          : r.status===429?'Daily limit reached':'FlightAware board unavailable';
+        return {fetched:null,rows:[],replay,reason};
+      }
       const board = await r.json();
       const rows = replay ? departures(board) : assignments(board);
       // Keep the board searchable even when a model, livery or stand is missing.

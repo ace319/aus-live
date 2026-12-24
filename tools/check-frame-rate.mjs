@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 
-const url = new URL('/airport/?quality=full&view=curb&activity=1', process.argv[2] || 'http://127.0.0.1:8787/');
+const url = new URL('/airport/?flights=explore&quality=full&view=curb&activity=1', process.argv[2] || 'http://127.0.0.1:8787/');
 if (!['localhost','127.0.0.1'].includes(url.hostname)) throw Error('Use a local preview');
 const browser = await puppeteer.launch({
   headless: true, pipe: true,

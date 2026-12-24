@@ -17,7 +17,7 @@ try{
    if(!name)return r.continue();
    return r.respond({status:200,contentType:'application/json',body:JSON.stringify({...fixtures[name],nextRefresh:Date.now()+180000})});
  });
- await page.goto('http://127.0.0.1:8795/airport/?flights=live&quality=lite',{waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:8795/airport/?flights=reports&quality=lite',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.__debug?.ui.items.length && window.AUS.wind && document.querySelector('.ui-advisory')?.offsetWidth,{timeout:45000});
  assert.match(await page.$eval('.ui-advisory',e=>e.innerText),/Thunderstorms/);
  assert.equal(await page.evaluate(()=>__debug.scene.fog.density>0 && AUS.wind.speed===11),true);

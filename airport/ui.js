@@ -110,7 +110,7 @@
   function mount(ctx) {
     const { THREE, scene, camera, controls, canvas, field, kit, fly, setInset, home, zoomBy, groundPoint, requestDraw, setRotateHome, traffic, follow } = ctx;
     const Q = new URLSearchParams(location.search);
-    const {snapshot,live} = ctx;
+    const {snapshot,live,fallback} = ctx;
     const schedule = snapshot?.replay;
     const departureURL = new URL(location.href);
     departureURL.search = '?flights=departures';
@@ -118,7 +118,7 @@
     const snapshotTime = snapshot?.fetched ? localTime(snapshot.fetched) : '';
     const modeURL = new URL(location.href);
     for (const key of ['scene','q','pick','hover','flights']) modeURL.searchParams.delete(key);
-    if (!snapshot) modeURL.searchParams.set('flights','snapshot');
+    modeURL.searchParams.set('flights',snapshot?'explore':'snapshot');
     const items = makeItems(THREE, ctx.aircraft);
     const byId = Object.fromEntries(items.map((it) => [it.id, it]));
     for (const it of items) if (it.gate) byId['gate-'+it.gate]=it;
@@ -156,6 +156,7 @@
         <p><strong>KAUS weather</strong> · <a data-weather-source href="https://aviationweather.gov/data/metar/?id=KAUS" target="_blank" rel="noopener">Aviation Weather Center</a><br><span data-metar>Checking conditions…</span></p>
         <p><strong>Airport status</strong> · <a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">FAA</a><br><span data-faa>Checking advisories…</span></p>
         <div data-source-list></div>
+        <p>Auto checks for live aircraft first. If the feed is unavailable, it runs the simulation and checks again when allowed. Choose <a href="?flights=reports">ADS-B only</a> to see feed status or a recorded sample during an outage.</p>
         <p data-status></p>
         <details hidden><summary>Browser message</summary><p></p></details>
         <p><a data-graphics></a> · <a data-software href="?quality=cpu">Software 3D</a></p>
@@ -172,31 +173,31 @@
         <p>A model of Austin-Bergstrom International Airport, built entirely in code and measured from aerial photographs and map data.</p>
         ${traffic && !live && !snapshot ? '<label class="ui-motion"><input type="checkbox" data-auto checked> Automatic gate departures</label>' : ''}
         <p>${live ? 'Select an aircraft in Activity or search for a callsign. Explore offers simulated flights and gate departures.' : schedule ? 'The saved FlightAware board sets the replay times. Simulated flights wait at their gate if another flight needs the same taxiway or runway.' : snapshot ? 'Passenger gates are inferred from actual gate events in one FlightAware snapshot. Aircraft without a matching type and airline are omitted. Cargo and private aircraft remain simulated.' : 'Search 19 airlines, including seasonal service. Simulated gates reflect typical use where known. The shared gate menu lets you change the parked aircraft. Flight numbers and routes in Explore are illustrative.'}</p>
-        ${!schedule ? `<p><a href="${esc(departureURL.href)}">Replay saved FlightAware departures</a></p>` : ''}
-        ${!live && !snapshot ? '<p><a href="?season=summer&pick=gate-2">Summer preview · British Airways 777</a> · <a href="?">Reset gates</a></p>' : ''}
-        <p><a data-switch href="${esc(modeURL.href)}">${snapshot ? 'Return to simulation' : 'View FlightAware snapshot'}</a></p>
+        ${snapshotTime && !schedule ? `<p><a href="${esc(departureURL.href)}">Replay saved FlightAware departures</a></p>` : ''}
+        ${!live && !snapshot ? '<p><a href="?season=summer&pick=gate-2">Summer preview · British Airways 777</a> · <a href="?flights=explore">Reset gates</a></p>' : ''}
+        ${snapshotTime ? `<p>Private board · Contains AeroAPI data © FlightAware LLC ${new Date(snapshot.fetched).getUTCFullYear()}.</p>` : ''}
         <p>Airlines are ranked by <a href="https://austin.widen.net/view/pdf/y8hoqnhepd" target="_blank" rel="noopener">AUS passenger totals, Jan–Oct 2026</a>.</p>
         <p>A personal, open-source project, not connected to the airport or any airline. <a href="https://github.com/Deans-Git-Hub/aus-live" target="_blank" rel="noopener">The code is on GitHub</a>.</p>
       </div>
       <div class="ui-search">
         <div class="ui-field frost">${svg('search')}<input type="search" placeholder="Find a flight, airline or gate" aria-label="Find a flight, airline or gate" autocomplete="off" spellcheck="false"><kbd>/</kbd><button class="ui-clear" aria-label="Clear">${svg('close')}</button>
           <select class="ui-mode" aria-label="Flight data mode">
-            <option value="">Explore</option>
-            <option value="live">Live ADS-B</option>
-            <option value="snapshot">Gate snapshot</option>
-            <option value="departures">Schedule replay</option>
+            <option value="live">${fallback?'Auto · Simulated':live&&Q.get('flights')!=='reports'?'Auto · Live':'Auto'}</option>
+            <option value="explore">Explore</option>
+            <option value="reports">ADS-B only</option>
+            ${snapshot ? '<option value="snapshot">Gate snapshot</option><option value="departures">Schedule replay</option>' : ''}
           </select>
         </div>
-        <div class="ui-hint">${live ? 'Checking airline positions…' : schedule ? 'Schedule replay · ' + esc(snapshotTime) : snapshot ? 'Search the recorded gate assignments' : gateHint()}</div>
+        <div class="ui-hint">${live ? 'Loading live positions…' : snapshot && !snapshotTime ? 'Board unavailable' : schedule ? 'Schedule replay · ' + esc(snapshotTime) : snapshot ? 'Search the recorded gate assignments' : gateHint()}</div>
         <div class="ui-results frost" role="listbox"></div>
       </div>
       <a class="ui-advisory frost" role="status" hidden href="https://nasstatus.faa.gov/" target="_blank" rel="noopener"></a>
-      ${snapshot && !(schedule && traffic) ? `<div class="ui-snapshot frost"><div><b>${snapshotTime ? schedule ? 'FlightAware · Schedule replay' : 'FlightAware snapshot' : 'Snapshot unavailable'}</b><small>${snapshotTime ? esc(snapshotTime) + ' · ' + items.filter(i=>i.flight).length + ' gates shown' : 'No saved board was found.'}</small></div><a href="${esc(modeURL.href)}">Simulation</a></div>` : ''}
+      ${snapshot && !(schedule && traffic) ? `<div class="ui-snapshot frost"><div><b>${snapshotTime ? schedule ? 'FlightAware · Schedule replay' : 'FlightAware snapshot' : 'Snapshot unavailable'}</b><small>${snapshotTime ? esc(snapshotTime) + ' · ' + items.filter(i=>i.flight).length + ' gates shown' : esc(snapshot.reason||'No saved board was found.')}</small></div><a href="${esc(modeURL.href)}">Simulation</a></div>` : ''}
       ${traffic ? `<div class="ui-feed">
         <button class="ui-feed-btn frost" aria-expanded="false" aria-controls="ui-feed-panel">${svg('feed')}<b>Activity</b><span class="n"></span></button>
         <div class="ui-feed-panel frost" id="ui-feed-panel" role="region" aria-label="Activity at the airport">
-          <div class="hd"><div><b>Activity</b><small>${live ? '<span data-reported>Loading positions…</span><span data-feed-credit></span>' : schedule ? 'Schedule replay · Austin time' : 'Simulation · elapsed time'}</small></div><button class="ui-x" aria-label="Close the activity feed">${svg('close')}</button></div>
-          ${live ? '<p class="none" data-no-feed hidden>Aircraft reports are temporarily unavailable. <span data-offline-credit></span><button data-sample>View a recorded sample</button> or <a href="?">open the simulation</a>.</p>' : ''}
+          <div class="hd"><div><b>Activity</b><small>${live ? '<span data-reported>Loading positions…</span><span data-feed-credit></span>' : schedule ? 'Schedule replay · Austin time' : fallback ? 'Simulation · elapsed time<br><span data-next-live>Live positions unavailable</span>' : 'Simulation · elapsed time'}</small></div><button class="ui-x" aria-label="Close the activity feed">${svg('close')}</button></div>
+          ${live ? '<p class="none" data-no-feed hidden>Aircraft reports are temporarily unavailable. <span data-offline-credit></span><button data-sample>View a recorded sample</button> or <a href="?flights=explore">open the simulation</a>.</p>' : ''}
           <div class="sec" data-moving>${live ? 'Reported near AUS' : 'Moving now'}</div><div class="now"></div>
           <div class="sec" ${live?'hidden':''}>Just happened</div><div class="log" ${live?'hidden':''}></div>
         </div>
@@ -216,11 +217,11 @@
       const offline=$('[data-offline-credit]');
       if(offline){
         const link=$('#avio-credit a').cloneNode(true);
-        offline.append('Backup provider · ',link,document.createElement('br'));
+        offline.append('Backup feed from ',link,document.createElement('br'));
       }
     }
     const mode=$('.ui-mode');
-    mode.value=live ? 'live' : schedule ? 'departures' : snapshot ? 'snapshot' : '';
+    mode.value=fallback?'live':live?(Q.get('flights')==='reports'?'reports':'live'):schedule?'departures':snapshot?'snapshot':'explore';
     mode.onchange=()=>{
       const url=new URL(location.href);
       for (const key of ['scene','q','pick','hover','flights','season']) url.searchParams.delete(key);
@@ -504,7 +505,7 @@
         if (m.spots.length) groups.push(['Places', m.spots.slice(0, 5).map(placeRow)]);
         if (!groups.length) {
           const msg = live ? 'No matching aircraft in the latest ADS-B report.' : snapshot ? `No plotted flight matches “${esc(q)}” in this snapshot.`
-            : FLIGHT_NO.test(q) ? 'Open the FlightAware snapshot in About to search recorded flight numbers.'
+            : FLIGHT_NO.test(q) ? 'Explore uses simulated flight numbers. Try an airline or gate.'
             : `Nothing matches “${esc(q)}”. Try an airline, an aircraft type like 737, or a gate number.`;
           note = `<div class="ui-note alert">${svg('info')}<span>${msg}</span></div>`;
         }
@@ -969,7 +970,7 @@
       leaveSearch(); deselect(); noteMoved();
       const steps=[
         ['.ui-field','Find a flight','Search by airline, gate, flight number or city. Select a result to follow the plane. Drag the scene to orbit and scroll or pinch to zoom.'],
-        ['.ui-mode','Choose a data source','Live ADS-B shows reported airline positions. Explore uses simulated flights. Gate snapshot estimates occupancy from recorded events. Schedule replay animates departures from a saved board.'],
+        ['.ui-mode','Choose a data source','Auto shows reported positions when available and switches to labeled simulation during outages. Explore always runs the simulation. ADS-B only keeps the position view open.'],
         ['.ui-feed','Watch the airport','Select an active flight to follow it. Older entries stay in the log after the plane leaves.'],
         ['.ui-search','Find an aircraft',live ? 'Search by callsign or airline to see an observed position.' : 'In Explore, select a parked passenger plane and choose Depart Gate.'],
         ['.ui-map .frame','Jump across the field','The orange wedge shows your view. Blue dots show tracked aircraft. Select a point to move the camera there.'],

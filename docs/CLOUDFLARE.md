@@ -4,7 +4,7 @@ This branch serves the 3D airport, aircraft gallery and flight API from one Work
 
 ## Local checks
 
-Use Node 24 and npm. Run `npm ci`, `npm test` and `npm run dev`. Visit the local address Wrangler prints. The tests use simulated responses and the default flight budget is zero.
+Use Node 24 and npm. Run `npm ci`, `npm test` and `npm run dev`. Visit the local address Wrangler prints. Tests use simulated responses. Leave provider and access credentials unset during development. Run `node tools/check-board-worker.mjs` to exercise eight simultaneous requests against a local AeroAPI fixture in the Workers runtime.
 
 ## Deploy
 
@@ -16,15 +16,15 @@ Invite collaborators from the individual Worker's **Invite** menu. An Editor can
 
 ## Flight data
 
-Explore uses the built-in simulator. Gate snapshot and Schedule replay each read the same-origin `/api/aus-flights` board when selected. The key belongs only in a Worker secret, never in the asset build, GitHub source, chat or a query string. Set it interactively with `npx wrangler secret put FLIGHTAWARE_API_KEY` if needed.
+The public viewer uses free feeds only. The private FlightAware views at `/airport/?flights=snapshot` and `/airport/?flights=departures` use a dated board and never request ADS-B. Mismatched airline codes and unsupported aircraft stay searchable without a model. Keep these views private and separate unless the license permits broader use.
 
-A HEAD request checks configuration without calling FlightAware. The `X-AUS-Flights` header returns `unconfigured` (503), `paused` (204) or `enabled` (204). This check does not test the key with the provider.
+Provision `FLIGHTAWARE_API_KEY` and an independent random 256-bit `AUS_BOARD_ACCESS` value using Wrangler secret prompts. Keep both out of source, URLs and browser storage. The owner's local launcher attaches the latter as a bearer credential only to same-origin GET requests for `/api/aus-flights` from those two views. No FlightAware key is needed on the device.
 
-GET requests stay paused until a key exists and the owner approves a positive `FLIGHTAWARE_DAILY_LIMIT` in `wrangler.jsonc` and deploys the change. FlightAware can charge separately. The limit counts upstream attempts, not dollars. Every location uses the same SQLite Durable Object and a single page of KAUS results per refresh. The cache lasts five minutes for successful responses and one minute for failures. The daily cap resets at midnight UTC. No background polling runs. Set the limit to zero and redeploy to pause the endpoint.
+HEAD checks configuration without a paid call. The `X-AUS-Flights` header returns `unconfigured` (503), `paused`, `private` or `enabled` (204). Public GET requests receive 403 when private. Authorized GET requests share a single Durable Object across regions and query strings. With `FLIGHTAWARE_DAILY_LIMIT` set to 1, one attempt for one KAUS page is allowed per rolling 24 hours. Successes are cached for that window. Failures count too. There is no scheduled refresh. This caps requests, not dollars. Set the limit to zero and redeploy to pause access.
 
 ## Free airport feeds
 
-Choose Live ADS-B in the search menu or open `/airport/?flights=live`. Explore remains the default simulation. The two modes keep separate aircraft and bridge states. The Live ADS-B view uses reported positions only, with a timestamp and no extrapolation between snapshots. It does not infer a gate or connect a bridge. Aircraft may be missing when their transponders are off, the callsign is ambiguous or the airline or aircraft type is unsupported. Primary and recorded positions are from [adsb.lol](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The filtered snapshot is available at `/api/aus-traffic`.
+Auto is the default at `/airport/` and `/airport/?flights=live`. It checks positions first. An outage loads a labeled simulation and Activity shows the retry time. A valid empty report stays live. On a change of source the viewer reloads to clear all aircraft and jet bridges. Choose Explore for continuous simulation or ADS-B only at `/airport/?flights=reports` for reports without automatic simulation. The two modes keep separate aircraft and bridge states. The Live ADS-B view uses reported positions only, with a timestamp and no extrapolation between snapshots. It does not infer a gate or connect a bridge. Aircraft may be missing when their transponders are off, the callsign is ambiguous or the airline or aircraft type is unsupported. Primary and recorded positions are from [adsb.lol](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The filtered snapshot is available at `/api/aus-traffic`.
 
 The backup for this personal project is [AvioADSB](https://avioadsb.org) under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). We filter reports to nearby airline flights and remove registrations and hex addresses. The two providers have independent budgets and caches. The fallback checks the network quota at startup each UTC day. It waits for reset if exhausted. The adsb.lol secret stays on requests to that provider only. Disabling the traffic feed also disables the backup. For commercial use, review [AvioADSB’s terms](https://avioadsb.org/terms) before enabling it.
 
@@ -41,7 +41,7 @@ Cloudflare outbound addresses share an anonymous quota with other customers. The
 
 Set a daily setting to zero or omit it to disable that feed. Each feed uses a separate shared Durable Object. It counts attempts before fetching, caches transient failures for five minutes and respects longer Retry-After delays. An aircraft provider access denial triggers a 24-hour cooldown. The browser stops polling when hidden. HEAD returns the configured state without upstream requests. Worker requests still count separately from upstream quotas. Run `node tools/check-feeds.mjs https://aus-live.aus-live.workers.dev` to check real feeds in a separate browser profile.
 
-If the aircraft service is down, Activity offers an optional dated, airline-only sample. This is a filtered adsb.lol report under ODbL 1.0, available at `/airport/traffic-sample.json`. Opening it requires an explicit click and the viewer replaces it when fresh positions return. Run `node tools/check-sample.mjs` with local Wrangler running on port 8795 to simulate an outage. Run `node tools/check-report-states.mjs` to verify the FAA banner and mobile selection with simulated data.
+In ADS-B only mode during an outage, Activity offers an optional dated, airline-only sample. This is a filtered adsb.lol report under ODbL 1.0, available at `/airport/traffic-sample.json`. Opening it requires an explicit click and the viewer replaces it when fresh positions return. Run `node tools/check-auto.mjs` to verify recovery and `node tools/check-sample.mjs` with local Wrangler running on port 8795 to simulate an outage. Run `node tools/check-report-states.mjs` to verify the FAA banner and mobile selection with simulated data.
 
 ## Verification
 

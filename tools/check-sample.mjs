@@ -1,6 +1,6 @@
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
-const url=new URL('/airport/?flights=live&activity=1',process.argv[2]||'http://127.0.0.1:8795');
+const url=new URL('/airport/?flights=reports&activity=1',process.argv[2]||'http://127.0.0.1:8795');
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,pipe:true,defaultViewport:{width:1360,height:844}});
 try{
  const page=await browser.newPage(),errors=[];

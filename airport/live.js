@@ -13,8 +13,27 @@
     node.replaceChildren(...Array.from(snippet.childNodes,n=>n.cloneNode(true)));
     node.dataset.source=source;
   }
-  function poll(name,seconds,onData,onError) {
-    let timer, busy=false, due=0, failures=0;
+  function automatic(q){
+    if(q.has('dev') || q.get('aircraft')==='0' || q.get('view')==='ortho') return false;
+    if(q.has('flights')) return q.get('flights')==='live';
+    return !['pick','scene','season','hover','only','traffic','introAt'].some(k=>q.has(k));
+  }
+  async function request(name,timeout=12000){
+    const r=await fetch('/api/aus-'+name,{cache:'no-store',signal:AbortSignal.timeout(timeout)});
+    if(!r.ok) throw Object.assign(Error('Unavailable'),{retry:Number(r.headers.get('Retry-After'))||0,limited:r.status===429});
+    const data=await r.json();
+    const serverTime=Date.parse(r.headers.get('date')) || Date.now();
+    if(name==='traffic' && (!Array.isArray(data.aircraft)||!Number.isFinite(data.asOf)||
+        !Number.isFinite(data.nextRefresh)||data.nextRefresh<=serverTime)) throw Error('Missing or stale position report');
+    return {data,received:Date.now(),serverTime};
+  }
+  async function firstReport(){
+    if(document.hidden) return {due:Date.now()};
+    try { return await request('traffic',5000); }
+    catch(err){ return {due:Date.now()+Math.max(300,err.retry||0)*1000}; }
+  }
+  function poll(name,seconds,onData,onError,initial=null) {
+    let timer, busy=false, due=initial?.due||0, failures=0;
     async function check(){
       clearTimeout(timer);
       if(document.hidden || busy) return;
@@ -23,26 +42,27 @@
         return;
       }
       busy=true;
-      let retry=0,limited=false;
+      let report;
       try {
-        const r=await fetch('/api/aus-'+name,{cache:'no-store',signal:AbortSignal.timeout(12000)});
-        retry=Number(r.headers.get('Retry-After'))||0;
-        limited=r.status===429;
-        if(!r.ok) throw Error('Unavailable');
-        const data=await r.json();
-        const serverTime=Date.parse(r.headers.get('date')) || Date.now();
+        let result=initial?.data?initial:null;
+        initial=null;
+        if(result && result.received+result.data.nextRefresh-result.serverTime<=Date.now()) result=null;
+        const {data,received,serverTime}=result||await request(name);
         const wait=(data.nextRefresh-serverTime)/1000;
-        due=Date.now()+1000*(Number.isFinite(wait)?Math.max(10,Math.min(name==='traffic' && data.source==='AvioADSB'?900:seconds,wait)):seconds);
-        onData(data);
+        due=received+1000*(Number.isFinite(wait)?Math.max(10,Math.min(name==='traffic' && data.source==='AvioADSB'?900:seconds,wait)):seconds);
+        report=data;
         failures=0;
       } catch(e) {
+        const retry=e.retry||0,limited=!!e.limited;
         failures++;
         due=Date.now()+1000*Math.max(retry,Math.min(1800,300*2**(failures-1)));
-        onError(retry,limited);
+        onError(retry,limited,due);
       } finally {
         busy=false;
         if(!document.hidden) timer=setTimeout(check,Math.max(100,due-Date.now()+100));
       }
+      // A rendering exception must never be mistaken for a provider outage.
+      if(report) onData(report);
     }
     document.addEventListener('visibilitychange',check);
     check();
@@ -141,7 +161,19 @@
       banner.hidden=true;
       $('[data-faa]').textContent='FAA status unavailable';
     });
-    if(!ctx.live) return;
+    if(!ctx.live){
+      if(ctx.initial){
+        const showRetry=due=>{
+          const label=$('[data-next-live]');
+          if(label) label.textContent='Live positions unavailable · Retry '+time(due);
+        };
+        showRetry(ctx.initial.due);
+        // Reload only on a change of source. Parked models and bridges belong
+        // to the simulation, and must never overlap an observed aircraft.
+        poll('traffic',180,()=>location.reload(),(_,__,due)=>showRetry(due),ctx.initial);
+      }
+      return;
+    }
     const apply=roster(ctx);
     const label=$('[data-reported]');
     const byline=$('[data-feed-credit]');
@@ -183,11 +215,12 @@
     },(retry,limited)=>{
       online=false;
       if(sample) return;
+      if(ctx.initial){ location.reload(); return; }
       apply({aircraft:[]});
       unavailable(true);
       label.textContent=limited && retry>0?'Quota reached · Retry after '+time(Date.now()+retry*1000)
         :retry>1800?'Live positions unavailable':'Checking again automatically';
-    });
+    },ctx.initial);
   }
-  AUS.live={start,model,position,conditions,advisory,time,date,credit};
+  AUS.live={automatic,firstReport,start,model,position,conditions,advisory,time,date,credit};
 })();

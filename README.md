@@ -25,7 +25,7 @@ This is an early, personal project. What exists:
   aerial photographs and checked by laying a render over them.
 - **Gate departures.** Click a parked passenger aircraft and choose **Depart Gate** to follow it
   from pushback through takeoff. A later arrival taxis back to that stand and connects to the bridge.
-  The mode menu beside search also offers a FlightAware gate snapshot and a separate schedule replay. See [flight data setup](docs/FLIGHT-DATA.md) for the API key
+  The private FlightAware view offers a gate snapshot and a separate schedule replay. See [flight data setup](docs/FLIGHT-DATA.md) for the API key
   and the distinction between recorded events and simulated movement.
 
 ![The east gates at dusk](docs/images/airport-apron.png)
@@ -38,9 +38,9 @@ This is an early, personal project. What exists:
 
 Use Node 24 and run `npm ci`, `npm test`, then `npm run dev`. Open the local address Wrangler prints.
 The Worker serves only the public files in `dist/`. Three.js is included locally. The browser can fall back
-to system fonts when offline. Flight requests default to a daily limit of zero.
+to system fonts when offline. Only the private board can spend the single FlightAware request allowed per 24 hours.
 
-- `/airport/` opens Explore. The terminal appears first, then the distant scenery. Try `?quality=lite` for lower power.
+- `/airport/` checks live positions first and switches to a labeled simulation during outages. Use `?flights=explore` for simulation or `?flights=reports` for ADS-B only. The terminal appears first, then the distant scenery. Try `?quality=lite` for lower power.
 - `/airport/?tour=1` opens the optional tour. The question mark and About menu reopen it.
 - `/plane/` shows the aircraft gallery.
 
