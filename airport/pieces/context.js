@@ -375,7 +375,16 @@
         const t=(d-distances[lo])/span, dx=b[0]-a[0], dz=b[1]-a[1], dy=b[2]-a[2];
         return [a[0]+dx*t,a[2]+dy*t,a[1]+dz*t,-Math.atan2(dz,dx),Math.atan2(dy,span)];
       }
-      return {length, speed, count, pose, distances};
+      // The lane is a chain of short straights. Point the car from a spot behind it to a spot ahead, both on the lane,
+      // so the heading and the pitch turn gradually and small kinks in the map do not make it twitch.
+      function steered(d) {
+        const p=pose(d), reach=Math.min(3.6,d,length-d);
+        if(reach<0.4) return p;
+        const a=pose(d-reach), b=pose(d+reach), dx=b[0]-a[0], dz=b[2]-a[2];
+        p[3]=-Math.atan2(dz,dx); p[4]=Math.atan2(b[1]-a[1],Math.hypot(dx,dz));
+        return p;
+      }
+      return {length, speed, count, pose:steered, distances, points};
     }
     const deck = roadProfile(kit,false), garage = roadProfile(kit,true);
     const normal = kit.offset(deck.pts,1);
@@ -422,8 +431,11 @@
       const split=route.distances[bottom], turn=split/route.speed;
       route.period=16*route.count;
       route.phase=i=>i*16+(route===local?8:0);
-      route.distance=t=>t<turn ? t*route.speed :
-        split+(route.length-split)*(t-turn)/(route.period-turn);
+      // Ease from the shared speed to the one that fits this exit.
+      const rest=route.length-split, time=route.period-turn, v=route.speed;
+      const cruise=(rest-2*v*(1-Math.exp(-time/2)))/(time-2*(1-Math.exp(-time/2)));
+      route.distance=t=>t<turn ? t*v :
+        split+cruise*(t-turn)+2*(v-cruise)*(1-Math.exp(-(t-turn)/2));
       lanes.push(route);
     }
     for (const car of exitCars(roads)) {
@@ -549,7 +561,8 @@
         g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(178,184,188,0.95)'; g.lineWidth = 2;
         for (const y of [8, 32, 56]) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); for (let x = 6; x < w; x += 16) { g.beginPath(); g.moveTo(x - 3, y - 4); g.lineTo(x + 3, y + 4); g.moveTo(x + 3, y - 4); g.lineTo(x - 3, y + 4); g.stroke(); } }
       }, { repeat: [1, 1] });
-      const tLeaf = kit.canvasTexture(1024, 512, (g, w, h) => {   // left half: dense foliage. right half: a leafy tuft on clear
+      const LEAN = AUS.LOOK.lean && AUS.trees;   // the lean look takes its trees from the shared builder in landside.js
+      const tLeaf = LEAN ? null : kit.canvasTexture(1024, 512, (g, w, h) => {   // left half: dense foliage. right half: a leafy tuft on clear
         const r = kit.rand(36), greens = ['#2c3a20', '#374726', '#42542c', '#4e6034', '#263219', '#5a6b3b', '#33421f'];
         g.clearRect(0, 0, w, h); g.fillStyle = '#2f3b22'; g.fillRect(0, 0, w / 2, h);
         const leaf = (x, y, s, c) => { g.fillStyle = c; g.save(); g.translate(x, y); g.rotate(r() * PI); g.beginPath(); g.ellipse(0, 0, s, s * 0.5, 0, 0, 2 * PI); g.fill(); g.restore(); };
@@ -596,10 +609,11 @@
         fan: std({ map: tFan, alphaTest: 0.5 }),
         sign: std({ map: tSign, roughness: 0.6, alphaTest: 0.5, side: THREE.DoubleSide }),
         lamp: new THREE.MeshStandardMaterial({ color: 0x2a2620, emissive: 0xffe9c4, emissiveIntensity: 3.2, roughness: 0.4 }),
-        leaf: std({ map: tLeaf, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.95 }),
+        leaf: LEAN ? null : std({ map: tLeaf, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.95 }),
         car: std({ roughness: 0.36, metalness: 0.55, envMapIntensity: 0.9 }),
         sock: new THREE.MeshStandardMaterial({ map: tSock, side: THREE.DoubleSide, roughness: 0.9 }),
       };
+      if (LEAN) for (const m of [M.concrete, M.asphalt]) AUS.curbLight(m);
 
       /* ------------------------------------------------------------------ geometry gathered by material */
       const buckets = [];
@@ -1889,6 +1903,11 @@
         const EXTRA = [[-63, -263, 5.2], [-67.5, -254.5, 5], [-73, -247, 4.6], [-80.5, -240, 5], [-88, -232.5, 4.6], [-106, -209, 5], [-128, -303, 4.4], [-127.5, -292, 3.6], [-117.5, -296.5, 3.6], [-110.5, -303.5, 4], [-103.5, -298.5, 3.8], [-33, -338, 5], [-33.5, -296.5, 4.8], [-45, -283, 6], [37, -300, 6.4], [30, -235, 5.4], [33, -223, 5]];
         const inside = (p) => footprints.some((f) => kit.inside(p, f));
         const all = TREES.concat(EXTRA.filter((e) => !TREES.some((t) => kit.dist(t, e) < (t[2] + e[2]) * 0.6))).filter((t) => !inside(t) && !pierSpots.some((p) => kit.dist(p, t) < 2));
+        // Crowns stay off the garage access lot.
+        const overLot = (x, z, radius) => x<-155 && x>-295 && z<-102 && z>-255 &&
+          parking.lot.some((a,i)=>kit.segDist([x,z],a,parking.lot[(i+1)%parking.lot.length])<radius+1);
+        if (LEAN) group.add(AUS.trees.buildLean(ctx, all.filter(([x, z, r]) => !overLot(x, z, r * 1.2)).map(([x, z, r]) => ({ x, z, r, shrub: r < 2.7 })), Infinity));
+        else {
         const r = kit.rand(5);
         function crown(seed, blobs, cards) {
           const g = raw(), rr = kit.rand(seed), v = new V3();
@@ -1927,8 +1946,7 @@
           const k = R < 2.7 ? 2 : r() < 0.5 ? 0 : 1, clear = k === 2 ? 0.15 : 1.6 + R * 0.22, hgt = (k === 2 ? 0.9 : 1.15) * R;
           const radius=R*1.04*radii[k];
           if (!AUS.roads.clear(x,z,radius)) continue;
-          if(x<-155 && x>-295 && z<-102 && z>-255 &&
-            parking.lot.some((a,i)=>kit.segDist([x,z],a,parking.lot[(i+1)%parking.lot.length])<radius+1)) continue;
+          if (overLot(x,z,radius)) continue;
           lists[k].push({ x, y: clear, z, ry: r() * 6.28, sx: R * 1.04, sy: hgt / 0.92, sz: R * 1.04 });
           tones[k].push([0.78 + r() * 0.3, 0.84 + r() * 0.28, 0.72 + r() * 0.3]);
           if (k !== 2) trunks.push({ x, y: 0, z, ry: r() * 6.28, sx: R * 0.42, sy: clear + hgt * 0.42, sz: R * 0.42 });
@@ -1941,6 +1959,7 @@
         }
         shapes.forEach((g, k) => { if (!lists[k].length) return; const im = kit.instances(g, M.leaf, lists[k]); im.name="Roadside foliage"; tones[k].forEach((t, i) => im.setColorAt(i, new THREE.Color(t[0], t[1], t[2]))); group.add(im); });
         group.add(kit.instances(toGeometry(trunk), M.paint, trunks));
+        }
       }
 
       /* ================================================================== cars
@@ -2034,8 +2053,19 @@
           let slot=0;
           for (let i=0;i<traffic.length;i++) {
             const car=traffic[i], {route}=car;
-            car.d=route.period ? (car.d+dt)%route.period : (car.d+route.speed*dt)%route.length;
-            const [x,y,z,yaw,pitch]=route.pose(route.distance ? route.distance(car.d) : car.d);
+            let at, on=null;   // on: the place on the smoothed lane
+            if(route.period){
+              car.d=(car.d+dt)%route.period; at=route.distance(car.d);
+              if(route.spiral || route.rental) on=(route.line ??= AUS.steer.track(route.points,{ease:3})).pose(route.line.station(at));
+            }
+            else {   // one timetable for the lane: slower through the bends, the same gaps on the straights
+              route.road ??= AUS.steer.road(route.points,route.speed);
+              car.t=((car.t ?? route.road.when(route.road.line.station(car.d)))+dt)%route.road.duration;
+              const s=route.road.at(car.t);
+              at=car.d=route.road.line.raw(s); on=route.road.line.pose(s);
+            }
+            let [x,y,z,yaw,pitch]=route.pose(at);
+            if(on) ({x,z,yaw}=on);
             if(route.arrival || route.departure){
               transform.position.set(x,route.arrival?0.046:y+0.024,z);
               transform.rotation.set(0,yaw,pitch,'YZX');

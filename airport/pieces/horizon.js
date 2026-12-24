@@ -25,6 +25,7 @@
          tan; the airport's own grass is drawn green by the look, so at the fence a green field met a tan one along a
          hard line. Ground that reads as earth or vegetation on the photograph (warmer in red than blue; pavement and
          roofs are gray and are left alone) takes the same green, by the same rule, from its own lightness. */
+      const LEAN = !!(AUS.LOOK && AUS.LOOK.lean), SHEEN = (LEAN && AUS.grassSheen) || '';
       const GL = (AUS.LOOK && AUS.LOOK.grass) || null, GF = (AUS.LOOK && AUS.LOOK.grassFlat) || 0;
       const regreen = (o) => {
         if (!GL) return;
@@ -93,7 +94,7 @@
           else if (h1 < 0.5) { ur = 84 + h1 * 40; ug = 100 + h1 * 30; ub = 62; }
           else if (h1 < 0.86) { const k = (h1 - 0.5) * 2.2; ur = 112 + k * 40; ug = 102 + k * 30; ub = 92 + k * 24; }
           else { ur = 150; ug = 140; ub = 120; }
-          if (hash(Math.floor(x / 380), Math.floor(z / 380)) < 0.07 && us > 0.5) { ur = 178; ug = 174; ub = 164; }
+          if (!LEAN && hash(Math.floor(x / 380), Math.floor(z / 380)) < 0.07 && us > 0.5) { ur = 178; ug = 174; ub = 164; }
           r = mix(r, ur, us); g = mix(g, ug, us); b = mix(b, ub, us);
         }
         const k = 0.9 + 0.2 * n3, e = sm(19000, 26500, Math.hypot(x - FC[0], z - FC[1]));
@@ -147,14 +148,14 @@
       }
       const UP = [0, 1, 0], DOWN = [0, -1, 0];
 
-      /* ---- palettes ---- */
+      /* ---- palettes (the lean look's trees match its oaks in landside.js) ---- */
       const WALL_H = ['#e6dfd2', '#d8cdb8', '#c9b79c', '#b9a78f', '#cfc7bb', '#a9876c', '#d9d2c4', '#bfb4a2'].map(C);
       const WALL_I = ['#cfc9bb', '#bdb7aa', '#d6d2c8', '#b8b2a3', '#c4c0b6'].map(C);
       const WALL_A = ['#b9a78f', '#a98f78', '#c9bfae', '#9c8b78'].map(C);
       const ROOF_S = ['#6d645c', '#5a554f', '#7a6a5c', '#8a5a48', '#4d5057', '#625a52', '#746a60'].map(C);
       const ROOF_F = ['#d8d4cb', '#9a9892', '#6f6f6b', '#b4b8ba', '#c4c0b6'].map(C);
       const CONC = C('#a9a59c'), CONC2 = C('#6d6b66'), ASPH = C('#434346'), LINE = C('#cfcfc8');
-      const TREE_C = ['#3f5130', '#35502f', '#566535', '#6a7a3a', '#4a5a30', '#7d7a3c'].map(C), TRUNK = C('#4a3a2c');
+      const TREE_C = (LEAN ? ['#56602c', '#4a582c', '#5f692f', '#687236', '#565f2d', '#6c6c36'] : ['#3f5130', '#35502f', '#566535', '#6a7a3a', '#4a5a30', '#7d7a3c']).map(C), TRUNK = C('#4a3a2c');
 
       /* ---- trees ---- */
       function addTree(A, x, z, h, r, col, rot) {
@@ -305,7 +306,7 @@
       }
 
       /* ---- tiles ---- */
-      const TS = 750, NTX = 8, NTZ = 11, TPX = 640, S = TPX / TS;
+      const TS = 750, NTX = 8, NTZ = 11, TPX = AUS.LOOK?.tilePx || 640, S = TPX / TS;
       const tiles = new Map();
       for (let tx = 0; tx < NTX; tx++) for (let tz = 0; tz < NTZ; tz++) {
         const x0 = NEAR.x0 + tx * TS, z0 = NEAR.z0 + tz * TS;
@@ -543,6 +544,7 @@
         const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.95, metalness: 0 });
         m.onBeforeCompile = (sh) => {
           sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n diffuseColor *= mix( sampledDiffuseColor, vec4( 1.0 ), step( vMapUv.x, -0.5 ) );\n#endif');
+          if (SHEEN) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif ( vMapUv.x > -0.5 ) ' + SHEEN);
         };
         m.customProgramCacheKey = () => 'horizon-tile';
         return m;
@@ -610,6 +612,8 @@
             sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHzW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHzW = (modelMatrix * vec4( position, 1.0 )).xyz;');
             sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHzW;\nuniform sampler2D hzDetail;')
               .replace('#include <map_fragment>', '#include <map_fragment>\n{ float dd = length( vHzW - cameraPosition ); float fa = 1.0 - smoothstep( 600.0, 6000.0, dd );\n float n1 = texture2D( hzDetail, vHzW.xz / 23.0 ).r, n2 = texture2D( hzDetail, vHzW.xz / 140.0 ).r; diffuseColor.rgb *= mix( 1.0, 0.55 + 0.9 * n1, fa ) * mix( 1.0, 0.75 + 0.5 * n2, fa ); }');
+            // the lean look: the detail at larger scales, one of them turned, so its repeat does not show from the air
+            if (LEAN) sh.fragmentShader = sh.fragmentShader.replace('vHzW.xz / 23.0', 'vHzW.xz / 167.0').replace('vHzW.xz / 140.0', 'mat2( 0.8, 0.6, -0.6, 0.8 ) * vHzW.xz / 1270.0').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + SHEEN);
           };
           m.customProgramCacheKey = () => 'horizon-far';
           return m;
@@ -620,7 +624,9 @@
             lastPaint = performance.now();
           }
           const x0 = FX0 + ti * FT, z0 = FX0 + tj * FT, cxm = x0 + FT / 2, czm = z0 + FT / 2;
-          const res = Math.hypot(cxm - FC[0], czm - FC[1]) < 9500 ? 768 : 384;
+          const away = Math.hypot(cxm - FC[0], czm - FC[1]);
+          if (away > (AUS.LOOK?.farReach || Infinity)) continue;   // beyond this the haze has closed
+          const res = Math.round((away < 9500 ? 768 : 384) * (AUS.LOOK?.farDetail || 1));
           const cv = document.createElement('canvas'); cv.width = cv.height = res;
           const g = cv.getContext('2d'), img = g.createImageData(res, res), d = img.data, o = [0, 0, 0], k = res / FT;
           for (let j = 0; j < res; j++) {

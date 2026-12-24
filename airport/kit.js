@@ -81,9 +81,21 @@
       sunElev: 13, sun: '#ffc48e', sunInt: 3.5, hemiSky: '#c8cde4', hemiGround: '#c69c86', hemiInt: 0.95, fog: '#f3b998', fogMax: 0.0003,
       sky: [[90, '#27508f'], [45, '#4b79b8'], [22, '#8aa6d0'], [11, '#c9bfd0'], [5, '#f2bfa6'], [1.5, '#f8b07c'], [0, '#f5a877'], [-3, '#d49878'], [-25, '#957a6c'], [-90, '#72635c']],
       cloud: '255,214,190,0.42', glow: [[560, '255,150,90,0.4'], [220, '255,190,130,0.6'], [56, '255,236,206,0.95']], grass: [1.35, 1.4, -0.1, 0.62, 0.1], grassFlat: 0.3 },
+    /* The cinematic look. sky is the side of the sky toward the sun and skyAway the side opposite; the haze takes its
+       color from the same two, so the far ground always meets the sky without a line. lean pays for it: an ordinary
+       depth buffer, a smaller and coarser landscape (farReach, farDetail, tilePx) and fewer parked cars (cars).
+       slabEven evens out the concrete, sheen is how much the low sun and the sky show in the pavement. */
+    d: { name: 'Coastal sunset', tone: 'neutral', exposure: 1.2, vib: 0.2, sat: 1.05, contrast: 0.34, lean: true,
+      sunElev: 14, sun: '#ffc08c', sunInt: 5.4, hemiSky: '#b9bfd6', hemiGround: '#b59a86', hemiInt: 0.75, fog: '#f0a58c', fogMax: 0.00015,
+      sky: [[90, '#1f4f94'], [50, '#3a79b8'], [32, '#6fa3cd'], [21, '#a9b6cd'], [13, '#e3b7b0'], [6, '#ffb287'], [0, '#ffc78c'], [-3, '#d9a07a'], [-25, '#8f7666'], [-90, '#6a5f58']],
+      skyAway: [[90, '#1f4f94'], [50, '#2f69a8'], [32, '#4c86bd'], [21, '#7b9fca'], [13, '#a9a6c8'], [6, '#cba6bd'], [0, '#cfa9b4'], [-3, '#a58a92'], [-25, '#7d6e70'], [-90, '#6a5f58']],
+      cloud: '255,214,190,0.42', glow: [[240, '255,170,100,0.26'], [70, '255,196,130,0.34'], [15, '255,240,214,1']], grass: [1.02, 1.25, -0.05, 0.56, 0.08], grassFlat: 0.45,
+      slabEven: 0.35, sheen: 1, relief: 0.55, cars: 0.6, farReach: 14000, farDetail: 1 / 3, tilePx: 384,
+      home: { pos: [262, 88, 214], at: [-330, 1, -60] } },
   };
   const look = typeof location !== 'undefined' && new URLSearchParams(location.search).get('look');
   AUS.LOOK = Object.prototype.hasOwnProperty.call(AUS.LOOKS, look) ? AUS.LOOKS[look] : AUS.LOOKS.a;
+  if (typeof document !== 'undefined') document.body?.classList.toggle('cinematic', !!AUS.LOOK.lean);   // ui.css dresses the interface to match
 
   // The east apron uses explicit stand indices from data.stands, even for
   // gates left empty in the simulation. West stands follow the bridge lines.

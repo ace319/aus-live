@@ -221,6 +221,139 @@
     },
   };
 
+  /* ---------- one draw per aircraft, for the lean look ----------
+     With opts.merge and AUS.LOOK.lean every opaque part becomes one mesh with one standard material. Each vertex
+     carries the number of its part; a small table on the material gives that part its color and finish, so the same
+     geometry serves every livery of a type. The fans turn in the vertex shader and the gear is the last run of
+     triangles, left out when it is up. Paint has a single sharp highlight in place of a clear coat's second layer. */
+  const PARTS = 32, KIND = { plain: 0, body: 1, wing: 2, fin: 3, fan: 4, lamp: 5 };
+  const foldVertex = {
+    '#include <common>': `#include <common>
+      attribute float part;
+      uniform vec4 partColor[ ${PARTS} ], partFinish[ ${PARTS} ];
+      uniform float fanTurn;
+      varying vec2 vPaintUv;
+      flat varying vec4 vPart, vFinish;`,
+    '#include <begin_vertex>': `#include <begin_vertex>
+      vPart = partColor[ int( part + 0.5 ) ];
+      vFinish = partFinish[ int( part + 0.5 ) ];
+      vPaintUv = uv;
+      if ( vPart.a == ${KIND.fan}.0 ) { float c = cos( fanTurn ), s = sin( fanTurn ); vPaintUv = 0.5 + mat2( c, - s, s, c ) * ( uv - 0.5 ); }`,
+  };
+  const foldFragment = {
+    '#include <common>': `#include <common>
+      uniform sampler2D bodyMap, bodyRough, wingMap, finMap, fanMap;
+      uniform float cockpitEnd;
+      varying vec2 vPaintUv;
+      flat varying vec4 vPart, vFinish;`,
+    '#include <map_fragment>': `
+      vec2 paintDx = dFdx( vPaintUv ), paintDy = dFdy( vPaintUv );
+      float paintRough = 1.0, glass = 0.0;
+      diffuseColor.rgb = vPart.rgb;
+      if ( vPart.a == ${KIND.body}.0 ) {
+        diffuseColor.rgb *= textureGrad( bodyMap, vPaintUv, paintDx, paintDy ).rgb;
+        paintRough = textureGrad( bodyRough, vPaintUv, paintDx, paintDy ).g;
+        glass = ( 1.0 - smoothstep( 0.1, 0.22, paintRough ) ) * ( vPaintUv.x < cockpitEnd ? 1.0 : 0.2 );   // cabin windows stay dark, so titles over them read
+      } else if ( vPart.a == ${KIND.wing}.0 ) diffuseColor.rgb *= textureGrad( wingMap, vPaintUv, paintDx, paintDy ).rgb;
+      else if ( vPart.a == ${KIND.fin}.0 ) diffuseColor.rgb *= textureGrad( finMap, vPaintUv, paintDx, paintDy ).rgb;
+      else if ( vPart.a == ${KIND.fan}.0 ) diffuseColor.rgb *= textureGrad( fanMap, vPaintUv, paintDx, paintDy ).rgb;`,
+    '#include <roughnessmap_fragment>': 'float roughnessFactor = vFinish.x * paintRough;',
+    '#include <metalnessmap_fragment>': 'float metalnessFactor = vFinish.y;',
+    '#include <lights_physical_fragment>': `#include <lights_physical_fragment>
+      material.specularColor += 0.07 * glass;`,
+    '#include <lights_fragment_maps>': `#include <lights_fragment_maps>
+      iblIrradiance *= vFinish.z;
+      radiance *= vFinish.w * ( 1.0 + glass );
+      if ( vFinish.w > 1.0 ) {   // paint: the sky shows most along the upper edges, and the apron dulls what faces down
+        float rim = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
+        radiance *= mix( 0.6, 1.0 + rim * rim * rim, smoothstep( -0.5, 0.3, dot( geometryNormal, viewMatrix[ 1 ].xyz ) ) );
+      }`,
+    '#include <tonemapping_fragment>': `#include <tonemapping_fragment>
+      if ( vPart.a == ${KIND.lamp}.0 ) gl_FragColor.rgb = vPart.rgb;`,
+  };
+  const swap = (code, table) => Object.keys(table).reduce((c, k) => c.replace(k, () => table[k]), code);
+
+  /** What a part's own material says, as two rows of the table: color and kind, then roughness, metalness and how
+      strongly it takes the sky's light and the sky's reflection. */
+  function finish(m, kind) {
+    const coat = m.clearcoat || 0, env = m.envMapIntensity === undefined ? 1 : m.envMapIntensity;
+    let rough = m.roughness || 0, shine = env;
+    if (kind === KIND.body) { rough = 0.26; shine = 1.5; }   // times the painted roughness, 0.35 on paint
+    else if (coat >= 0.5) { rough = 0.04 + m.clearcoatRoughness * 0.9; shine = 1.5 * Math.max(env, 0.8); }
+    else if (coat) { rough = 0.3; shine = 0.35; }              // tails stay quieter, so dark liveries keep their color
+    return [m.color.r, m.color.g, m.color.b, kind, rough, m.metalness || 0, env, shine];
+  }
+
+  /** Fold meshes into shared buffers. Returns null when nothing folds; `folded` lists the meshes it used. */
+  function fold(THREE, meshes, gear, maps, cockpitEnd, shapes) {
+    const kindOf = (m) => {
+      if (!m || Array.isArray(m) || m.transparent || m.vertexColors || m.alphaTest) return -1;
+      if (m.isMeshBasicMaterial) return m.map || m.toneMapped ? -1 : KIND.lamp;
+      if (!m.isMeshStandardMaterial) return -1;
+      if (!m.map) return KIND.plain;
+      return m.map === maps.bodyMap ? KIND.body : m.map === maps.wingMap ? KIND.wing : m.map === maps.finMap ? KIND.fin : m.map === maps.fanMap ? KIND.fan : -1;
+    };
+    const parts = new Map(), table = [], runs = [[], [], []];   // runs: no shadow, shadow, gear
+    for (const o of meshes) {
+      const kind = kindOf(o.material), id = kind === KIND.fan ? maps.fanMap : kind === KIND.lamp ? o.material.color.getHex() : o.material;
+      if (kind < 0) continue;
+      if (!parts.has(id)) { if (parts.size === PARTS) continue; parts.set(id, parts.size); table.push(finish(o.material, kind)); }
+      runs[o.parent === gear ? 2 : o.castShadow ? 1 : 0].push([o, parts.get(id)]);
+    }
+    const folded = runs.flat();
+    if (!folded.length) return null;
+    const count = (list, k) => list.reduce((n, [o]) => n + (k === 'index' && o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count), 0);
+    const total = count(folded), index = new (total > 65535 ? Uint32Array : Uint16Array)(count(folded, 'index'));
+    const position = new Float32Array(total * 3), normal = new Float32Array(total * 3), uv = new Float32Array(total * 2), part = new Float32Array(total);
+    let v = 0, i = 0;
+    for (const [o, n] of folded) {
+      const g = o.geometry.clone(), c = g.attributes.position.count;
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.applyMatrix4(o.matrixWorld);
+      position.set(g.attributes.position.array, v * 3); normal.set(g.attributes.normal.array, v * 3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array, v * 2);
+      part.fill(n, v, v + c);
+      if (g.index) for (const k of g.index.array) index[i++] = v + k; else for (let k = 0; k < c; k++) index[i++] = v + k;
+      v += c;
+    }
+    const arrays = { position, normal, uv, part, index }, same = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
+    let shape = shapes.find((s) => Object.keys(arrays).every((k) => same(arrays[k], s.arrays[k])));
+    if (!shape) {
+      const g = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal', 'uv', 'part']) g.setAttribute(k, new THREE.BufferAttribute(arrays[k], k === 'uv' ? 2 : k === 'part' ? 1 : 3));
+      g.setIndex(new THREE.BufferAttribute(index, 1));
+      g.computeBoundingBox(); g.computeBoundingSphere();
+      const quiet = count(runs[0], 'index'), body = quiet + count(runs[1], 'index');
+      shapes.push(shape = { arrays, geometry: g, quiet, body, all: index.length });
+    }
+    return { shape, maps, cockpitEnd, folded: folded.map(([o]) => o), color: new Float32Array(table.flatMap((t) => t.slice(0, 4))), finish: new Float32Array(table.flatMap((t) => t.slice(4))) };
+  }
+
+  /** The mesh for one aircraft from a fold. Buffers are shared; the gear, the fans and the disposal are its own. */
+  function foldedMesh(THREE, { shape, maps, cockpitEnd, color, finish }) {
+    const from = shape.geometry, geometry = new THREE.BufferGeometry(), turn = { value: 0 };
+    for (const k in from.attributes) geometry.setAttribute(k, from.attributes[k]);
+    geometry.setIndex(from.index);
+    geometry.boundingBox = from.boundingBox; geometry.boundingSphere = from.boundingSphere;
+    // removing this aircraft must not free buffers that another one is drawn from
+    geometry.addEventListener('dispose', () => { geometry.index = null; geometry.attributes = {}; });
+    const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide });
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { partColor: { value: color }, partFinish: { value: finish }, cockpitEnd: { value: cockpitEnd }, fanTurn: turn });
+      for (const k in maps) shader.uniforms[k] = { value: maps[k] };
+      shader.vertexShader = swap(shader.vertexShader, foldVertex);
+      shader.fragmentShader = swap(shader.fragmentShader, foldFragment);
+    };
+    material.customProgramCacheKey = () => 'aircraft-fold';
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    let end = shape.all;
+    const draw = (start) => geometry.setDrawRange(start, end - start);
+    mesh.onBeforeShadow = () => draw(shape.quiet);   // the inside of the cowls casts none
+    mesh.onAfterShadow = () => draw(0);
+    return { mesh, setGear(down) { end = down ? shape.all : shape.body; draw(0); }, spin(dt) { turn.value = (turn.value + dt * 26) % (2 * Math.PI); } };
+  }
+
   function build(THREE, spec, liveryName, opts = {}) {
     const simple = !!opts.software;
     const detail = opts.detail || 1;   // 1 for a close look, 0.5 when many aircraft share a scene
@@ -324,6 +457,12 @@
       const key = 'surface-' + detail;
       if (!entries.has(key)) entries.set(key, new Map());
       shared = entries.get(key);
+    }
+    const folds = !!opts.merge && !simple && !!window.AUS?.LOOK?.lean;
+    if (folds && paints?.has('fold')) {   // the same aircraft again: only the mesh is new
+      const { pack, dims } = paints.get('fold'), { mesh, setGear, spin } = foldedMesh(THREE, pack), again = new THREE.Group();
+      again.add(mesh);
+      return { group: again, livery, spec, setGear, spin, dims };
     }
     function canvasTexture(key, w0, h0, draw, srgb = true) {
       const cache = key === 'bodyRough' ? shared : paints;
@@ -492,8 +631,8 @@
     const accentMat = flatPaint(livery.finColor || livery.dorsal || '#1d3a5f');
     const tailMat = finMap ? new THREE.MeshPhysicalMaterial({ map: finMap, roughness: 0.55, metalness: 0, clearcoat: 0.2, clearcoatRoughness: 0.3, envMapIntensity: 0.25, side: two }) : accentMat;
     const dorsalMat = flatPaint(livery.dorsal || livery.finColor || '#1d3a5f');
-    const cowlMat = livery.cowl ? paintMat(livery.cowl) : white;
-    const wingletMat = livery.winglet ? paintMat(livery.winglet) : white;
+    const cowlMat = livery.cowl ? paintMat(livery.cowl) : folds ? white.clone() : white;   // its own part, so liveries can share a shape
+    const wingletMat = livery.winglet ? paintMat(livery.winglet) : folds ? white.clone() : white;
     const stabMat = livery.stab ? paintMat(livery.stab) : new THREE.MeshPhysicalMaterial({ color: 0xc6cacf, roughness: 0.36, metalness: 0.2, clearcoat: 0.5, clearcoatRoughness: 0.2, side: two });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xe9e9e9, roughness: 0.09, metalness: 1, side: two });
     const steel = new THREE.MeshStandardMaterial({ color: 0xa8a199, roughness: 0.38, metalness: 0.8, side: two });
@@ -578,7 +717,9 @@
         }
         const fanG = new THREE.CircleGeometry(0.775 * kr, 40); fanG.rotateY(Math.PI / 2);
         const fan = add(fanG, new THREE.MeshStandardMaterial({ map: fanMap, roughness: 0.4, metalness: 0.7 }), eg);
-        fan.position.x = 0.95 * ka; fan.scale.set(1, 0.5 + flat / 2, 1 + (1 - flat) * 0.22); fan.castShadow = false;
+        fan.position.x = 0.95 * ka; fan.castShadow = false;
+        if (folds) squash(fanG);   // its picture turns, not the disc, so it can take the shape of the duct
+        else fan.scale.set(1, 0.5 + flat / 2, 1 + (1 - flat) * 0.22);
         fans.push(fan);
         add(turned(smooth([[0.26, 0.95], [0.2, 1.2], [0.09, 1.42], [0.0, 1.5]], 10), 24), chrome, eg).castShadow = false;
         const py = e.pylon === undefined ? { at: [-1.25 * ka, 1.1 * kr, 0], size: [4.1 * ka, 0.62 * kr, 0.3], tilt: -0.05 } : e.pylon;
@@ -622,6 +763,25 @@
     }
     const extra = spec.extras ? spec.extras({ THREE, group, add, X, mats, spec, livery, surface, bodyAt, GROUND }) || {} : {};
 
+    const dims = { length: Math.max(L, ...(spec.stabilizer || []).map((st) => st.s + st.c), ...FIN.map((st) => st.s + st.c)), span: 2 * Math.max(...WING.map((w) => w.z)), ground: GROUND, nose: spec.origin };
+    let one = null;
+    if (folds) {
+      group.updateMatrixWorld(true);
+      const meshes = [];
+      group.traverseVisible((o) => { if (o.isMesh && !o.isInstancedMesh) meshes.push(o); });
+      if (shared && !shared.has('shapes')) shared.set('shapes', []);
+      const pack = fold(THREE, meshes, gear, { bodyMap, bodyRough, wingMap, finMap, fanMap }, (Math.max(0, ...(spec.cockpit || []).flat().map(([s]) => s)) + 0.05) / L, shared?.get('shapes') || []);
+      if (pack) {
+        for (const o of pack.folded) { o.parent.remove(o); o.geometry.dispose(); }
+        pack.folded = null;
+        one = foldedMesh(THREE, pack);
+        group.add(one.mesh);
+        let rest = 0;
+        group.traverse((o) => { if (o.isMesh && o !== one.mesh) rest++; });
+        if (paints && !rest && !extra.spin) paints.set('fold', { pack, dims });
+      }
+    }
+
     /* opts.merge: fold every static mesh that shares a material into one, for scenes with many aircraft. The fans
        stay separate so they can still turn; moving aircraft keep a separate bucket for retractable gear. */
     if (opts.merge) {
@@ -662,9 +822,9 @@
 
     return {
       group, livery, spec,
-      setGear(down) { gear.visible = !!down; },
-      spin(dt) { for (const f of fans) f.rotation.x += dt * 26; if (extra.spin) extra.spin(dt); },
-      dims: { length: Math.max(L, ...(spec.stabilizer || []).map((st) => st.s + st.c), ...FIN.map((st) => st.s + st.c)), span: 2 * Math.max(...WING.map((w) => w.z)), ground: GROUND, nose: spec.origin },
+      setGear(down) { gear.visible = !!down; one?.setGear(down); },
+      spin(dt) { if (one) one.spin(dt); else for (const f of fans) f.rotation.x += dt * 26; if (extra.spin) extra.spin(dt); },
+      dims,
     };
   }
 

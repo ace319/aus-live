@@ -29,8 +29,173 @@
   /* AUS.trees.build(ctx, crowns): live oak crowns for any piece. crowns is [{ x, z, r, tint }]: r the crown radius in
      meters, tint a CSS color (the olive the crown should read as) or null. Returns a THREE.Group holding one set of
      instances per 500 m tile (crown and trunk), ready to add to the caller's ctx.group. Needs ctx.THREE and ctx.kit. */
+  /* The lean look's warm light on the pavement under the departures canopies and along the arrivals level. It is shaded
+     into the surface's own material: no lights and no extra draws. */
+  AUS.curbLight = (m) => {
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWalk;').replace('#include <project_vertex>', '#include <project_vertex>\nvWalk = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vWalk;
+        float under( float v, float a, float b ) { return smoothstep( a - 3.0, a + 3.0, v ) * ( 1.0 - smoothstep( b - 3.0, b + 3.0, v ) ); }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float lit = 0.0;
+        if ( vWalk.z > -92.0 && vWalk.z < -44.0 ) {
+          if ( vWalk.y > 5.7 && vWalk.y < 6.1 ) lit = ( under( vWalk.x, -533.0, -495.0 ) + under( vWalk.x, -472.0, -446.0 ) + under( vWalk.x, -411.0, -385.0 ) + under( vWalk.x, -362.0, -324.0 ) ) * smoothstep( -69.0, -62.0, vWalk.z );
+          else if ( vWalk.y < 0.4 ) lit = 0.85 * under( vWalk.x, -578.0, -277.0 ) * under( vWalk.z, -85.0, -47.0 );
+        }
+        totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.55, 0.25 ) * lit * ( 0.7 + 0.3 * sin( vWalk.x * 0.9 ) );`);
+    };
+    m.customProgramCacheKey = () => 'curb-light';
+  };
+
   AUS.trees = {
+    /* The lean look's trees (AUS.LOOK.lean): one 1024 leaf sheet, one material and three shapes (two live oaks and a
+       shrub) for the whole airport, built once. A crown is lobes of leaf clusters. Each cluster is a quad that turns to
+       face the camera around its center (aCenter, aCorner), so the outline is always leaves and never an edge; the
+       shadow pass uses the plain positions. A small dark core inside keeps the clusters behind it from being drawn.
+       aLeaf is [open sky, thinness, bark, hue]. Normals follow the lobes, so the shading is round and soft. */
+    leafy(ctx) {
+      if (this.kit) return this.kit;
+      const { THREE, kit } = ctx, PI = Math.PI, S = 1024, H = S / 2;
+      const sheet = kit.canvasTexture(S, S, (g) => {   // top left: dense leaves for the cores. The other three: clusters
+        const r = kit.rand(36);
+        const leaf = (x, y, s, a, v) => {               // v: 0 deep in the cluster, 1 at its top
+          const q = v * 0.65 + r() * 0.35, warm = r();
+          g.fillStyle = `rgb(${62 + q * 134 + warm * 26 | 0},${74 + q * 136 + warm * 8 | 0},${46 + q * 92 - warm * 14 | 0})`;
+          g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(s * 0.45, -s * 0.36, s, 0); g.quadraticCurveTo(s * 0.45, s * 0.36, 0, 0); g.fill(); g.restore();
+        };
+        g.clearRect(0, 0, S, S);
+        g.fillStyle = '#5c6a40'; g.fillRect(0, 0, H, H);
+        g.save(); g.beginPath(); g.rect(0, 0, H, H); g.clip();
+        for (let i = 0; i < 9000; i++) leaf(r() * H, r() * H, 11 + r() * 8, r() * 6.28, i / 12000);
+        g.restore();
+        for (const [ox, oy] of [[H, 0], [0, H], [H, H]]) {
+          g.save(); g.beginPath(); g.rect(ox + 3, oy + 3, H - 6, H - 6); g.clip();
+          const twigs = [];
+          const wob = r() * 6.28;                         // an uneven outline: three to five bulges
+          for (let k = 0; k < 190; k++) { const a = r() * 2 * PI, d = Math.pow(r(), 0.62) * H * (0.31 + 0.075 * Math.sin(a * 3 + wob) + 0.045 * Math.sin(a * 5 - wob)); twigs.push([ox + H / 2 + Math.cos(a) * d, oy + H / 2 + Math.sin(a) * d, a + (r() - 0.5) * 2.2]); }
+          twigs.forEach(([x, y, a], k) => {               // a sprig: leaves in pairs along a short bent twig, bigger at its foot
+            const v = k / 190;
+            for (let i = 0; i < 6; i++) { x += Math.cos(a) * 6; y += Math.sin(a) * 6; a += (r() - 0.5) * 0.7; leaf(x, y, 12 + r() * 6, a + (i % 2 ? 1 : -1) * (0.4 + r() * 1.1), v); leaf(x, y, 9 + r() * 6, a + (r() - 0.5) * 4, v); }
+          });
+          g.restore();
+        }
+        const im = g.getImageData(0, 0, S, S), d = im.data;   // clear pixels take the leaf color, so no dark fringe creeps in when it shrinks
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 16) { d[i] = 120; d[i + 1] = 134; d[i + 2] = 80; }
+        this.pixels = d;
+      });
+      const map = new THREE.DataTexture(new Uint8Array(this.pixels.buffer), S, S);
+      sheet.dispose(); delete this.pixels;
+      map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; map.generateMipmaps = true; map.minFilter = THREE.LinearMipmapLinearFilter; map.magFilter = THREE.LinearFilter; map.needsUpdate = true;
+
+      const mat = new THREE.MeshLambertMaterial({ map, alphaTest: 0.35, alphaToCoverage: true, shadowSide: THREE.DoubleSide });
+      mat.onBeforeCompile = (sh) => {
+        const put = (key, a, b) => { sh[key] = sh[key].replace(a, b); };
+        put('vertexShader', '#include <common>', '#include <common>\nattribute vec3 aCenter;\nattribute vec2 aCorner;\nattribute vec4 aLeaf;\nvarying vec4 vLeaf;\nvarying vec2 vCard;');
+        put('vertexShader', '#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\ntransformedNormal = normalize( transformedNormal ) + vec3( aCorner * 2.0, 0.0 );\nvLeaf = aLeaf;\nvCard = aCorner == vec2( 0.0 ) ? vec2( 0.0 ) : fract( uv * 2.0 ) - 0.5;');
+        put('vertexShader', '#include <project_vertex>', `mat4 leafM = modelMatrix * instanceMatrix;
+          vec4 leafC = leafM * vec4( aCenter, 1.0 );
+          vec3 leafX = vec3( viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0] ), leafY = vec3( viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1] );
+          leafC.xyz += ( leafX * aCorner.x + leafY * aCorner.y ) * length( leafM[0].xyz );
+          vec4 mvPosition = viewMatrix * leafC;
+          gl_Position = projectionMatrix * mvPosition;`);
+        put('vertexShader', '#include <worldpos_vertex>', `vec4 worldPosition = leafC + vec4( vec3( ${ctx.sun.toArray().map((v) => v.toFixed(4)).join(', ')} ) * 0.16 * length( leafM[0].xyz ) * step( aLeaf.z, 0.5 ), 0.0 );`);
+        put('fragmentShader', '#include <common>', '#include <common>\nvarying vec4 vLeaf;\nvarying vec2 vCard;');
+        put('fragmentShader', '#include <color_fragment>', `diffuseColor.rgb *= mix( vColor * mix( vec3( 1.0 ), vec3( 1.16, 1.05, 0.8 ), vLeaf.w ), vec3( 0.46, 0.4, 0.37 ), vLeaf.z );`);
+        // leaves keep their cover as the sheet shrinks with distance, and their edges are smoothed by the multisampling
+        put('fragmentShader', '#include <alphatest_fragment>', `{
+          diffuseColor.a *= 1.0 - smoothstep( 0.44, 0.47, length( vCard ) );   // nothing from the neighbor on the sheet
+          vec2 lx = dFdx( vMapUv ) * 1024.0, ly = dFdy( vMapUv ) * 1024.0;
+          float lod = max( 0.0, 0.5 * log2( max( dot( lx, lx ), dot( ly, ly ) ) ) );
+          diffuseColor.a = clamp( ( diffuseColor.a * ( 1.0 + lod * 0.2 ) - alphaTest ) / max( fwidth( diffuseColor.a ), 1e-3 ) + 0.5, 0.0, 1.0 );
+          if ( diffuseColor.a < 0.02 ) discard;
+        }`);
+        put('fragmentShader', '#include <lights_lambert_pars_fragment>', `varying vec3 vViewPosition;
+          struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
+          void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+            float nl = dot( geometryNormal, directLight.direction ), leaf = 1.0 - vLeaf.z;
+            float lit = saturate( mix( nl, ( nl + 0.3 ) / 1.3, leaf ) ) * mix( 0.3, 1.0, vLeaf.x );
+            float through = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 3.0 ) * vLeaf.y * leaf;
+            reflectedLight.directDiffuse += BRDF_Lambert( material.diffuseColor ) * ( directLight.color * vec3( 1.42, 1.38, 1.2 ) * lit + ( directLight.color * 0.75 + directionalLights[0].color * 0.25 ) * vec3( 1.25, 1.15, 0.4 ) * through );
+          }
+          void RE_IndirectDiffuse_Leaf( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+            reflectedLight.indirectDiffuse += irradiance * vec3( 2.5, 2.5, 2.7 ) * mix( 0.25, 1.0, vLeaf.x ) * BRDF_Lambert( material.diffuseColor );
+          }
+          #define RE_Direct RE_Direct_Leaf
+          #define RE_IndirectDiffuse RE_IndirectDiffuse_Leaf`);
+        put('fragmentShader', '#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = diffuseColor.a;');
+      };
+
+      const shape = (seed, lobes, core, cards, limbs) => {
+        const r = kit.rand(seed), a = { position: [], normal: [], uv: [], aCenter: [], aCorner: [], aLeaf: [] };
+        const top = Math.max(...lobes.map((l) => l[1] + l[4])), low = Math.min(...lobes.map((l) => l[1] - l[4])), up = (y) => Math.min(1, Math.max(0, (y - low) / (top - low)));
+        const vert = (p, n, u, c, k, l) => { a.position.push(...p); a.normal.push(...n); a.uv.push(...u); a.aCenter.push(...c); a.aCorner.push(...k); a.aLeaf.push(...l); };
+        const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((q) => q / l); };
+        // the cores first, so they hide what is behind them
+        for (const [cx, cy, cz, rx, ry, detail] of core) {
+          const p = new THREE.IcosahedronGeometry(1, detail).attributes.position;
+          for (let i = 0; i < p.count; i += 3) {
+            const face = [0, 1, 2].map((k) => { const n = [p.getX(i + k), p.getY(i + k), p.getZ(i + k)], f = 1 + 0.12 * Math.sin(n[0] * 5 + seed) * Math.cos(n[2] * 4 + cx * 9); return [[cx + n[0] * rx * f, cy + n[1] * ry * f, cz + n[2] * rx * f], n]; });
+            const u0 = r() * 0.1, v0 = r() * 0.1, [a0, b0] = [[1, 2], [0, 2], [0, 1]][[0, 1, 2].reduce((m, k) => (Math.abs(face[0][1][k]) > Math.abs(face[0][1][m]) ? k : m), 0)];   // the leaves laid flat on the face
+            const at = (q, o) => Math.min(0.38, (q[o] - Math.min(...face.map((e) => e[0][o]))) * 0.75);
+            for (const [q, n] of face) vert(q, unit([n[0], n[1] + 0.2, n[2]]), [0.01 + u0 + at(q, a0), 0.01 + v0 + at(q, b0)], q, [0, 0], [0.06 + 0.4 * up(q[1]) * up(q[1]), 0.1, 0, 0.2]);
+          }
+        }
+        const total = lobes.reduce((s, l) => s + l[3] * l[4], 0);
+        for (const [cx, cy, cz, rx, ry] of lobes) {
+          const n = Math.max(3, Math.round((cards * rx * ry) / total)), a0 = r() * 6.28;
+          for (let k = 0; k < n; k++) {
+            // spread evenly over the lobe, leaving out its underside and the part that faces the middle of the crown
+            const y = 1 - (k + 0.5) / n * 1.45, rad = Math.sqrt(Math.max(0, 1 - y * y)), an = a0 + k * 2.4 + (r() - 0.5) * 0.5, d = [Math.cos(an) * rad, y, Math.sin(an) * rad];
+            if (d[0] * cx + d[2] * cz < -0.12) { d[0] = -d[0]; d[2] = -d[2]; }
+            const c = [cx + d[0] * rx * 0.86, cy + d[1] * ry * 0.86, cz + d[2] * rx * 0.86], out = unit([c[0], (c[1] - low) * 0.9, c[2]]), nn = unit([d[0] * 0.6 + out[0] * 0.55, d[1] * 0.6 + out[1] * 0.55 + 0.12, d[2] * 0.6 + out[2] * 0.55]);
+            const s = (0.5 + r() * 0.26) * Math.min(rx, 0.5), roll = r() * 6.28, cs = Math.cos(roll) * s, sn = Math.sin(roll) * s, h = up(c[1]), sky = 0.22 + 0.78 * Math.pow(h, 0.8), leaf = [sky, 0.35 + 0.65 * h, 0, r()];
+            const cell = [[0.5, 0], [0, 0.5], [0.5, 0.5]][(r() * 3) | 0], tx = unit([-nn[2], 0, nn[0]]), ty = [nn[1] * tx[2], nn[2] * tx[0] - nn[0] * tx[2], -nn[1] * tx[0]];
+            const P = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => { const x = i * cs - j * sn, z = i * sn + j * cs; return [c.map((v, q) => v + tx[q] * x - ty[q] * z), [x, z], [cell[0] + 0.25 + i * 0.247, cell[1] + 0.25 - j * 0.247]]; });
+            for (const q of [0, 1, 2, 0, 2, 3]) vert(P[q][0], nn, P[q][2], c, P[q][1], leaf);
+          }
+        }
+        for (const [A, B, r0, r1] of limbs) {
+          const ax = unit([B[0] - A[0], B[1] - A[1], B[2] - A[2]]), e = Math.abs(ax[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], u = unit([ax[1] * e[2] - ax[2] * e[1], ax[2] * e[0] - ax[0] * e[2], ax[0] * e[1] - ax[1] * e[0]]), v = [ax[1] * u[2] - ax[2] * u[1], ax[2] * u[0] - ax[0] * u[2], ax[0] * u[1] - ax[1] * u[0]];
+          for (let i = 0; i < 5; i++) {
+            const at = (P, rad, t) => { const c = Math.cos(t), s = Math.sin(t), n = u.map((q, k) => q * c + v[k] * s); return [P.map((q, k) => q + n[k] * rad), n]; }, t0 = (i / 5) * 2 * PI, t1 = ((i + 1) / 5) * 2 * PI, Q = [at(A, r0, t0), at(A, r0, t1), at(B, r1, t1), at(B, r1, t0)];
+            for (const q of [0, 1, 2, 0, 2, 3]) vert(Q[q][0], Q[q][1], [0.1 + 0.1 * (q % 2), 0.1 + 0.3 * Q[q][0][1]], Q[q][0], [0, 0], [Q[q][0][1] > 0.5 ? 0.35 : 0.8, 0, 1, 0]);
+          }
+        }
+        const geo = new THREE.BufferGeometry(), size = { uv: 2, aCorner: 2, aLeaf: 4 };
+        for (const k in a) geo.setAttribute(k, new THREE.Float32BufferAttribute(a[k], size[k] || 3));
+        return geo;
+      };
+      // [x, y, z, radius, half height] in crown radii, the ground at 0
+      const oak = (seed, n, spread) => {
+        const r = kit.rand(seed), lobes = [[0.04, 1.08, -0.03, 0.5, 0.36]], core = [[0, 0.92, 0, 0.55, 0.27, 1]], limbs = [[[0, -0.03, 0], [0.02, 0.44, 0.01], 0.085, 0.062]];
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * 2 * PI + (r() - 0.5) * 0.55, d = spread * (0.9 + r() * 0.22), y = 0.76 + r() * 0.2, rx = 0.36 + r() * 0.1, x = Math.cos(a) * d, z = Math.sin(a) * d;
+          lobes.push([x, y, z, rx, rx * 0.72]); core.push([x * 0.94, y - 0.03, z * 0.94, rx * 0.62, rx * 0.42, 0]);
+          if (k % 2 === 0) limbs.push([[0.02, 0.38, 0.01], [x * 0.72, y - 0.06, z * 0.72], 0.045, 0.02]);
+        }
+        lobes.push([-0.24, 1.2, 0.18, 0.34, 0.25]);
+        return shape(seed, lobes, core, 84, limbs);
+      };
+      const shapes = [oak(5, 6, 0.6), oak(12, 5, 0.58), shape(23, [[0, 0.4, 0, 0.62, 0.42], [0.42, 0.32, 0.2, 0.42, 0.32], [-0.36, 0.3, -0.3, 0.42, 0.3]], [[0, 0.32, 0, 0.45, 0.27, 1], [0.4, 0.26, 0.18, 0.28, 0.2, 0]], 42, [])];
+      return (this.kit = { mat, shapes });
+    },
+    /** crowns as for build, plus shrub: true for a low mound. ts: the tile size, one set of instances per tile and shape. */
+    buildLean(ctx, crowns, ts) {
+      const { THREE, kit } = ctx, { mat, shapes } = this.leafy(ctx), out = new THREE.Group(), tiles = new Map(), rt = kit.rand(21), c0 = new THREE.Color();
+      const DEEP = new THREE.Color('#668457'), OLIVE = new THREE.Color('#8a9664'), FRESH = new THREE.Color('#86a46a');
+      for (const c of crowns) {
+        const k = c.shrub ? 2 : rt() < 0.5 ? 0 : 1, a = rt(), b = rt(), ry = rt() * 6.28, w = 0.92 + rt() * 0.16, h = c.shrub ? 0.85 + rt() * 0.4 : 0.86 + rt() * 0.28;
+        if (!AUS.roads.clear(c.x, c.z, c.r * 1.2)) continue;   // the room the other looks' crowns keep from the roads
+        const key = k + ',' + Math.floor(c.x / ts) + ',' + Math.floor(c.z / ts);
+        let t = tiles.get(key); if (!t) tiles.set(key, (t = { k, at: [], col: [] }));
+        t.at.push({ x: c.x, z: c.z, ry, sx: c.r * w, sy: c.r * h, sz: c.r / w });
+        t.col.push(c0.copy(DEEP).lerp(a < 0.5 ? OLIVE : FRESH, b * 0.9).multiplyScalar(0.82 + rt() * 0.36).clone());
+      }
+      for (const t of tiles.values()) { const im = kit.instances(shapes[t.k], mat, t.at); im.name = 'Roadside foliage'; t.col.forEach((c, i) => im.setColorAt(i, c)); out.add(im); }
+      return out;
+    },
     build(ctx, crowns) {
+      if (AUS.LOOK.lean) return this.buildLean(ctx, crowns, 500);
       const { THREE, kit } = ctx, PI = Math.PI, TS = 500, out = new THREE.Group(), M = {};
       const leafTex = kit.canvasTexture(1024, 512, (g, w, h) => {      // left half dense foliage, right half a leafy tuft on clear
         const r = kit.rand(36), greens = ['#a3b07a', '#93a26a', '#b0ba84', '#84945c', '#bcc48e', '#8c9c62', '#76874f'];
@@ -370,7 +535,10 @@
       })();
       const PAINT = ['#e9e9ea', '#e9e9ea', '#c9ccd0', '#c9ccd0', '#3b3d42', '#23252a', '#23252a', '#7c8086', '#8f949b', '#9e2b2b', '#2c4a7a', '#5b6f5a', '#c8b48a', '#e7e1d6', '#6a2e2e'].map((c) => new THREE.Color(c));
       const carCount = { n: 0 }, garagePaint = kit.rand(447);
-      const cars = (list) => { for (const c of list) { carCount.n++;
+      const keepCars = AUS.LOOK?.cars ?? 1, thin = kit.rand(90210);
+      const cars = (list) => { for (const c of list) {
+        if (keepCars < 1 && thin() > keepCars) { rg(); rg(); continue; }   // an empty stall; the scenery's random stream stays in step
+        carCount.n++;
         if (AUS.fleet?.ready) {
           const id=AUS.fleet.park(c[0],c[2],c[1],c[3],{kind:'car',rng:garagePaint,shade:0.9+garagePaint()*0.15,
             stall:c[4] || [5.05,2.34]});
@@ -855,6 +1023,7 @@
         g.putImageData(pixels,0,0);
       });
       M.street=mk(asphalt,{roughness:0.94,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+      if (AUS.LOOK.lean) AUS.curbLight(M.street);
       for(const {pts,widths,xy,pavement} of streets) {
         if(pavement) cap('street',pavement,0.018,{uv:8});
         const v=(j,s)=>{const [x,z]=xy(j,widths[j]*s);return [x,0.018,z];};
@@ -1045,7 +1214,7 @@
       // The driver's right runs along the text. The face normal points
       // against traffic. Steel on the other side hides the lettering.
       const {map,rects} = guideAtlas(kit);
-      M.guide = new THREE.MeshStandardMaterial({map,roughness:0.8,emissiveMap:map,emissive:0xffffff,emissiveIntensity:0.22});
+      M.guide = new THREE.MeshStandardMaterial({map,roughness:0.8,emissiveMap:map,emissive:0xffffff,emissiveIntensity:AUS.LOOK.lean?0.5:0.22});
       for (const {p,dir,half,panels} of roadSigns(F.roads)) {
         const [dx,dz] = dir, ang = Math.atan2(dx,-dz);
         const point = (s,d=0) => [p[0]-dz*s-dx*d,p[1]+dx*s-dz*d];

@@ -182,7 +182,7 @@
         <label class="ui-look">Light and color
           <select data-look aria-label="Light and color">
             <option value="a">Golden hour</option><option value="b">Blue sky</option>
-            <option value="c">Sunset</option><option value="now">Original</option>
+            <option value="c">Sunset</option><option value="d">Coastal sunset</option><option value="now">Original</option>
           </select>
         </label>
         <p>Changing the light reloads the airport.</p>
@@ -388,22 +388,24 @@
     mapBase.width = els.map.width; mapBase.height = els.map.height;
     {
       const g = mapBase.getContext('2d');
+      const ink = AUS.LOOK.lean ? { land: '#2b2338', field: '#352b44', road: '#473a56', apron: '#5a4a68', taxi: '#655475', runway: '#f3d9c4', terminal: '#ff9a62', building: '#6d5b7c' }
+        : { land: '#efe5dd', field: '#e3d6cb', road: '#d6c6ba', apron: '#cbbdb3', taxi: '#cdbfb5', runway: '#5f5458', terminal: '#3b3236', building: '#b4a69f' };
       g.scale(dpr, dpr);
-      g.fillStyle = '#efe5dd'; g.fillRect(0, 0, MAP.w, MAP.h);
+      g.fillStyle = ink.land; g.fillRect(0, 0, MAP.w, MAP.h);
       const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => { const m = toMap(p[0], p[1]); i ? g.lineTo(m[0], m[1]) : g.moveTo(m[0], m[1]); }); g.closePath(); g.fillStyle = fill; g.fill(); };
       const line = (pts, width, color) => { g.beginPath(); pts.forEach((p, i) => { const m = toMap(p[0], p[1]); i ? g.lineTo(m[0], m[1]) : g.moveTo(m[0], m[1]); }); g.lineWidth = width; g.strokeStyle = color; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(); };
-      for (const a of field.aerodrome || []) poly(a, '#e3d6cb');
-      for (const r of field.roads || []) if (/^(motorway|trunk|primary)/.test(r.kind)) line(r.p, 1, '#d6c6ba');
-      for (const a of field.aprons || []) poly(a.p, '#cbbdb3');
-      for (const t of field.taxiways || []) line(t.p, Math.max(0.8, 23 * MAP.s), '#cdbfb5');
-      for (const r of field.runways || []) line(r.p, Math.max(2, (r.width || 46) * MAP.s), '#5f5458');
+      for (const a of field.aerodrome || []) poly(a, ink.field);
+      for (const r of field.roads || []) if (/^(motorway|trunk|primary)/.test(r.kind)) line(r.p, 1, ink.road);
+      for (const a of field.aprons || []) poly(a.p, ink.apron);
+      for (const t of field.taxiways || []) line(t.p, Math.max(0.8, 23 * MAP.s), ink.taxi);
+      for (const r of field.runways || []) line(r.p, Math.max(2, (r.width || 46) * MAP.s), ink.runway);
       const area = (p) => { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]); return Math.abs(s / 2); };
       for (const b of field.buildings || []) {
         if (!b.p || b.p.length < 3) continue;
         const c = b.p[0];
         if (c[0] < MAP.x0 || c[0] > MAP.x1 || c[1] < MAP.z0 || c[1] > MAP.z1) continue;
-        if (b.aeroway === 'terminal') poly(b.p, '#3b3236');
-        else if (area(b.p) > 1800) poly(b.p, '#b4a69f');
+        if (b.aeroway === 'terminal') poly(b.p, ink.terminal);
+        else if (area(b.p) > 1800) poly(b.p, ink.building);
       }
     }
     const mapCtx = els.map.getContext('2d');
@@ -437,7 +439,7 @@
       g.drawImage(mapBase, 0, 0);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       if(operations && selected) drawRoute(g);
-      g.fillStyle = '#326592';
+      g.fillStyle = AUS.LOOK.lean ? '#7fd3ea' : '#326592';
       for (const it of movingItems) {
         const [x,z] = toMap(it.center.x, it.center.z);
         g.beginPath(); g.arc(x,z,2.25,0,2*Math.PI); g.fill();
@@ -1107,9 +1109,15 @@
         }
         placeLabel(pl.el, pl.x, pl.y, pl.z, a, true);
       }
-      for (const g of gates) {
-        const d = camera.position.distanceTo(tmp.set(g.x, 14, g.z));
-        placeLabel(g.el, g.x, 14, g.z, (1 - smooth(380, 560, d)) * smooth(15, 30, d) * high * (selected && selected.gate === g.ref ? 0 : 1), false);
+      // gate numbers give way to the names and to nearer gates, so they never stack
+      for (const g of gates) g.d = camera.position.distanceTo(tmp.set(g.x, 14, g.z));
+      for (const g of gates.slice().sort((a, b) => a.d - b.d)) {
+        let a = (1 - smooth(380, 560, g.d)) * smooth(15, 30, g.d) * high * (selected && selected.gate === g.ref ? 0 : 1);
+        if (a > 0.02) {
+          const s = screenOf(g.x, 14, g.z);
+          if (s) { const r = [s[0] - 15, s[1] - 12, s[0] + 15, s[1] + 12], on = hit(r); if (kept.some(on) || zones.some(on)) a = 0; else kept.push(r); }
+        }
+        placeLabel(g.el, g.x, 14, g.z, a, false);
       }
       positionTag();
       if (ring.visible) ringMat.opacity = settled ? 0.85 : 0.75 + 0.2 * Math.sin(time * 2.4);
