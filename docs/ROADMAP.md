@@ -148,7 +148,8 @@ fleet, not stated by the airport.
 
 ### Phase 4. Live data
 - **Positions**: an open ADS-B feed, polled on the server every few seconds within about 15 miles of the airport.
-  The browser moves each aircraft smoothly between updates.
+  The browser moves each aircraft smoothly between updates. The plan for this, with live weather and FAA delays,
+  is in [LIVE-DATA-PLAN.md](LIVE-DATA-PLAN.md).
 - **Status**: FlightAware AeroAPI on the free personal tier (about $5 of usage a month, personal use only). The
   airport's arrivals and departures board is fetched once a minute on the server and cached, so search costs
   nothing per keystroke.
@@ -179,7 +180,9 @@ map data, a note on what is live and what is estimated.
 - **Cost and time.** The Manhattan build's own accounts give no cost or duration. Phase 1 is the measurement:
   what it costs sets the estimate for the rest.
 - **Security wait data.** May not exist as a feed.
-- **Ground positions.** How complete the open feeds are for aircraft taxiing at Austin has not been tested.
+- **Ground positions.** One test, on December 24, 2026, saw 9 of 13 nearby aircraft on the ground at Austin with
+  positions under a second old. Aircraft parked with their transponders off do not appear, and how complete the
+  feeds are across a whole day has not been tested.
 - **License texts.** FlightAware's and the ADS-B feed's terms have been summarized, not read in full.
 - **Phone performance.** Unknown until phase 1 exists.
 
