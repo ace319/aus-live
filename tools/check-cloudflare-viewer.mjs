@@ -12,7 +12,7 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1380, height: 820, deviceScaleFactor: 1 });
   await page.goto(url.href, {waitUntil: 'domcontentloaded', timeout: 90000});
-  await page.waitForFunction(() => window.__ready || !document.querySelector('#fail').hidden,
+  await page.waitForFunction(() => (window.__ready && window.__ready.pieces.horizon !== "loading") || !document.querySelector('#fail').hidden,
     {timeout: 90000});
   const report = await page.evaluate(() => ({
     ...window.__ready,

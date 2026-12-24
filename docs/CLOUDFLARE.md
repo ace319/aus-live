@@ -16,11 +16,32 @@ Invite collaborators from the individual Worker's **Invite** menu. An Editor can
 
 ## Flight data
 
-The viewer still uses a fixed parking plan. The server route is available separately at `/api/aus-flights`. The key belongs only in a Worker secret, never in the asset build, GitHub source, chat or a query string. Set it interactively with `npx wrangler secret put FLIGHTAWARE_API_KEY` if needed.
+Explore uses the built-in simulator. Gate snapshot and Schedule replay each read the same-origin `/api/aus-flights` board when selected. The key belongs only in a Worker secret, never in the asset build, GitHub source, chat or a query string. Set it interactively with `npx wrangler secret put FLIGHTAWARE_API_KEY` if needed.
 
 A HEAD request checks configuration without calling FlightAware. The `X-AUS-Flights` header returns `unconfigured` (503), `paused` (204) or `enabled` (204). This check does not test the key with the provider.
 
 GET requests stay paused until a key exists and the owner approves a positive `FLIGHTAWARE_DAILY_LIMIT` in `wrangler.jsonc` and deploys the change. FlightAware can charge separately. The limit counts upstream attempts, not dollars. Every location uses the same SQLite Durable Object and a single page of KAUS results per refresh. The cache lasts five minutes for successful responses and one minute for failures. The daily cap resets at midnight UTC. No background polling runs. Set the limit to zero and redeploy to pause the endpoint.
+
+## Free airport feeds
+
+Choose Live ADS-B in the search menu or open `/airport/?flights=live`. Explore remains the default simulation. The two modes keep separate aircraft and bridge states. The Live ADS-B view uses reported positions only, with a timestamp and no extrapolation between snapshots. It does not infer a gate or connect a bridge. Aircraft may be missing when their transponders are off, the callsign is ambiguous or the airline or aircraft type is unsupported. Primary and recorded positions are from [adsb.lol](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The filtered snapshot is available at `/api/aus-traffic`.
+
+The backup for this personal project is [AvioADSB](https://avioadsb.org) under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). We filter reports to nearby airline flights and remove registrations and hex addresses. The two providers have independent budgets and caches. The fallback checks the network quota at startup each UTC day. It waits for reset if exhausted. The adsb.lol secret stays on requests to that provider only. Disabling the traffic feed also disables the backup. For commercial use, review [AvioADSB’s terms](https://avioadsb.org/terms) before enabling it.
+
+About shows the KAUS weather observation and FAA status in all modes. The National Weather Service station API backs up the Aviation Weather Center. Both count toward the weather budget. Only AUS advisories trigger a banner. Weather adjusts cloud cover, visibility and windsocks while preserving the selected lighting. These views are for visualization only.
+
+| Route | Refresh interval | Daily setting | Maximum |
+| --- | --- | --- | --- |
+| `/api/aus-traffic` | 3 minutes in Live ADS-B | TRAFFIC_DAILY_LIMIT | 480 |
+| `/api/aus-traffic` backup | 15 minutes in Live ADS-B | AVIOADSB_DAILY_LIMIT | 96 |
+| `/api/aus-weather` | 10 minutes | WEATHER_DAILY_LIMIT | 144 |
+| `/api/aus-status` | 5 minutes | STATUS_DAILY_LIMIT | 288 |
+
+Cloudflare outbound addresses share an anonymous quota with other customers. The optional Worker secret `ADSB_LOL_API_KEY` requests a dedicated quota. A stored secret alone does not verify access from Cloudflare. If the provider declines a request, check the sanitized reason in the traffic endpoint and confirm hosting support with the provider. Renew a [free anonymous key](https://www.adsb.lol/mmb) after 30 days with `npx wrangler secret put ADSB_LOL_API_KEY --name aus-live`. Enter the key only at the secret prompt. Keep the 480 daily ceiling. The key goes only to api.adsb.lol. There is no automatic renewal.
+
+Set a daily setting to zero or omit it to disable that feed. Each feed uses a separate shared Durable Object. It counts attempts before fetching, caches transient failures for five minutes and respects longer Retry-After delays. An aircraft provider access denial triggers a 24-hour cooldown. The browser stops polling when hidden. HEAD returns the configured state without upstream requests. Worker requests still count separately from upstream quotas. Run `node tools/check-feeds.mjs https://aus-live.aus-live.workers.dev` to check real feeds in a separate browser profile.
+
+If the aircraft service is down, Activity offers an optional dated, airline-only sample. This is a filtered adsb.lol report under ODbL 1.0, available at `/airport/traffic-sample.json`. Opening it requires an explicit click and the viewer replaces it when fresh positions return. Run `node tools/check-sample.mjs` with local Wrangler running on port 8795 to simulate an outage. Run `node tools/check-report-states.mjs` to verify the FAA banner and mobile selection with simulated data.
 
 ## Verification
 
@@ -30,4 +51,6 @@ Check the renderer badge at `/airport/`, orbit the scene, select an aircraft, an
 
 On a machine with WebGL and Chrome, run `node tools/check-cloudflare-viewer.mjs https://aus-live.aus-live.workers.dev`. Set `CHROME_PATH` if Chrome is installed outside the default macOS location. This checks the actual desktop renderer, all ten airport layers and a Southwest aircraft card.
 
-Desktop browsers start with the full airport. Use `/airport/?quality=lite` for a lower-power view or `/airport/?intro=1` for the opening camera move. Touch devices start in the lighter mode. If WebGL fails, the viewer attempts recovery with a smaller scene, then software 3D. The badge shows the active renderer. Animation is optional in About.
+Desktop browsers start with the full airport. Use `/airport/?quality=lite` for a lower-power view or `/airport/?intro=1` for the opening camera move. Touch devices start in the lighter mode. If WebGL fails, the viewer attempts recovery with a smaller scene, then software 3D. The badge shows the active renderer. Explore runs at normal speed without a playback toolbar. About lets you disable road traffic or turn on camera rotation separately.
+
+To check frame pacing, run `node tools/check-frame-rate.mjs http://127.0.0.1:8787` against a local preview. It starts a separate Chrome test profile at 1400 × 750 with a 2× pixel ratio. Cars and aircraft run during the Roads, Orbit and Home samples. Once paused and settled, the scene should draw zero frames. The rendering limits are 60 FPS during interaction, 30 while following or drifting, 20 for regular traffic, 15 at long distance and 10 after a minute of inactivity or when unfocused. Actual rates depend on the GPU and display. Camera motion temporarily reduces rendering resolution on dense screens. The scene sharpens again 500 ms after movement stops.

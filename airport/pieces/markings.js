@@ -621,11 +621,17 @@
           lead = aligned ? [hit.q, stop] : U.fillet([add(hit.q, td, -16), hit.q, add(stop, dir, 1)], 18, 1.5);
           if (aligned) lead = U.resample([add(stop, dir, -Math.min(hit.t, 60)), add(stop, dir, 1)], 3);
         } else lead = [add(stop, dir, -Math.min(o.back || 40, 60)), add(stop, dir, 1)];
-        for (const l of outB(lead, 2)) bordered(l, 0.15, 'yellow', { wear: 0.35, b: 0.13 });
+        const westGate = Number(lab) >= 23 && Number(lab) <= 37;
+        for (const l of outB(lead, 2)) bordered(l, westGate ? 0.21 : 0.15, 'yellow',
+          { wear: westGate ? 0.14 : 0.35, b: 0.13 });
         const at = U.at(lead, Math.min(U.length(lead) * 0.5, 7));
         if (!inB(at.p)) decal({ kind: 'num', t: lab }, at.p[0], at.p[1], lab.length > 2 ? 3.2 : 2.6, 2.6, at.dir);
         if (!inB(stop)) {
           bordered([add(stop, n, 1.5), add(stop, n, -1.5)], 0.3, 'yellow', { wear: 0.3, b: 0.1 });
+          if (westGate) {
+            const q = add(stop, dir, 2.6);
+            decal({ kind: 'num', t: lab }, q[0], q[1], 3.1, 2.7, dir);
+          }
           if (typeName) { const lp = add(stop, n, 3.4); decal({ kind: 'type', t: typeName }, lp[0], lp[1], 3.0, 0.9, dir); }
         }
         if (pk && !o.noRestraint) restraintF(pk);
@@ -643,12 +649,22 @@
       }
       let nStand = 0;
       const claimed = new Set();
+      const west = new Map(gates.filter(g => g.fieldStand).map(g => [g.fieldStand, g.ref]));
+      const westRefs = new Set(west.values());
+      P.westTracks = [];
       const parkOutside = (park || []).filter((pk) => !inB(pk.nose));
       /* every stand line on the map */
       F.stands.forEach((st, si) => {
         if (st.p.every(inB)) return;
         const a = st.p[0], b = st.p[st.p.length - 1], nEnd = bDist(a) < bDist(b) ? a : b, tEnd = nEnd === a ? b : a;
-        const pk = parkOutside.find((q) => q.stand === si) || parkOutside.find((q) => { if (claimed.has(q)) return false; const dd = U.segDist(q.nose, a, b); return dd < 1.5 && U.dist(q.nose, nEnd) < 40; });
+        const ref = west.get(st);
+        if (ref) P.westTracks.push([nEnd,tEnd]);
+        // At 24 the aircraft nose extends beyond the mapped line. Matching
+        // only by proximity painted an empty stand and a second stop bar.
+        const pk = ref ? parkOutside.find(q => q.gate === ref)
+          : parkOutside.find(q => q.stand === si) || parkOutside.find(q =>
+            !claimed.has(q) && !westRefs.has(q.gate) &&
+            U.segDist(q.nose,a,b) < 1.5 && U.dist(q.nose,nEnd) < 40);
         if (pk) claimed.add(pk);
         const cargo = nEnd[1] < -1000;
         if (pk) {
@@ -656,7 +672,7 @@
           stand(add(pk.nose, pk.dir, -gear.s), pk.dir, label(cargo ? 'cargo' : 'gate', pk), TYPE_NAME[pk.type] || '', pk, {});
         } else {
           const L = U.dist(nEnd, tEnd), u = [(nEnd[0] - tEnd[0]) / L, (nEnd[1] - tEnd[1]) / L];
-          stand(add(nEnd, u, -4), u, label(cargo ? 'cargo' : 'gate', null), '', null, { back: L });
+          stand(add(nEnd, u, -4), u, ref || label(cargo ? 'cargo' : 'gate', null), '', null, { back: L });
         }
         nStand++;
       });
@@ -678,6 +694,21 @@
         if (poly.some(inB)) continue;
         hatch(poly, 'maroon', { gap: 1.9, w: 0.15, ow: 0.2, wear: 0.3, angle: (Math.atan2(d[1], d[0]) * 180) / Math.PI + 50 });
       }
+      // Cart bays follow the slope of the building. Leave the aisle side open.
+      for (const [x,z,side,pitch,types] of AUS.westBays) {
+        const corner = (i,d) => [x+(i-0.5)*pitch, z-(i-0.5)*pitch*0.02+side*d];
+        line([corner(0,-2.9),corner(types.length,-2.9)],0.18,'white',{wear:0.25});
+        for (let i=0; i<=types.length; i++)
+          line([corner(i,-2.9),corner(i,3.1)],0.16,'white',{wear:0.25});
+        line([corner(0,3.1),corner(types.length,3.1)],0.19,'red',{wear:0.25});
+      }
+      // The diagonal service aisle turns south alongside Gate 25.
+      const aisle = U.fillet([[-674.7,-102.7],[-672.1,-99],[-644.5,-50.8],[-644.5,-39]],7,1);
+      for (const side of [-1,1]) {
+        line(U.offset(aisle,side*3.25),0.18,'white',{wear:0.37});
+        line(U.offset(AUS.westDrive,side*3.02),0.15,'white',{wear:0.35});
+      }
+      line(AUS.westDrive,0.15,'white',{wear:0.42,dash:[2.8,5.1]});
       stats.stands = nStand;
 
       /* ---- vehicle roads on and beside the aprons: a worn dashed center line, and edge lines on wider ones ---- */
@@ -818,9 +849,80 @@
   /* ---------------------------------------------------------------- the build */
   /* Everything is merged into tiles: lines and lights every 500 m, fills, painted signs and standing signs every
      1000 m (they are sparse), so the camera draws only the tiles it can see. */
+  // Bake wheel paths, hydraulic stains and the traffic around cart bays once.
+  // The single translucent patch sits underneath the normal sharp paint.
+  function westWear({kit,group,THREE}, tracks) {
+    const x = -956, z = -116, w = 384, h = 192;
+    const map = kit.canvasTexture(1536,768,(g,width,height) => {
+      const rand = kit.rand(51299);
+      g.scale(width/w,height/h);
+      g.translate(-x,-z);
+      function smudge(u,v,rx,ry,alpha) {
+        g.save();
+        g.translate(u,v);
+        g.scale(rx,ry);
+        const stain = g.createRadialGradient(0,0,0,0,0,1);
+        stain.addColorStop(0,'rgba(38,31,27,'+alpha+')');
+        stain.addColorStop(1,'rgba(45,39,35,0)');
+        g.fillStyle=stain;
+        g.fillRect(-1,-1,2,2);
+        g.restore();
+      }
+      for (const [nose,tail] of tracks) {
+        g.save();
+        g.translate(...nose);
+        g.rotate(Math.atan2(tail[1]-nose[1],tail[0]-nose[0]));
+        const length = Math.min(95,U.dist(nose,tail));
+        for (const offset of [-3.6,0,3.6]) {
+          const start = offset ? 12 : 2;
+          smudge(start+10,offset,23,2.8,0.19);
+          for (let k=0;k<24;k++) {
+            const a = start+rand()*11, b = a+rand()*(length-a);
+            const t = offset+(rand()-0.5)*2.4;
+            g.beginPath();
+            g.moveTo(a,t);
+            g.lineTo(b,t+rand()-0.5);
+            g.lineWidth=0.09+rand()*0.34;
+            g.strokeStyle='rgba(37,32,31,0.062)';
+            g.stroke();
+          }
+        }
+        for (let i=0;i<65;i++) {
+          const r = 0.2 + rand()**3*1.5;
+          smudge(rand()*22, (rand()-0.5)*11, r, r*0.76, 0.12+rand()*0.42);
+        }
+        g.restore();
+      }
+      for (const [u,v,side,pitch,types] of AUS.westBays) {
+        for (let i=0;i<types.length;i++) {
+          smudge(u+pitch*i,v+side*1.2,2.3,5.5,0.24);
+          smudge(u+pitch*i-0.65,v+side*2,0.35,4,0.21);
+          smudge(u+pitch*i+0.65,v+side*2,0.35,4,0.21);
+        }
+      }
+      // Feather all four edges, including the paths crossing the texture edge.
+      g.globalCompositeOperation='destination-in';
+      for (const [dx,dz] of [[w,0],[0,h]]) {
+        const mask=g.createLinearGradient(x,z,x+dx,z+dz);
+        for (const t of [0,0.06,0.94,1]) mask.addColorStop(t,t===0||t===1?'transparent':'black');
+        g.fillStyle=mask;
+        g.fillRect(x,z,w,h);
+      }
+    });
+    const layer = kit.LAYER.patch;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w,h),kit.surface(map,layer));
+    mesh.name='west-apron-wear';
+    mesh.rotation.x=-Math.PI/2;
+    mesh.position.set(x+w/2,kit.y(layer),z+h/2);
+    mesh.renderOrder=layer;
+    mesh.receiveShadow=true;
+    group.add(mesh);
+  }
+
   function build(ctx) {
     const { THREE, kit, group } = ctx, L = kit.LAYER;
     const P = plan({ data: ctx.data, park: ctx.park, gates: ctx.gates, field: ctx.field || AUS.field });
+    if (P.westTracks?.length) westWear(ctx,P.westTracks);
     const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
     const RGB = {}; for (const k in PAINT) RGB[k] = lin(PAINT[k]);
     const T1 = 500, T2 = 1000;

@@ -70,6 +70,7 @@
 <script src="types/crj.js"></script>
 <script src="types/bizjet.js"></script>
 <script src="types/c208.js"></script>
+<script src="types/aus-airlines.js"></script>
 <script src="at-aus.js"></script>
 <script src="../graphics.js"></script>
 <script type="module">
@@ -166,7 +167,7 @@ document.getElementById('liv').addEventListener('click', (e) => { const b = e.ta
 load(Q.get('type') || 'b738', Q.get('livery') || 'delta');
 
 /* Every aircraft parked together: four rows, smallest in front, each in its first livery. */
-const ROWS = [['c208', 'bizjet', 'crj7', 'crj9', 'e175'], ['a223', 'a319', 'a320', 'a321'], ['b737', 'b738', 'b38m', 'b739', 'b39m'], ['b763f', 'b789', 'b772', 'a35k']];
+const ROWS = [['c208', 'bizjet', 'crj7', 'crj9', 'e175'], ['a223', 'a319', 'a320', 'e295', 'a321'], ['b737', 'b738', 'b38m', 'b739', 'b39m'], ['b763f', 'b789', 'b772', 'a35k']];
 const SHARE = window.FLEET_AT_AUS || {};   // plane/at-aus.js
 let lineup = null;
 const tagsEl = document.getElementById('tags');

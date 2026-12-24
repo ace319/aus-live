@@ -24,11 +24,12 @@ window.AUS.buildLightGround = function ({ THREE, kit, group, field, software, pa
       for (const area of field.woods) path(area.p, '#3b5c39');
       for (const area of field.water) path(area, '#557775');
       for (const lot of field.parking) path(lot.p, '#73777a');
-      for (const road of field.roads) path(road.p, '#505559', (Number(road.lanes) || 2) * 3.5);
+      for (const road of field.roads) path(AUS.roads.path(road,field.roads), '#505559', AUS.roads.width(road));
       for (const t of field.taxiways) path(t.p, '#606368', (Number(t.width) || 23) + 14);
       for (const t of field.taxiways) path(t.p, '#a9a7a0', Number(t.width) || 23);
       for (const r of field.runways) path(r.p, '#979284', Number(r.width) || 46);
       const rand = kit.rand(1999);
+      if (near) for (const ring of AUS.westInfill) path(ring,'#b7b4ae');
       for (const a of field.aprons) {
         path(a.p, '#b7b4ae');
         if (!near) continue;

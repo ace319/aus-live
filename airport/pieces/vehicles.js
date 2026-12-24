@@ -447,6 +447,15 @@
     place('cartE', strip(51.8) + 2.4, 51.8, hd(0), { lane: true, group: 'east strip' });
     place('pickup', strip(-64) - 2.4, -64, hd(180), { lane: true, group: 'east strip' });
 
+    // The same clearance checks as working vehicles apply to parked carts.
+    // A separate random stream keeps the rest of the traffic reproducible.
+    if (F) {
+      lanes.push([AUS.westDrive,3.6]);
+      const staging = { group: 'west staging', rng: U.rand(19990523) };
+      for (const [x,z,side,pitch,types] of AUS.westBays)
+        row(types,x,z,side < 0 ? 0 : 180,types.length,pitch,-0.02*pitch,staging);
+    }
+
     /* ---- traffic: [route, reversed, where along it (0 to 1), speed in m/s, members] ---- */
     const routes = { ring: U.fillet(ring, 9, 1.5), east: U.fillet(east, 14, 2) };
     const units = [
@@ -470,7 +479,7 @@
       /* road class and the width the ground piece paints for it (pieces/ground.js, landside roads by class) */
       const roadInfo = (r) => {
         if (r.bridge || r.layer > 0 || !kinds.test(r.kind) || /^(parking_aisle|driveway|drive-through|alley)$/.test(r.service)) return null;
-        const main = r.kind === 'secondary' || r.kind === 'secondary_link', lanes = main ? Math.max(2, r.lanes || 2) : 1;
+        const main = r.kind === 'secondary' || r.kind === 'secondary_link' || (r.lanes === 2 && AUS.util.garageDrive(r)), lanes = main ? Math.max(2, r.lanes || 2) : 1;
         const w = main ? lanes * 3.55 + 1.2 : r.kind === 'unclassified' ? 7.4 : r.oneway ? 5.2 : 6.6;
         return { w, lanes, oneway: !!r.oneway, sig: (main ? 'm' : 's') + (r.oneway ? 1 : 0) + lanes + Math.round(w) };
       };
@@ -481,7 +490,7 @@
         const info = roadInfo(r); if (!info) continue;
         let run = [];
         const flush = () => { if (run.length > 1 && U.length(run) > 20) segs.push(Object.assign({ pts: U.resample(run, 3), used: false }, info)); run = []; };
-        for (const q of r.p) { const z = zoneOf(q[0], q[1]); if (z === 'airside' || z === 'landside') run.push(q); else flush(); }
+        for (const q of AUS.roads.path(r,F.roads)) { const z = zoneOf(q[0], q[1]); if (z === 'airside' || z === 'landside') run.push(q); else flush(); }
         flush();
       }
       const key = (q) => q[0].toFixed(1) + ',' + q[1].toFixed(1), starts = new Map(), ends = new Map();
@@ -1264,9 +1273,14 @@
   const TILE = 640, tileOf = (x, z) => Math.floor((x + 330) / TILE) + '|' + Math.floor((z + 400) / TILE);
   function build(ctx) {
     const { THREE, kit, group } = ctx, D = ctx.data, U = AUS.util;
-    const atlas = paintAtlas(kit);
-    const paint = new THREE.MeshStandardMaterial({ map: atlas.map, roughnessMap: atlas.orm, metalnessMap: atlas.orm, roughness: 1, metalness: 1, vertexColors: true, emissive: 0xffffff, emissiveMap: atlas.emissive, emissiveIntensity: 1.1, envMapIntensity: 0.9 });
-    const geos = {};
+    // Gate changes only move the equipment. Keep its paint and models on the GPU.
+    if (!kit.vehicleAssets) {
+      const atlas = paintAtlas(kit);
+      const paint = new THREE.MeshStandardMaterial({ map: atlas.map, roughnessMap: atlas.orm, metalnessMap: atlas.orm, roughness: 1, metalness: 1, vertexColors: true, emissive: 0xffffff, emissiveMap: atlas.emissive, emissiveIntensity: 1.1, envMapIntensity: 0.9 });
+      const geos = {};
+      kit.vehicleAssets = {atlas,paint,geos};
+    }
+    const {atlas,paint,geos} = kit.vehicleAssets;
     const geoOf = (name) => {
       if (geos[name]) return geos[name];
       const [base, arg] = name.split('@'), b = Builder(THREE, atlas, kit);
@@ -1333,9 +1347,19 @@
       });
       movers.push({ path, len, speed, d: where * len, parts, tail: back + 6 });
     }
+    // Adapted from Dean's vehicle yielding. Look ahead before crossing
+    // an active taxilane, but keep clearing it once inside.
+    function mustWait(path,len,d) {
+      if (!AUS.aircraftNear || d<=0 || d>=len) return false;
+      const near=(ahead,r) => {
+        const [x,z]=kit.at(path,Math.min(len,d+ahead)).p;
+        return AUS.aircraftNear(x,z,r);
+      };
+      return !near(0,3) && (near(12,9) || near(26,15));
+    }
     const setMovers = (dt) => {
       for (const mv of movers) {
-        mv.d += mv.speed * dt;
+        if (!mustWait(mv.path,mv.len,mv.d)) mv.d += mv.speed * dt;
         if (mv.d > mv.len + mv.tail) mv.d = 0;
         for (const part of mv.parts) {
           const d = mv.d - part.back;
@@ -1350,10 +1374,25 @@
     setMovers(0);
 
     // traffic on the airside and landside roads: one instanced mesh per type, matrices rewritten each frame
-    const flow = plan.traffic || [], sets = {}, q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), pv = new THREE.Vector3(), sv = new THREE.Vector3(), zero = new THREE.Vector3(0, 0, 0), rs = kit.rand(31);
+    // Rebuilding gate equipment must not respawn cars on the public roads.
+    const flow = plan.traffic.filter(u => u.zone !== 'landside');
+    const landside = plan.traffic.filter(u => u.zone === 'landside');
+    flow.push(...(AUS.fleet ? (AUS.fleet.roadFlow ??= landside) : landside));
+    const sets = {}, q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), pv = new THREE.Vector3(), sv = new THREE.Vector3(), zero = new THREE.Vector3(0, 0, 0), rs = kit.rand(31);
     {
       const lists = {};
-      for (const u of flow) for (const m of u.members) (lists[m.type] = lists[m.type] || []).push(m);
+      const fleet=AUS.fleet, rng=kit.rand(41);
+      // Vehicle geometry is rebuilt at a gate change. Reuse the fixed road
+      // traffic slots instead of adding another set of cars to the scene.
+      const pool=fleet && (fleet.traffic ??= []);
+      const kinds={sedan:'small',suv:'big',pickup:'pickup-full',van:'van',bus:'bus'};
+      let next=0;
+      for (const u of flow) for (const m of u.members) {
+        if (fleet?.ready && u.zone==='landside' && kinds[m.type]) {
+          m.fleet=pool[next] ??= fleet.moving({kind:kinds[m.type],rng,color:m.tint || undefined});
+          next++;
+        } else (lists[m.type] ??= []).push(m);
+      }
       for (const t in lists) {
         const list = lists[t], im = kit.instances(geoOf(t), paint, list.map(() => ({ y: -100 })));
         list.forEach((m, i) => { m.i = i; const v = 0.86 + rs() * 0.14; if (m.tint) col.set(m.tint).multiplyScalar(v); else col.setScalar(v); im.setColorAt(i, col); });
@@ -1363,10 +1402,18 @@
     }
     const setFlow = (dt) => {
       for (const u of flow) {
-        u.d0 += u.speed * dt;
+        if (u.zone==='landside' || !mustWait(u.path,u.len,u.d0)) u.d0 += u.speed * dt;
         if (u.d0 > u.len + u.tail) u.d0 -= u.len + u.tail;
         for (const m of u.members) {
           const d = u.d0 - m.back, im = sets[m.type];
+          if (m.fleet!=null) {
+            if (d<=0 || d>=u.len) AUS.fleet.hide(m.fleet);
+            else {
+              const at=kit.at(u.path,d);
+              AUS.fleet.pose(m.fleet,at.p[0],0,at.p[1],Math.atan2(-at.dir[1],at.dir[0]));
+            }
+            continue;
+          }
           if (d <= 0 || d >= u.len) { im.setMatrixAt(m.i, m4.compose(pv.set(0, -100, 0), q.identity(), zero)); continue; }
           const at = kit.at(u.path, d);
           im.setMatrixAt(m.i, m4.compose(pv.set(at.p[0], 0, at.p[1]), q.setFromAxisAngle(up, Math.atan2(-at.dir[1], at.dir[0])), sv.set(1, 1, 1)));

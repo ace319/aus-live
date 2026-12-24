@@ -1009,19 +1009,42 @@
       const zCS = (x) => (x > TIP[0] ? TIP[1] + ((x - TIP[0]) / (-584.3 - TIP[0])) * (-19.9 - TIP[1]) : interp(SCT, x));
       const SPINES = [[-815.2, -735.7], [-722.8, -674.8]], SZ0 = -26.5, SZ1 = -15.0;
       const CST = stations(-584.3, -820.4, 6, [].concat(NCON, SCON).map((p) => p[0]).concat(SPINES.flat(), [TIP[0], -615.4]));
-      band('roof', CST, zCN, zCS, CON_H);
+      band('roofW', CST, zCN, zCS, CON_H);
       along(NCON, lowFace(CON_H, 4.5, 9.7), 'con');
       along(SCON, lowFace(CON_H, 4.5, 9.7), 'con');
       const spineFace = (L, u0) => { wall('apanel', 0, 0, L, 0, CON_H, SPINE_H + 0.6, { u0 }); glazing('lens', 0, L, 12.9, 16.2, { rows: [14.6], z: 0.05, depth: 0.14, u0, v: [0.35, 0.95] }); piers(L, u0, 9.144, 'apanel', CON_H, SPINE_H + 0.6, 0.8, 0.45); cap(L, SPINE_H, 0.6); };
       for (const [xw, xe] of SPINES) {
-        band('roof', stations(xe, xw, 8), () => SZ0, () => SZ1, SPINE_H);
+        band('roofW', stations(xe, xw, 8), () => SZ0, () => SZ1, SPINE_H);
+        // Setbacks and maintenance strips break up the long white roof.
+        for (const z of [SZ0+1.15,SZ1-1.15]) {
+          band('roof',stations(xe-0.8,xw+0.8,8),()=>z-0.62,()=>z+0.62,SPINE_H+0.035);
+        }
+        for (let x=xw+6; x<xe-6; x+=12.192) {
+          go(x); frame();
+          box('metal',x-0.07,x+0.07,SPINE_H,SPINE_H+0.11,SZ0+0.34,SZ1-0.34);
+          for (const z of [SZ0+2.2,SZ1-2.2]) vent(x+0.65,z,SPINE_H,0.48);
+        }
         along([[xe, SZ0], [xw, SZ0]], spineFace); along([[xw, SZ1], [xe, SZ1]], spineFace);
         along([[xe, SZ1], [xe, SZ0]], plain(CON_H, SPINE_H + 0.6, SPINE_H));
         if (xw > -815) along([[xw, SZ0], [xw, SZ1]], plain(CON_H, SPINE_H + 0.6, SPINE_H));
-        for (let x = xe - 4.5; x > xw + 2; x -= 9.144) things([[(xx) => hatch(xx, -20.75, SPINE_H), x]]);
+        for (let x = xe - 4.5; x > xw + 2; x -= 9.144) things([[(xx) => {
+          box('apanel',xx-1.12,xx+1.12,SPINE_H,SPINE_H+0.28,-21.85,-19.65);
+          hatch(xx,-20.75,SPINE_H+0.28);
+        }, x]]);
+        for (let x=xw+13; x<xe-7; x+=36.576) {
+          go(x); frame();
+          for (const side of [-1,1]) {
+            const z=side<0?SZ0:SZ1;
+            box('apanel',x-5.6,x+5.6,CON_H,SPINE_H+0.54,Math.min(z,z+side*1.4),Math.max(z,z+side*1.4),{top:'roofW'});
+            box('metal',x-5.7,x+5.7,SPINE_H+0.54,SPINE_H+0.66,Math.min(z,z+side*1.5),Math.max(z,z+side*1.5));
+          }
+        }
       }
+      // Lower service link behind the break in the clerestory.
+      go(-729); frame();
+      box('apanel',-735.7,-722.8,CON_H,CON_H+1.05,-25.1,-16.4,{top:'roofW'});
       things([[(x) => { box('apanel', x - 6.4, x + 6.4, CON_H, CON_H + 0.8, -23.0, -18.6); box('louver', x - 6.3, x + 6.3, CON_H + 0.8, CON_H + 2.6, -22.9, -18.7, { top: 'dark' }); }, -644.3],
-        [(x, z) => unitBox(x, z, CON_H, 3.0, 4.2, 2.0), -729, -21], [(x, z) => unitBox(x, z, CON_H, 2.6, 3.4, 1.7), -664, -20.5], [(x, z) => fan(x, z, CON_H, 0.5), -700, -31], [(x, z) => fan(x, z, CON_H, 0.5), -752, -11], [(x, z) => fan(x, z, CON_H, 0.5), -630, -28],
+        [(x, z) => unitBox(x, z, CON_H+1.05, 3.0, 4.2, 2.0), -729, -21], [(x, z) => unitBox(x, z, CON_H, 2.6, 3.4, 1.7), -664, -20.5], [(x, z) => fan(x, z, CON_H, 0.5), -700, -31], [(x, z) => fan(x, z, CON_H, 0.5), -752, -11], [(x, z) => fan(x, z, CON_H, 0.5), -630, -28],
         [(x, z) => hatch(x, z, CON_H), -745, -30.5], [(x, z) => hatch(x, z, CON_H), -705, -12], [(x, z) => hatch(x, z, CON_H), -655, -31]]);
       for (let i = 0; i < 16; i++) { const x = -600 - rnd() * 215; things([[(xx, zz) => vent(xx, zz, CON_H, 0.6), x, zCN(x) + 1.5 + rnd() * Math.max(0.5, zCS(x) - zCN(x) - 3)]]); }
       drains(CST.filter((x, i) => i % 3 === 0 && x < -600), (x) => zCN(x) + 1.6, CON_H); drains(CST.filter((x, i) => i % 3 === 1 && x < -600), (x) => zCS(x) - 1.6, CON_H);
@@ -1043,7 +1066,9 @@
         glazing('lens', 0, L, 10.2, END_H - 1.7, { rows: [13.4, 15.9], z: 0.05, depth: 0.16, u0, v: [0, 1] });
         piers(L, u0, 6.096, 'apanel', 3.9, END_H - 1.2, 0.6, 0.5);
       };
-      along([[BX0, BZ0], [BX0, BZ1]], westGlass);
+      // Gates 35–37 open onto the west-facing walls, including the glass
+      // wall under the overhang. Include them in the portal search.
+      along([[BX0, BZ0], [BX0, BZ1]], westGlass, 'west');
       along([[OVH, BZ0], [OVH, BZ1]], plain(END_H - 1.2, END_H + 0.6, END_H, 'metal'));
       along([[BX0, BZ0], [OVH, BZ0]], plain(END_H - 1.2, END_H + 0.6, END_H, 'metal'));
       along([[OVH, BZ1], [BX0, BZ1]], plain(END_H - 1.2, END_H + 0.6, END_H, 'metal'));
@@ -1053,13 +1078,26 @@
       along([[BX1, BZ1], [BX1, -5.45]], plain(0, END_H + 0.6, END_H));
       along([[BX1, -5.45], [BX1, BZ0]], plain(CON_H, END_H + 0.6, END_H));
       along(NWG, lowFace(WING_H, 4.5, 9.7), 'wing');
-      along([[-871.4, -42.6], [-871.4, BZ0]], lowFace(WING_H, 4.5, 9.7, 'cmu'));
+      along([[-871.4, -42.6], [-871.4, BZ0]], lowFace(WING_H, 4.5, 9.7, 'cmu'), 'west');
       along([[-820.4, -33.3], [-820.4, -43.9]], plain(0, WING_H + 0.6, WING_H));
       along(SWG, lowFace(WING_H, 4.5, 9.7, 'cmu'), 'wing');
-      along([[-869.5, BZ1], [-869.5, 11.3]], lowFace(WING_H, 4.5, 9.7, 'cmu'));
+      along([[-869.5, BZ1], [-869.5, 11.3]], lowFace(WING_H, 4.5, 9.7, 'cmu'), 'west');
       along([[-819.2, 10.0], [-819.2, BZ1]], plain(0, WING_H + 0.6, WING_H));
       go(-845); frame();
-      for (const z of [BZ0 + 3.5, (BZ0 + BZ1) / 2, BZ1 - 3.5]) { tube('steel', [OVH + 1.0, 0, z], [OVH + 1.0, END_H - 1.2, z], 0.32, 12); box('conc', OVH + 0.4, OVH + 1.6, 0, 0.3, z - 0.6, z + 0.6); }
+      // Dark leading beam and exposed rafters over the west curtain wall.
+      box('dark',OVH-0.12,OVH+0.28,END_H-1.42,END_H+0.3,BZ0-0.1,BZ1+0.1,{bottom:true});
+      for (let j=0;j<=10;j++) {
+        const z=BZ0+(BZ1-BZ0)*j/10;
+        box('shade',OVH+0.25,BX0,END_H-1.62,END_H-1.18,z-0.12,z+0.12,{bottom:true});
+        if (j%2) flat('glow',OVH+2.1,BX0-1.3,z+0.2,z+0.33,END_H-1.24,true);
+      }
+      for (const z of [BZ0+1.3, BZ1-1.3]) {
+        flat('roof',BX0+0.6,BX1-1,z-0.58,z+0.58,END_H+0.04);
+        for (let x=BX0+4; x<BX1-2; x+=8.5)
+          box('metal',x-0.06,x+0.06,END_H,END_H+0.1,z-0.6,z+0.6);
+      }
+      // Keep the middle canopy column clear of the Gate 37 tunnel as it retracts.
+      for (const z of [BZ0 + 3.5, -14.5, BZ1 - 3.5]) { tube('steel', [OVH + 1.0, 0, z], [OVH + 1.0, END_H - 1.2, z], 0.32, 12); box('conc', OVH + 0.4, OVH + 1.6, 0, 0.3, z - 0.6, z + 0.6); }
       box('apanel', -833.8, -821.2, WING_H, WING_H + 1.0, -43.0, -31.0); box('louver', -833.7, -821.3, WING_H + 1.0, WING_H + 3.0, -42.9, -31.1, { noTop: true }); box('apanel', -833.8, -821.2, WING_H + 3.0, WING_H + 3.5, -43.0, -31.0, { top: 'roof' });
       box('louver', -850.1, -835.6, 0, 4.2, 10.9, 17.4, { noTop: true });
       condensers(-848.4, 12.8, 0, 6, 1.3, 0); condensers(-848.4, 15.4, 0, 6, 1.3, 0);
@@ -1101,7 +1139,14 @@
         const zf = Math.max(len, z0 + 0.5);
         wall('door', -1.4, zf, 1.4, zf, y0, yT, { uv: cell(3), off: 0.03 });
         const num = parseInt(g.ref, 10), sx = f.kind === 'old' ? 0 : 3.0, sy = f.kind === 'old' ? 8.0 : f.kind === 'strip' ? 9.6 : 10.25;
-        if (num >= 16 && num <= 40) { wall('sign2', sx - 0.75, z0, sx + 0.75, z0, sy, sy + 1.5, { uv: signUV2(num), off: 0.06 }); box('metal', sx - 0.8, sx + 0.8, sy - 0.05, sy + 1.55, z0, z0 + 0.04); }
+        if (num >= 16 && num <= 40) {
+          // Project the backplate beyond the mullions and cladding piers.
+          const y = f.kind==='west' && num===37 ? 12.5 : sy;
+          const depth = num>=24 ? 0.64 : 0.04;
+          const half = num>=24 ? 0.89 : 0.75;
+          box('metal',sx-half-0.05,sx+half+0.05,y-0.05,y+2*half+0.05,z0,z0+depth,{bottom:true});
+          wall('sign2',sx-half,z0,sx+half,z0,y,y+2*half,{uv:signUV2(num),off:depth+0.02});
+        }
         lamp(-2.5, yT + 0.3, z0);
         frame();
         doors.push({ ref: g.ref, p: [W[0] + n[0] * zf, W[1] + n[1] * zf], wall: W, out: n, y: FLOOR });

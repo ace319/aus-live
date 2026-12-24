@@ -16,8 +16,8 @@
      tools-landside/crop.js (crops in ref/landside/). Trees are the dark green cells of that photograph
      (tools-landside/find-crowns.js, embedded below as [x, z, crown radius x 10, sampled r, g, b]).
      Heights: the shadows in the photograph put the garages near 18 to 19 m (the slice's newer garage, 19 m, is the
-     same family); the Hilton about 20 m; the carports 9.5 m at the eaves; elevated roads 9 m at the terminal
-     (matching the slice's departures deck) and 7 m elsewhere. Level height 3.6 to 3.8 m and a 17.4 m parking module
+     same family); the Hilton about 20 m; the carports 9.5 m at the eaves; elevated roads about 7 m high.
+     The departures deck is built with the terminal ramps in context.js. Level height 3.6 to 3.8 m and a 17.4 m parking module
      (two 5.2 m stalls and a 7 m aisle) are standard figures. Assumed: the number of levels, the colors, the
      ramp positions, the umbrella cell size, building heights where the map gives none. */
 (function () {
@@ -74,22 +74,136 @@
       })();
       const barkMat = new THREE.MeshStandardMaterial({ color: 0x5a4a3c, roughness: 1, vertexColors: true });
       const rt = kit.rand(21), tiles = new Map();
+      const radii = crowns3.map(AUS.roads.radius);
       for (const c of crowns) {
         const R = c.r / 0.95, k = (rt() * 3) | 0, key = Math.floor(c.x / TS) + ',' + Math.floor(c.z / TS);
+        if (!AUS.roads.clear(c.x,c.z,R*Math.max(1.08*radii[k],0.7))) continue;
         let t = tiles.get(key); if (!t) { t = { crown: [[], [], []], col: [[], [], []], trunk: [] }; tiles.set(key, t); }
         t.crown[k].push({ x: c.x, y: 0.3 * R, z: c.z, ry: rt() * 6.28, sx: R, sy: R * (0.85 + rt() * 0.15), sz: R * (0.92 + rt() * 0.16) });
         t.col[k].push(new THREE.Color(c.tint || '#5d6b45'));
         t.trunk.push({ x: c.x, y: 0, z: c.z, ry: rt() * 6.28, sx: R * 1.2, sy: R * 1.32, sz: R * 1.2 });
       }
       for (const t of tiles.values()) {
-        for (let k = 0; k < 3; k++) if (t.crown[k].length) { const im = kit.instances(crowns3[k], M.leaf, t.crown[k]); t.col[k].forEach((c, i) => im.setColorAt(i, c)); out.add(im); }
+        for (let k = 0; k < 3; k++) if (t.crown[k].length) { const im = kit.instances(crowns3[k], M.leaf, t.crown[k]); im.name="Roadside foliage"; t.col[k].forEach((c, i) => im.setColorAt(i, c)); out.add(im); }
         if (t.trunk.length) out.add(kit.instances(trunkGeo, barkMat, t.trunk));
       }
       return out;
     },
   };
 
+  // Locate each sign by its approach on the mapped one-way road. The text
+  // describes the simulated route and is not a survey of posted messages.
+  function roadSigns(roads) {
+    const signs = [];
+    const boulevard = roads.filter(r => r.name === 'Presidential Boulevard' && r.oneway && !r.bridge);
+    for (const [x,z,key] of [
+      [239,-1096,'terminal'], [2,-910,'terminal'], [-229,-888,'parking'],
+      [-812,-663,'terminal'], [-832,-494,'curb'], [188,-1008,'exit']
+    ]) {
+      for (const road of boulevard) {
+        if (road.lanes < 3 || !road.p.some((p,i) => i && AUS.util.segDist([x,z],road.p[i-1],p)<1.5)) continue;
+        const pts = AUS.util.resample(road.p,3);
+        // Leave room for the one-way garage slip road beside the curb sign.
+        const at = AUS.util.at(pts,AUS.util.length(pts)*(key==='curb' ? 0.51 : 0.35));
+        const half = road.lanes*3.55/2+1.8;
+        if (!AUS.pieces.context.onDeck(at.p,half)) signs.push({...at,half,panels:[[0,key]]});
+        break;
+      }
+    }
+    // Two outbound carriageways with a grass median. A single span puts
+    // both feet beyond the pavement and each panel over its own road.
+    signs.push({p:[-159.1,-194.75],dir:[0.619,-0.786],half:12.6,
+      panels:[[-6.85,'rental'],[6.85,'return']]});
+    return signs;
+  }
+
+  // Leave the edge line open where a slip lane enters. Through lanes
+  // retain their dashed markings through a change in the number of lanes.
+  function roadPaint(roads, runs=AUS.roads.sections(roads)) {
+    const u=AUS.util, strokes=[];
+    // Index the other approaches once. For the paint on a turn we only
+    // need the segments of other roads immediately underneath it.
+    const cells=new Map(), key=(x,z)=>x*65536+z;
+    for (const r of runs) {
+      for (let i=1;i<r.pts.length;i++) {
+        const a=r.pts[i-1], b=r.pts[i], w=Math.max(r.widths[i],r.widths[i-1]);
+        const segment={r,a,b,w};
+        for(let x=Math.floor((a[0]-w-3)/16);x<=Math.floor((a[0]+w+3)/16);x++)
+          for(let z=Math.floor((a[1]-w-3)/16);z<=Math.floor((a[1]+w+3)/16);z++){
+            const id=key(x,z);
+            if(!cells.has(id)) cells.set(id,[]);
+            cells.get(id).push(segment);
+          }
+      }
+    }
+    for (const run of runs) {
+      const {pts,lanes,road,widths,xy}=run;
+      const insideOther=p=>cells.get(key(Math.floor(p[0]/16),Math.floor(p[1]/16)))?.some(
+        ({r,a,b,w})=>r!==run && u.segDist(p,a,b)<w-0.25);
+      const stripe=(j,a,b,yellow,wide=0.085) => {
+        const corners=[xy(j-1,a+wide),xy(j-1,a-wide),xy(j,b-wide),xy(j,b+wide)];
+        strokes.push({road,yellow,corners});
+      };
+      for(let j=1;j<pts.length;j++) {
+        const dash=(j-1)%5<2;
+        for (let n=0;n<=lanes;n++) {
+          const edge=n===0 || n===lanes;
+          const centre=!road.oneway && n===lanes/2;
+          if(!edge && !centre && !dash) continue;
+          const a=(1-2*n/lanes)*(widths[j-1]-0.6), b=(1-2*n/lanes)*(widths[j]-0.6);
+          if(edge && (insideOther(xy(j,b)) || insideOther(xy(j-1,a)))) {
+            // While two carriageways share a paved centre, carry the
+            // centre dash through the join once instead of leaving a gap.
+            if (dash && n===0 && (road===roads[807] || road===roads[808])) stripe(j,a,b,false);
+            continue;
+          }
+          if(centre) {
+            for(const off of [-0.135,0.135]) stripe(j,a+off,b+off,true,0.064);
+          } else stripe(j,a,b,road.oneway && n===0);
+        }
+      }
+    }
+    return strokes;
+  }
+
+  function guideAtlas(kit) {
+    const labels = {
+      terminal:['Terminal','Arrivals & Departures'], parking:['Terminal','Parking'],
+      curb:['Departures','Parking'], exit:['Airport Exit','Presidential Blvd'],
+      rental:['Airport Exit','Rental Return'], return:['Parking','Return to Terminal']
+    };
+    const rects = {};
+    // Gutter around each panel keeps neighboring labels out of its mipmaps.
+    const map = kit.canvasTexture(1536,816,(g,w,h) => {
+      Object.entries(labels).forEach(([key,lines],i) => {
+        const x = (i%2)*768+8, y = Math.floor(i/2)*272+8;
+        rects[key] = [x/w,1-(y+256)/h,(x+752)/w,1-y/h];
+        g.save();
+        g.translate(x,y);
+        g.fillStyle='#122c47'; g.fillRect(-8,-8,768,272);
+        g.fillStyle='#185099'; g.fillRect(0,0,158,256);
+        g.fillStyle='#f6c542'; g.fillRect(155,0,8,256);
+        g.strokeStyle='#fff'; g.lineWidth=5;
+        g.beginPath(); g.roundRect(7,7,738,242,11); g.stroke();
+        g.lineWidth=18; g.lineJoin='round';
+        g.beginPath(); g.moveTo(82,188); g.lineTo(82,68);
+        g.moveTo(37,115); g.lineTo(82,68); g.lineTo(127,115); g.stroke();
+        g.fillStyle='#fff'; g.textBaseline='middle';
+        lines.forEach((line,j) => {
+          const font = n => (j?'600 ':'700 ')+n+'px Helvetica, Arial, sans-serif';
+          const size = j ? 58 : 78;
+          g.font=font(size);
+          g.font=font(Math.floor(size*Math.min(1,530/g.measureText(line).width)));
+          g.fillText(line,191,j?176:84,530);
+        });
+        g.restore();
+      });
+    });
+    return {map,rects};
+  }
+
   AUS.pieces.landside = {
+    roadSigns, roadPaint,
     label: 'Landside: garages, rental cars, hotels, elevated roads',
     build(ctx) {
       const { THREE, group, kit } = ctx;
@@ -155,7 +269,7 @@
       const roofTex = T(128, 128, (g, w, h) => { g.fillStyle = '#9a9a96'; g.fillRect(0, 0, w, h); speck(g, w, h, 1500, 0.6); });
       const screenTex = (col) => T(128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = col; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'destination-out'; for (let y = 4; y < h; y += 8) for (let x = 4; x < w; x += 8) { g.beginPath(); g.arc(x, y, 3, 0, 2 * PI); g.fill(); } g.globalCompositeOperation = 'source-over'; });
       const towerTex = (col) => T(128, 256, (g, w, h) => { g.fillStyle = '#c9c6bd'; g.fillRect(0, 0, w, h); g.fillStyle = col; g.fillRect(0, 0, w, h * 0.12); g.fillStyle = '#2d3f52'; g.fillRect(w * 0.2, h * 0.2, w * 0.6, h * 0.72); g.fillStyle = 'rgba(255,255,255,0.15)'; g.fillRect(w * 0.2, h * 0.2, w * 0.15, h * 0.72); g.fillStyle = 'rgba(0,0,0,0.5)'; for (let i = 0; i < 5; i++) g.fillRect(w * 0.2, h * (0.32 + 0.14 * i), w * 0.6, 2); });
-      const signTex = (txt, bg) => kit.canvasTexture(512, 128, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 6; g.strokeRect(5, 5, w - 10, h - 10); g.fillStyle = '#fff'; g.font = '700 64px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 3); });
+      const signTex = (txt, bg) => kit.canvasTexture(512, 128, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 6; g.strokeRect(5, 5, w - 10, h - 10); g.fillStyle = '#fff'; g.font = '700 64px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 3, w - 40); });
       const M = {
         panel: mk(panelTex), deck: mk(deckTex), rough: mk(roughTex), under: mk(underTex), road: mk(roadTex, { roughness: 0.85 }),
         solar: mk(solarTex, { roughness: 0.35, metalness: 0.3 }), umb: mk(umbTex, { roughness: 0.5, metalness: 0.35 }), roof: mk(roofTex),
@@ -227,8 +341,14 @@
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(g.c, 3)); geo.computeVertexNormals(); return geo;
       })();
       const PAINT = ['#e9e9ea', '#e9e9ea', '#c9ccd0', '#c9ccd0', '#3b3d42', '#23252a', '#23252a', '#7c8086', '#8f949b', '#9e2b2b', '#2c4a7a', '#5b6f5a', '#c8b48a', '#e7e1d6', '#6a2e2e'].map((c) => new THREE.Color(c));
-      const carCount = { n: 0 };
-      const cars = (list) => { for (const c of list) { carCount.n++; addInst('car', carGeo, M.car, { x: c[0], y: c[2], z: c[1], ry: c[3], sx: 1, sy: 1, sz: 1, c: PAINT[(rg() * PAINT.length) | 0].clone().multiplyScalar(0.85 + rg() * 0.25) }); } };
+      const carCount = { n: 0 }, garagePaint = kit.rand(447);
+      const cars = (list) => { for (const c of list) { carCount.n++;
+        if (AUS.fleet?.ready) {
+          AUS.fleet.park(c[0],c[2],c[1],c[3],{kind:'car',rng:garagePaint,shade:0.9+garagePaint()*0.15});
+          // Preserve the old random stream for non-car scenery.
+          rg(); rg(); continue;
+        }
+        addInst('car', carGeo, M.car, { x: c[0], y: c[2], z: c[1], ry: c[3], sx: 1, sy: 1, sz: 1, c: PAINT[(rg() * PAINT.length) | 0].clone().multiplyScalar(0.85 + rg() * 0.25) }); } };
       /* stall grid in a frame turned theta: a runs across the module, b along the rows. Returns car positions. */
       const stalls = (poly, o) => {
         const th = o.theta || 0, ca = Math.cos(th), sa = Math.sin(th), out = [], bb = poly.reduce((r, p) => [Math.min(r[0], p[0]), Math.max(r[1], p[0]), Math.min(r[2], p[1]), Math.max(r[3], p[1])], [1e9, -1e9, 1e9, -1e9]);
@@ -426,7 +546,7 @@
       /* ================================================================== surface lots: cars in rows */
       const roadSeg = [], hash = new Map();
       const addSeg = (a, b, w) => { const i = roadSeg.push([a, b, w]) - 1; const x0 = Math.floor(Math.min(a[0], b[0]) / 20) - 1, x1 = Math.floor(Math.max(a[0], b[0]) / 20) + 1, z0 = Math.floor(Math.min(a[1], b[1]) / 20) - 1, z1 = Math.floor(Math.max(a[1], b[1]) / 20) + 1; for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x + ',' + z; (hash.get(k) || hash.set(k, []).get(k)).push(i); } };
-      for (const r of F.roads) { if (r.kind === 'footway' || r.kind === 'path' || r.kind === 'cycleway' || r.kind === 'steps') continue; const w = r.kind === 'service' ? 3.5 : Math.max(3.5, (r.lanes || 1) * 3.3); for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i]; if (a[0] < -950 || a[0] > 500 || a[1] > -40 || a[1] < -1550) continue; addSeg(a, r.p[i + 1], w); } }
+      for (const r of F.roads) { if (r.kind === 'footway' || r.kind === 'path' || r.kind === 'cycleway' || r.kind === 'steps') continue; const w = AUS.roads.width(r); for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i]; if (a[0] < -950 || a[0] > 500 || a[1] > -40 || a[1] < -1550) continue; addSeg(a, r.p[i + 1], w); } }
       const nearRoad = (p, extra) => { const l = hash.get(Math.floor(p[0] / 20) + ',' + Math.floor(p[1] / 20)); if (!l) return false; for (const i of l) { const s = roadSeg[i]; if (kit.segDist(p, s[0], s[1]) < s[2] / 2 + extra) return true; } return false; };
       const inBuilding = (p, m) => bldgs.some((b) => { const c = b.p[0]; return Math.abs(c[0] - p[0]) < 200 && Math.abs(c[1] - p[1]) < 200 && kit.inside(p, b.p); }) || garagePolys.some((g) => kit.inside(p, g)) || (hilton && kit.dist(p, cent(hilton.p)) < 50) || (hyatt && kit.inside(p, hyatt.p)) || carports.some((c) => kit.inside(p, c.poly));
       const placed = new Set(), lotCars = [];
@@ -444,6 +564,9 @@
       const el = F.roads.filter((r) => (r.bridge || r.layer > 0) && ['footway', 'service', 'path', 'cycleway', 'steps', 'pedestrian'].indexOf(r.kind) < 0);
       const runs = [];
       for (const r of el) {
+        // The two carriageways meet at the same two ends. Joining by end
+        // position made a U-turn and left the far side of the slice open.
+        if (AUS.pieces.context.isTerminalBridge(r)) continue;
         let cur = null; const pts = r.p;
         for (let i = 0; i < pts.length; i++) {
           const z = AUS.zoneOf(pts[i][0], pts[i][1]);
@@ -512,21 +635,99 @@
       for (const r of F.roads) {
         if (['secondary', 'primary', 'trunk', 'tertiary', 'unclassified', 'secondary_link', 'trunk_link', 'tertiary_link'].indexOf(r.kind) < 0 || r.bridge || r.layer > 0) continue;
         if (!inZone(cent(r.p))) continue; const pts = kit.resample(r.p, 3), L = kit.length(pts);
-        for (let d = 15; d < L - 8; d += 55) { const at = kit.at(pts, d), side = nPole++ % 2 ? 1 : -1, w = Math.max(3.5, (r.lanes || 1) * 3.3 / 2 + 2); if (!inZone(at.p) || inBuilding(at.p)) continue; pole(at.p[0] - at.dir[1] * side * w, at.p[1] + at.dir[0] * side * w, 0, Math.atan2(at.dir[0] * side, at.dir[1] * side), 1); }
+        for (let d = 15; d < L - 8; d += 55) { const at = kit.at(pts, d), side = nPole++ % 2 ? 1 : -1, w = AUS.roads.width(r)/2+1.65; const p = [at.p[0] - at.dir[1] * side * w, at.p[1] + at.dir[0] * side * w]; if (!inZone(p) || inBuilding(p) || !AUS.roads.clear(...p,0.3)) continue; pole(...p, 0, Math.atan2(at.dir[0] * side, at.dir[1] * side), 1); }
       }
       /* lot lights: a twin pole every 38 m on the aisles */
       for (const i of order) { const P = F.parking[i].p, b = P.reduce((q, p) => [Math.min(q[0], p[0]), Math.max(q[1], p[0]), Math.min(q[2], p[1]), Math.max(q[3], p[1])], [1e9, -1e9, 1e9, -1e9]); for (let x = b[0] + 10; x < b[1]; x += 40) for (let z = b[2] + 10; z < b[3]; z += 40) { const p = [x, z]; if (kit.inside(p, P) && !inBuilding(p) && !placed.has(Math.round(x / 2.2) + ',' + Math.round(z / 2.2)) && nPole < 1500) { nPole++; pole(x, z, 0, ((x * 7 + z * 3) | 0) % 2 ? 0 : PI, 1); } } }
-      /* overhead sign gantries over the main approach roads */
-      const gantry = [];
-      for (const r of F.roads) { if (r.name !== 'Presidential Boulevard' || r.bridge || (r.lanes || 0) < 3 || !inZone(cent(r.p))) continue; const pts = kit.resample(r.p, 3), L = kit.length(pts); if (L < 80) continue; const at = kit.at(pts, L * 0.35); gantry.push({ at, w: Math.max(10, (r.lanes || 3) * 3.4) }); }
-      gantry.slice(0, 6).forEach((gt, i) => {
-        const { at, w } = gt, ang = Math.atan2(at.dir[1], at.dir[0]) + PI / 2, hw = w / 2 + 1.5;
-        const mat = SIGN(i % 2 ? 'DEPARTURES  PARKING' : 'AIRPORT  ARRIVALS', '#1f6b45'); M['sign' + i] = mat;
-        for (const s of [-1, 1]) addInst('gpost', new THREE.BoxGeometry(0.6, 1, 0.6).translate(0, 0.5, 0), M.steel, { x: at.p[0] + Math.cos(ang) * hw * s, y: 0, z: at.p[1] + Math.sin(ang) * hw * s, sx: 1, sy: 7.5, sz: 1 });
-        box('steel', at.p[0], at.p[1], 0.6, hw * 2, 6.6, 7.3, ang - PI / 2, 4);
-        const k = Bt('sign' + i, at.p[0], at.p[1]), px = at.dir[0] * 0.5, pz = at.dir[1] * 0.5, c = (t) => [at.p[0] + Math.cos(ang) * t + px, at.p[1] + Math.sin(ang) * t + pz];
-        quad(k, [c(-w / 2.4)[0], 4.2, c(-w / 2.4)[1]], [c(w / 2.4)[0], 4.2, c(w / 2.4)[1]], [c(w / 2.4)[0], 6.6, c(w / 2.4)[1]], [c(-w / 2.4)[0], 6.6, c(-w / 2.4)[1]], 0, 0, 1, 1);
+      // The same continuous pavement crosses the join between the high
+      // detail terminal and the wider field. Tile in world metres so that
+      // the grain doesn't stretch where the road curves or widens.
+      const streets=AUS.roads.sections(F.roads);
+      const asphalt=T(512,512,(g,w,h)=>{
+        const noise=kit.rand(4917);
+        const pixels=g.createImageData(w,h);
+        for(let i=0;i<pixels.data.length;i+=4) {
+          const v=81+(noise()+noise()-1)*32;
+          pixels.data[i]=v; pixels.data[i+1]=v+2; pixels.data[i+2]=v+5; pixels.data[i+3]=255;
+        }
+        g.putImageData(pixels,0,0);
       });
+      M.street=mk(asphalt,{roughness:0.94,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+      for(const {pts,widths,xy} of streets) {
+        const v=(j,s)=>{const [x,z]=xy(j,widths[j]*s);return [x,0.018,z];};
+        const uv=q=>[q[0]/8,q[2]/8];
+        for(let j=1;j<pts.length;j++) {
+          const a=v(j-1,1), b=v(j-1,-1), c=v(j,-1), d=v(j,1);
+          const batch=Bt('street',...pts[j]);
+          tri(batch,a,b,c,uv(a),uv(b),uv(c));
+          tri(batch,a,c,d,uv(a),uv(c),uv(d));
+        }
+      }
+      // Batch all the lane lines by tile, including the two garage drives.
+      for (const [key,color] of [['edgeYellow',0xf7bd39],['lineWhite',0xfaf9f2]]) {
+        M[key]=new THREE.MeshStandardMaterial({color,roughness:0.9,side:THREE.DoubleSide,
+          polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
+      }
+      for (const {yellow,corners} of roadPaint(F.roads,streets)) {
+        const batch=Bt(yellow?'edgeYellow':'lineWhite',...corners[0]);
+        quad(batch,...corners.map(([x,z])=>[x,0.026,z]),0,0,1,1);
+      }
+      // Striped gores on the paved nose of each island. Stop the pattern
+      // at the start of the grass median.
+      const raised=(p,h)=>[p[0],h,p[1]];
+      for (const nose of AUS.roads.medians(streets,F.roads)) {
+        for (let i=1;i<nose.length;i++) {
+          const [a,b]=nose[i-1],[d,c]=nose[i];
+          const mid=p=>raised(p,0.019);
+          quad(Bt('street',...a),mid(a),mid(b),mid(c),mid(d),0,0,1,1);
+          if(i%3===1 && i+1<nose.length) {
+            const [l,r]=nose[i+1];
+            const at=(a,b,f)=>raised(a.map((v,j)=>v+(b[j]-v)*f),0.029);
+            const center=at(a,b,0.5), tip=at(d,c,0.5);
+            for(const [edge,back] of [[l,d],[r,c]]) {
+              quad(Bt('lineWhite',...a),center,at(edge,back,0.55),at(edge,back,0.1),
+                center.map((v,j)=>(v+tip[j])/2),0,0,1,1);
+            }
+          }
+        }
+      }
+      // White lane arrows approach the divide and the garage entrances.
+      // Place the stem and head in each lane's tangent frame.
+      for (const [id,fromEnd] of [[1405,31],[1403,54],[238,44],[807,82],[1417,82],[805,22],[1428,55]]) {
+        const run=streets.find(r=>r.road===F.roads[id]);
+        if(!run) continue;
+        const {pts,lanes}=run;
+        const {p,dir:[dx,dz]}=kit.at(pts,kit.length(pts)-fromEnd);
+        const b=Bt('lineWhite',...p);
+        for(let lane=0;lane<lanes;lane++) {
+          const off=(lane-(lanes-1)/2)*3.55;
+          const q=(s,t)=>[p[0]+dx*s+dz*(off+t),0.027,p[1]+dz*s-dx*(off+t)];
+          quad(b,q(-2.45,-0.14),q(-2.45,0.14),q(1,0.14),q(1,-0.14),0,0,1,1);
+          for(const side of [-1,1]) {
+            quad(b,q(0.24,side*0.82),q(2.45,0),q(1,0),q(0.12,side*0.54),0,0,1,1);
+          }
+        }
+      }
+      // The driver's right runs along the text. The face normal points
+      // against traffic. Steel on the other side hides the lettering.
+      const {map,rects} = guideAtlas(kit);
+      M.guide = new THREE.MeshStandardMaterial({map,roughness:0.8,emissiveMap:map,emissive:0xffffff,emissiveIntensity:0.22});
+      for (const {p,dir,half,panels} of roadSigns(F.roads)) {
+        const [dx,dz] = dir, ang = Math.atan2(dx,-dz);
+        const point = (s,d=0) => [p[0]-dz*s-dx*d,p[1]+dx*s-dz*d];
+        for (const s of [-half,half]) {
+          const [x,z] = point(s);
+          box('concrete',x,z,0.85,0.85,0,0.65,ang);
+          box('steel',x,z,0.38,0.38,0.6,7.65,ang);
+        }
+        for (const y of [6.0,7.35]) box('steel',...p,half*2+0.36,0.32,y,y+0.28,ang);
+        for (const [s,key] of panels) {
+          const [x,z] = point(s,0.24);
+          box('steel',x,z,7.9,0.16,5.46,8.2,ang);
+          const [lx,lz] = point(s-3.9,0.34), [rx,rz] = point(s+3.9,0.34);
+          quad(Bt('guide',x,z),[lx,5.5,lz],[rx,5.5,rz],[rx,8.16,rz],[lx,8.16,lz],...rects[key]);
+        }
+      }
       flush();
 
       /* ================================================================== trees: the live oak crowns seen in the photograph
@@ -537,7 +738,7 @@
       const placed3 = [];
       for (const [tx, tz, tr, cr, cg, cb] of TREES) {
         const p = [tx, tz]; if (!inZone(p) || inBuilding(p)) continue; if (hashT.has(Math.round(tx / 4) + ',' + Math.round(tz / 4))) continue;
-        if (nearRoad(p, 0)) continue;
+        if (!AUS.roads.clear(tx,tz,tr/10)) continue;
         placed3.push({ x: tx, z: tz, r: tr / 10, tint: `rgb(${Math.min(255, cr * 2.5) | 0},${Math.min(255, cg * 2.5) | 0},${Math.min(255, cb * 2.4) | 0})` });
       }
       const nTrees = placed3.length;

@@ -96,11 +96,17 @@
   }
 
   /* ------------------------------------------------------------------ British Airways */
-  function britishAirways() {
+  function britishAirways(tripleSeven = false) {
     const NAVY = '#0d1b4f', BLUE = '#17307a', RED = '#e21a2c', WHITE = '#f5f5f3';
     const SERIF = 'Optima, "Palatino Linotype", Palatino, Georgia, serif';
     // fin shapes traced on G-XWBA: pixels of ref-a350/g2-d.png (crop origin 3350, 900 at 0.85; nose tip at 166)
-    const T = ([x, y]) => [(3350 + x / 0.85 - 166) / 62.8, (750 - y / 0.85) / 62.8];
+    const T = ([x,y]) => {
+      const s = (3350 + x / 0.85 - 166) / 62.8, h = (750 - y / 0.85) / 62.8;
+      if (!tripleSeven) return [s,h];
+      // Transfer each stripe by its fraction along the fin chord at this height.
+      const v = (h-1.6)/(11.19-1.6), u = (s-60.78-9.31*v)/(8.2-5.25*v);
+      return [50.14+10.16*v+u*(8.69-6.28*v),1.9+10.45*v];
+    };
     return {
       label: 'British Airways', base: WHITE, belly: NAVY, cowl: '#14296c', dorsal: WHITE, finColor: WHITE, winglet: WHITE,
       body(p) {
@@ -123,7 +129,8 @@
         const wide = 70 * 12.14 / g.measureText('BRITISH AIRWAYS').width;   // the title is 12.1 m long, under the windows
         for (const side of [1, -1]) {
           p.text(side, 14.42, -0.57, 'BRITISH AIRWAYS', 0.99, NAVY, { font: SERIF, weight: 600, wide });
-          p.text(side, p.tail(15.3), -0.9, 'G-XAUS', 0.3, NAVY, { weight: 600 });   // invented
+          const reg = p.spec.registration;
+          if (reg && reg !== 'PH-BQZ' && reg !== a35k.registration) p.text(side,p.tail(15.3),-0.9,reg,0.3,NAVY,{weight:600});
         }
       },
       fin(p) {
@@ -134,6 +141,8 @@
       },
     };
   }
+
+  if (window.FLEET.b772) window.FLEET.b772.liveries.ba = britishAirways(true);
 
   /* ------------------------------------------------------------------ Boeing 787-9 */
   const b789 = {

@@ -106,7 +106,7 @@
     return out;
   }
 
-  /* ---------- liveries that fit any type ---------- */
+  /* ---------- shared liveries ---------- */
   const liveries = {
     /** An invented airline: white, with a colored tail that sweeps down the rear body behind a thin line. */
     house(accent = '#1d3a5f', stripe = '#d8a24a', label = 'Invented') {
@@ -132,6 +132,59 @@
         titles(p) {
           const k = p.marks.titleCap / 0.5;
           for (const side of [1, -1]) p.text(side, p.L - 12.4 * k, -0.65 * k, p.spec.registration || 'N738AU', 0.24 * k, '#3d444e', { step: 0.2 * k });
+        },
+      };
+    },
+    /** United blue scheme for the passenger A320 and 737 MAX 9. */
+    united() {
+      const blue = '#0047bb', navy = '#00276c', silver = '#b9c2ca';
+      return {
+        label: 'United Airlines', base: '#fafbfc', cowl: blue, winglet: blue, belly: silver, dorsal: navy,
+        body(p) {
+          // A blue line marks the transition to the grey belly, rising at the tail.
+          const sweep = s => -1.18 + 0.44 * Math.exp(-s / 4) + 2.18 * (s / p.L) ** 6;
+          for (const side of [1, -1]) {
+            p.below(side, sweep, 0, p.L, blue);
+            p.below(side, s => sweep(s) - 0.115, 0, p.L, silver);
+            // Leave the window row and front door clear on both fuselages.
+            const airbus = p.spec.family === 'A320';
+            p.text(side, airbus ? 10.2 : 10.6, airbus ? 0.84 : 0.72, 'UNITED', 0.95, blue,
+              { step: 1.42, wide: 1.24, font: 'Helvetica Neue, Arial, sans-serif' });
+          }
+        },
+        titles(p) {
+          for (const side of [1, -1]) {
+            p.text(side, p.tail(p.marks.regFromTail), p.marks.regY, p.spec.registration, 0.24, navy, { step: 0.21 });
+          }
+        },
+        fin(p) {
+          // Plot the globe in side view. The fin painter maps the same grid onto
+          // both sides of each swept tail, accounting for the changing chord.
+          const ref = [{ s: 0, y: 0, c: 0.82 }, { s: 0.8, y: 1, c: 0.25 }];
+          const grad = p.g.createLinearGradient(0, 0, p.W, 0);
+          grad.addColorStop(0, navy); grad.addColorStop(1, blue);
+          p.fill(grad);
+          const line = (fn, width) => {
+            const left = [], right = [];
+            for (let i = 0; i <= 24; i++) {
+              const [x,y] = fn(i / 24);
+              const [u,v] = fn(i / 24 + 0.001);
+              const k = width / (2 * Math.hypot(u - x, v - y));
+              left.push([x - (v - y)*k, y + (u - x)*k]);
+              right.push([x + (v - y)*k, y - (u - x)*k]);
+            }
+            p.poly('#58baf6', left.concat(right.reverse()), ref);
+          };
+          // A tilted hemisphere cropped at the trailing edge.
+          const globe = (x, y) => [1.07 + 0.54*x - 0.27*y, 0.43 + 0.27*x + 0.54*y];
+          for (const k of [-1, -0.9, -0.68, -0.37, 0, 0.37]) {
+            line(t => globe(k*Math.sin(t*Math.PI), -Math.cos(t*Math.PI)), 0.028);
+          }
+          for (const y of [-0.75, -0.52, -0.24, 0.06, 0.36, 0.62, 0.82, 0.95]) {
+            const r = Math.sqrt(1 - y*y);
+            line(t => globe(-r*Math.cos(t*Math.PI), y - 0.17*r*Math.sin(t*Math.PI)), 0.026);
+          }
+          p.leadingEdge('#d4d9df');
         },
       };
     },
@@ -261,22 +314,27 @@
 
     /* ---------- painted textures ---------- */
     const paintKey = JSON.stringify([liveryName, detail, simple]);
-    let paints;
+    let paints, shared;
     if (opts.paintCache) {
       if (!opts.paintCache.has(spec)) opts.paintCache.set(spec, new Map());
       const entries = opts.paintCache.get(spec);
       if (!entries.has(paintKey)) entries.set(paintKey, new Map());
       paints = entries.get(paintKey);
+      // Glazing and panel roughness are common to every paint on this airframe.
+      const key = 'surface-' + detail;
+      if (!entries.has(key)) entries.set(key, new Map());
+      shared = entries.get(key);
     }
     function canvasTexture(key, w0, h0, draw, srgb = true) {
-      if (paints?.has(key)) return paints.get(key);
+      const cache = key === 'bodyRough' ? shared : paints;
+      if (cache?.has(key)) return cache.get(key);
       const c = document.createElement('canvas'), w = Math.round(w0 * detail), h = Math.round(h0 * detail);
       c.width = w; c.height = h;
       draw(c.getContext('2d', { willReadFrequently: true }), w, h);
       const t = new THREE.CanvasTexture(c);
       if (srgb) t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 8;
-      paints?.set(key, t);
+      cache?.set(key, t);
       return t;
     }
     /* Body texture: u runs nose to tail, v runs around from the keel, up the right side, over the top,
@@ -565,19 +623,20 @@
     const extra = spec.extras ? spec.extras({ THREE, group, add, X, mats, spec, livery, surface, bodyAt, GROUND }) || {} : {};
 
     /* opts.merge: fold every static mesh that shares a material into one, for scenes with many aircraft. The fans
-       stay separate so they can still turn; the gear is merged in, so setGear does nothing after a merge. */
+       stay separate so they can still turn; moving aircraft keep a separate bucket for retractable gear. */
     if (opts.merge) {
       group.updateMatrixWorld(true);
       const keep = new Set(fans), buckets = new Map(), drop = [];
       group.traverse((o) => {
         if (!o.isMesh || o.isInstancedMesh || keep.has(o) || Array.isArray(o.material)) return;
         for (let p = o; p; p = p.parent) if (!p.visible) return;
-        const key = o.material.uuid + (o.castShadow ? '+' : '-');
-        if (!buckets.has(key)) buckets.set(key, { material: o.material, cast: o.castShadow, list: [] });
+        const parent = opts.retractable && o.parent === gear ? gear : group;
+        const key = parent.id + '/' + o.material.uuid + (o.castShadow ? '+' : '-');
+        if (!buckets.has(key)) buckets.set(key, { parent, material: o.material, cast: o.castShadow, list: [] });
         buckets.get(key).list.push(o);
         drop.push(o);
       });
-      for (const { material, cast, list } of buckets.values()) {
+      for (const { parent, material, cast, list } of buckets.values()) {
         if (list.length < 2) { drop.splice(drop.indexOf(list[0]), 1); continue; }
         const names = ['position', 'normal', 'uv', 'color'].filter((n) => list.some((m) => m.geometry.attributes[n]));
         const parts = list.map((m) => { const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()); if (!g.attributes.normal) g.computeVertexNormals(); g.applyMatrix4(m.matrixWorld); return g; });
@@ -596,7 +655,7 @@
         parts.forEach((g) => g.dispose());
         const m = new THREE.Mesh(merged, material);
         m.castShadow = cast; m.receiveShadow = true;
-        group.add(m);
+        parent.add(m);
       }
       for (const o of drop) { o.parent.remove(o); o.geometry.dispose(); }
     }

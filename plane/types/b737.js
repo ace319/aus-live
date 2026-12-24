@@ -133,7 +133,7 @@
   const b39m = A.stretch(A.stretch(b38m, 12.0, 1.37), 26.06, 1.27);
   Object.assign(b39m, { name: 'Boeing 737 MAX 9', registration: 'N739MX' });
   b39m.doors.push([29.3, 0.66, -0.3, 1.15]);
-  b39m.liveries = { house: A.liveries.house('#12315e', '#c9ccd1', 'Invented') };
+  b39m.liveries = { united: A.liveries.united(), house: A.liveries.house('#12315e', '#c9ccd1', 'Invented') };
 
   Object.assign(window.FLEET, { b738, b38m, b737, b739, b39m });
 })();

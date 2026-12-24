@@ -115,7 +115,7 @@
     lights: [[0x7dffb0, 20.75, 0.42, 17.2], [0xff5a4d, 20.75, 0.42, -17.2], [0xff3b30, 15.0, 2.1, 0, 0.08], [0xff3b30, 19.5, -2.36, 0, 0.08]],
     antennas: [[5.6, 2.0, 1], [21.9, 2.07, 1], [9.0, -2.07, -1]],
     marks: { titleS: 9.3, titleY: 1.0, titleCap: 0.5, regFromTail: 9.6, regY: 0.95, bellyY: -1.57 },
-    liveries: { american: american(), delta: A.liveries.delta(), house: A.liveries.house() },
+    liveries: { american: american(), delta: A.liveries.delta(), united: A.liveries.united(), house: A.liveries.house() },
   };
 
   // A319: 1.60 m (three frames) shorter ahead of the wing and 2.13 m (four frames) shorter behind it, one overwing

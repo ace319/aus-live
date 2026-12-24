@@ -18,14 +18,15 @@ This is an early, personal project. What exists:
   A320 family, the A220, the Embraer E175, CRJs, a 767 freighter, three long-haul wide-bodies, a business jet and
   a Cessna Caravan. Several carry real airline liveries.
 - **The whole airport**: both runways full length with their lights and approach lighting, every taxiway with
-  its paint, lights and signs, the complete Barbara Jordan Terminal with jet bridges at all 37 gates, the control
+  its paint, lights and signs, the complete Barbara Jordan Terminal with 37 gates, the control
   tower, cargo and private aviation ramps, hangars, the garages, rental car center and hotels, ground equipment at
   every parked aircraft, traffic on the roads, and the country around the airport out to downtown Austin on the
-  horizon. 38 aircraft are parked at gates, on the cargo ramp and at private aviation. Each piece was measured from
+  horizon. The simulation starts with 19 aircraft at passenger gates and 11 on the cargo and private ramps. Each piece was measured from
   aerial photographs and checked by laying a render over them.
-- **No live data in the scene yet.** Aircraft are parked by a fixed plan. A server function that fetches
-  Austin's flights from FlightAware exists; [docs/FLIGHT-DATA.md](docs/FLIGHT-DATA.md) is how to add the key. Live positions, flight search and security wait
-  times are later phases. See the [roadmap](docs/ROADMAP.md).
+- **Gate departures.** Click a parked passenger aircraft and choose **Depart Gate** to follow it
+  from pushback through takeoff. A later arrival taxis back to that stand and connects to the bridge.
+  The mode menu beside search also offers a FlightAware gate snapshot and a separate schedule replay. See [flight data setup](docs/FLIGHT-DATA.md) for the API key
+  and the distinction between recorded events and simulated movement.
 
 ![The east gates at dusk](docs/images/airport-apron.png)
 
@@ -35,13 +36,26 @@ This is an early, personal project. What exists:
 
 ## Run it
 
-There is no build step. Clone the repository and open either page in a browser:
+Use Node 24 and run `npm ci`, `npm test`, then `npm run dev`. Open the local address Wrangler prints.
+The Worker serves only the public files in `dist/`. Three.js is included locally. The browser can fall back
+to system fonts when offline. Flight requests default to a daily limit of zero.
 
-- `airport/index.html`: the airport (it takes about ten seconds to build)
-- `plane/index.html`: the aircraft, together or one at a time
+- `/airport/` opens Explore. The terminal appears first, then the distant scenery. Try `?quality=lite` for lower power.
+- `/airport/?tour=1` opens the optional tour. The question mark and About menu reopen it.
+- `/plane/` shows the aircraft gallery.
 
-The pages load three.js and two fonts from a CDN, so you need a connection. If your browser blocks local files
-from loading each other, serve the folder instead: `npx serve .` and open the address it prints.
+**Explore** uses invented flight numbers and cities. Search by number, gate, airline or city. An explicit
+choice is required to change the carrier at a shared stand. The Activity panel and the map follow the
+same flight leg. Click the compass to face north, or drag to turn and tilt. To watch a specific stand,
+choose Depart Gate and use the card to advance the shared simulation clock.
+
+**Gate snapshot** infers stand occupancy from recorded gate events. **Schedule replay** animates
+departures from a saved board. The routes are simulated. An unsupported flight remains searchable
+without a link to another operator's aircraft.
+
+For the 30-minute simulation check and the two fixture-backed data modes, run
+`node tools/check-combined.mjs http://127.0.0.1:8787` with your actual preview port.
+The check intercepts flight requests in the test browser. Set `CHROME_PATH` outside macOS.
 
 For Cloudflare Workers, see [the deployment and flight budget guide](docs/CLOUDFLARE.md). The [Vercel setup](docs/DEPLOY.md) remains available.
 

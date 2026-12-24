@@ -15,7 +15,119 @@
   const TREES = [[-4.2,-364.3,8.1],[12.8,-262.3,7.6],[8.9,-359.9,7.4],[43.2,-304.9,7.2],[-143.1,-202.7,6.5],[82.2,-234.6,6.3],[38.6,-220.9,6.1],[-236.8,-138.9,5.8],[112.7,-227.3,5.6],[-221.5,-149.4,5.2],[-107.5,-374.2,5.2],[-223.8,-256.8,5.2],[128.7,-251.1,5.2],[-267.5,-204.3,4.9],[97.4,-271.4,4.8],[-257.7,-227.9,4.8],[-155.5,-217.2,4.8],[-32.4,-337.2,4.8],[-26.2,-351.8,4.7],[103.4,-240.5,4.6],[83.8,-322.2,4.6],[-104.6,-212.8,4.6],[-286.3,-107.9,4.6],[-83.2,-334.6,4.6],[-74.2,-338.9,4.5],[-101.3,-332,4.5],[138.5,-271.8,4.5],[-221.8,-214.5,4.5],[-71.9,-285.5,4.3],[41.9,-227.4,4.3],[-162.9,-214.3,4.3],[-270.3,-183.4,4.3],[-262.8,-158,4.3],[-47.9,-280.6,4.3],[-50.4,-383.1,4.2],[33.2,-299.3,4.1],[136.4,-297.8,4.1],[-8.4,-212.7,4.1],[-219.5,-107.6,4.1],[100,-323.2,4],[-114.2,-291.3,4],[132.5,-321.4,3.9],[116,-325,3.8],[80.7,-303.4,3.8],[-127.6,-302.3,3.8],[-90.7,-261.2,3.8],[127.4,-244,3.8],[-263.8,-227.6,3.8],[-218.7,-260.7,3.7],[35.2,-322.6,3.6],[139.8,-289.5,3.6],[-140.5,-209.8,3.6],[-27.7,-346,3.5],[-100.5,-295.9,3.5],[95.4,-232.4,3.5],[23.1,-222.9,3.5],[-212.8,-155,3.5],[90.2,-211.8,3.4],[-242.7,-125,3.4],[-114.9,-315.7,3.4],[-244.8,-156.6,3.4],[-265.7,-191.5,3.3],[-73.7,-376.3,3.3],[-146.4,-370.9,3.3],[48.1,-322.8,3.3],[93.8,-292.8,3.2],[-126,-289.7,3.2],[-70.3,-247.8,3.2],[-210.7,-201.3,3.2],[-118.8,-225.7,3.2],[-237.3,-223.6,3.2],[89.9,-240.1,3.1],[-108.5,-292,3],[-33.9,-292,3],[-225.1,-154.7,3],[-67.7,-348,3],[-96.9,-213.6,3],[-137.4,-376.5,2.9],[77.8,-362.4,2.9],[-102,-361.6,2.9],[-212.8,-262.6,2.9],[81.4,-245.4,2.9],[136.4,-220.5,2.9],[-209.4,-159.3,2.9],[-265.7,-139.8,2.9],[-230.6,-136.7,2.9],[-249.7,-87.4,2.9],[-209.4,-214.8,2.8],[-178.4,-196.3,2.8],[-249.4,-164.2,2.8],[-92.2,-345.1,2.7],[99.8,-233.8,2.7],[129.2,-344.9,2.7],[135.4,-225.6,2.7],[-288.9,-118.4,2.6],[34.7,-363.9,2.6],[16.9,-361.8,2.6],[-23.1,-357.9,2.6],[23.6,-343.6,2.6],[-108.8,-301.2,2.6],[18.7,-265.9,2.6],[-102.8,-249.2,2.6],[100,-245.6,2.6],[25.4,-239.7,2.6],[142.6,-234.9,2.6],[113.7,-233.1,2.6],[-9.9,-218.9,2.6],[-136.6,-212.8,2.6],[24.7,-211.2,2.6],[-132.8,-209.4,2.6],[-262,-152.6,2.6],[-265.1,-119.2,2.6],[-277.3,-113.6,2.6],[-281.1,-107.4,2.6],[-245.8,-89.7,2.6],[-189,-198.9,2.6],[-303.3,-107.4,2.6],[-270.3,-145.7,2.5],[-57.9,-359.5,2.5],[113.7,-293.9,2.5],[-47.3,-361.3,2.4],[-262.8,-122.5,2.4],[-258.4,-122.3,2.4],[138.2,-383.4,2.3],[-110.6,-378.2,2.3],[-128.9,-366.6,2.3],[44.5,-365.1,2.3],[124,-361.8,2.3],[41.9,-360,2.3],[-31.9,-342,2.3],[132.8,-326,2.3],[-152.6,-306.8,2.3],[-90.9,-282.1,2.3],[-205.8,-266.9,2.3],[-5.8,-266.7,2.3],[136.9,-265.9,2.3],[5.6,-265.4,2.3],[4.8,-259.2,2.3],[134.3,-258.2,2.3],[-71.9,-244.1,2.3],[109,-239.7,2.3],[145.2,-238.7,2.3],[-247.6,-219.7,2.3],[16.7,-211.4,2.3],[-4,-210.7,2.3],[12.8,-210.7,2.3],[-194.2,-206.3,2.3],[-174.8,-195.8,2.3],[-143.9,-195.8,2.3],[-264.9,-181.6,2.3],[-244.2,-160.5,2.3],[-225.4,-104,2.3],[-76,-331.4,2.3],[-266.9,-110.2,2.2],[132.8,-344.3,2.1],[-254.8,-140.5,2.1],[-279.1,-110.4,2.1],[147.5,-243,2.1],[-203.5,-209.1,2.1],[-220.8,-348.6,2],[-49.7,-308.5,2],[-176.4,-210.9,2],[-229,-101.4,2],[-231.3,-99.3,2],[-10.4,-394.4,2],[139,-380.2,2],[138.7,-377.1,2],[-6.3,-370.5,2],[-103.6,-370.2,2],[103.9,-364.6,2],[60.5,-362.8,2],[-88.1,-354.5,2],[-224.4,-352.7,2],[-4,-352.5,2],[6.3,-352.5,2],[10,-352.2,2],[23.9,-339.9,2],[88.4,-324.2,2],[30.9,-322.9,2],[-69.8,-309,2],[-51.5,-306.2,2],[132.3,-300.6,2],[140.8,-275.6,2],[139,-263.6,2],[-230.8,-255.6,2],[65.9,-240.7,2],[140.8,-231.9,2],[-89.9,-230.7,2],[-252.5,-227.1,2],[24.9,-226.6,2],[-95.1,-216.8,2],[19.2,-214,2],[-271.3,-207.5,2],[-266.4,-187.5,2],[-195.5,-176.4,2],[-255.8,-162,2],[-262.6,-141.7,2],[-247.6,-127.4,2],[-289.4,-115,2],[-289.4,-111.9,2],[-215.3,-108.9,2],[137.4,-228.3,2],[-61,-294.4,1.9],[-260.2,-243.5,1.9],[-129.9,-211.6,1.9],[-264.9,-209.6,1.9]]; //@trees
   const CARS = [[42.8,-403.5,0,56,60,75,0],[40,-403.5,0,98,111,139,0],[25,-403.5,0,78,78,85,0],[37.3,-403.5,0,84,85,99,0],[55.5,-403.5,0,172,184,197,0],[31.7,-403.5,0,82,88,92,0],[50,-403.5,0,180,177,176,0],[52.8,-403.5,0,111,110,115,0],[47.2,-403.5,0,196,192,189,0],[27.8,-403.5,0,110,109,113,0],[72.2,-403.5,0,39,40,46,0],[104.9,-403.5,0,68,53,58,0],[113.5,-403.5,0,71,57,62,0],[80.2,-403.5,0,37,40,48,0],[83,-403.5,0,40,45,49,0],[116.1,-403.5,0,77,90,111,0],[94,-403.5,0,57,67,73,0],[77.7,-403.5,0,80,83,94,0],[102.1,-403.5,0,110,114,121,0],[99.5,-403.5,0,74,78,88,0],[107.8,-403.5,0,50,48,51,0],[69.6,-403.5,0,229,234,237,0],[96.8,-403.5,0,45,47,55,0],[119,-403.5,0,114,117,122,0],[74.9,-403.5,0,96,99,103,0],[85.7,-403.5,0,211,222,224,0],[110.6,-403.5,0,213,215,225,0],[88.7,-403.5,0,217,217,224,0],[91.3,-403.5,0,219,193,191,0],[37.3,-389.1,0,52,51,58,0],[42.8,-389.1,0,87,95,108,0],[57.3,-389.1,0,103,90,86,0],[31.9,-389.1,0,61,43,49,0],[34.5,-389.1,0,40,45,55,0],[29.4,-389.1,0,65,72,97,0],[40,-389.1,0,110,118,128,0],[51.2,-389.1,0,65,47,49,0],[53.9,-389.1,0,213,214,217,0],[48.4,-389.1,0,227,223,220,0],[23.6,-389.1,0,87,93,100,0],[26.4,-389.1,0,27,29,37,0],[45.6,-389.1,0,120,128,142,0],[26.4,-383.3,0,32,34,41,0],[45.6,-383.3,0,47,43,44,0],[56.9,-383.3,0,50,50,60,0],[29.4,-383.3,0,63,68,79,0],[37.7,-383.3,0,45,41,46,0],[54.1,-383.3,0,95,88,89,0],[40.2,-383.3,0,42,44,52,0],[31.9,-383.3,0,111,123,130,0],[51.2,-383.3,0,114,120,123,0],[42.8,-383.3,0,231,231,236,0],[34.7,-383.3,0,216,219,223,0],[48.4,-383.3,0,123,124,122,0],[77.8,-389.1,0,63,63,69,0],[80.5,-389.1,0,33,36,43,0],[83.5,-389.1,0,28,30,39,0],[88.9,-389.1,0,36,37,44,0],[86.4,-389.1,0,56,56,58,0],[91.6,-389.1,0,92,94,95,0],[99.8,-389.1,0,104,114,121,0],[102.5,-389.1,0,49,53,56,0],[110.6,-389.1,0,66,73,78,0],[113.3,-389.1,0,81,81,87,0],[74.7,-389.1,0,86,85,99,0],[72.2,-389.1,0,222,228,231,0],[96.9,-389.1,0,217,225,233,0],[105.2,-389.1,0,179,184,183,0],[94.3,-389.1,0,202,204,206,0],[118.6,-389.1,0,213,219,223,0],[75.3,-383.3,0,54,57,62,0],[89.1,-383.3,0,41,43,55,0],[83.3,-383.3,0,64,60,71,0],[91.8,-383.3,0,48,50,60,0],[80.7,-383.3,0,67,71,75,0],[78.2,-383.3,0,56,54,59,0],[99.8,-383.3,0,69,71,77,0],[102.5,-383.3,0,99,82,81,0],[86.4,-383.3,0,226,226,233,0],[94.5,-383.3,0,113,115,113,0],[105.2,-383.3,0,211,219,225,0],[107.9,-383.3,0,44,44,46,0],[115.9,-383.3,0,99,93,90,0],[97.1,-383.3,0,210,216,228,0],[119.7,-383.3,0,242,241,247,0],[110.6,-383.3,0,115,88,87,0],[113.3,-383.3,0,220,221,221,0],[57.8,-370.6,0,106,105,100,0],[55.1,-370.6,0,40,34,33,0],[52.3,-370.6,0,39,28,30,0],[49.8,-370.6,0,210,204,203,0],[123.6,-371.4,0,35,34,39,0],[115.4,-371.4,0,49,51,61,0],[90.3,-371.4,0,213,218,224,0],[120.7,-371.4,0,36,36,39,0],[106.4,-371.4,0,39,40,42,0],[110.1,-371.4,0,56,55,56,0],[126,-371.4,0,90,97,110,0],[98.5,-371.4,0,210,216,222,0],[93,-371.4,0,215,220,228,0],[95.8,-371.4,0,202,205,207,0],[101.1,-371.4,0,128,130,135,0],[103.8,-371.4,0,103,111,104,0],[128.9,-371.4,0,137,135,131,0],[87.7,-371.4,0,57,61,69,0],[85,-371.4,0,127,133,136,0],[112.8,-371.4,0,138,136,135,0],[118.1,-371.4,0,56,55,64,0],[133.2,-390,90,40,43,51,0],[133.2,-397.2,90,225,229,233,0],[133.2,-386.9,90,56,61,69,0],[133.2,-400.9,90,55,56,59,0],[133.2,-378.9,90,104,111,118,0],[133.2,-406.4,90,33,35,40,0],[133.2,-392.6,90,216,219,220,0],[133.2,-376,90,43,43,46,0],[133.2,-403.7,90,202,205,210,0],[133.2,-382.3,90,65,73,83,0],[11.8,-391.2,90,49,50,51,0],[11.8,-385.4,90,214,192,169,0],[11.8,-394.6,90,86,88,89,0],[101.4,-320.3,0,85,84,66,0],[111.5,-320.3,0,199,170,145,0],[116.7,-320.3,0,84,84,71,0],[98,-320.3,0,78,80,64,0],[105.9,-320.3,0,28,26,26,0],[122.2,-320.3,0,66,69,72,0],[95.4,-320.3,0,118,115,116,0],[108.5,-320.3,0,195,200,210,0],[125,-320.3,0,233,235,230,0],[54,-309.5,0,48,48,56,0],[57.1,-309.5,0,220,224,220,0],[63.7,-309.5,0,219,222,226,0],[59.4,-309.5,0,226,230,231,0],[86.8,-304.2,0,206,205,215,0],[89.5,-304.2,0,133,116,99,0],[95.7,-304.2,0,228,230,234,0],[92.3,-304.2,0,219,221,227,0],[101.6,-273.9,90,124,79,73,0],[101.6,-280,90,49,50,49,0],[101.6,-295.1,90,41,41,44,0],[101.6,-269.8,90,73,72,71,0],[101.6,-289.8,90,170,145,123,0],[101.6,-298.2,90,74,71,79,0],[101.6,-292.1,90,119,95,80,0],[101.6,-284.1,90,170,144,121,0],[101.6,-277.8,90,133,123,117,0],[113.6,-302.9,90,68,68,69,0],[113.6,-300.5,90,56,49,51,0],[113.6,-297.2,90,44,45,46,0],[113.6,-294.4,90,60,61,51,0],[113.6,-291.7,90,87,86,66,0],[113.6,-305.2,90,52,46,50,0],[113.6,-282.9,90,97,89,93,0],[113.6,-271.9,90,201,177,151,0],[113.6,-286.2,90,193,178,155,0],[113.6,-274.4,90,188,166,144,0],[113.6,-278.8,90,120,114,100,0],[119.2,-294.6,90,52,53,51,0],[119.2,-297.2,90,87,89,90,0],[119.2,-302.5,90,66,62,60,0],[119.2,-285.8,90,64,55,63,0],[119.2,-299.5,90,44,44,49,0],[119.2,-306,90,79,71,67,0],[119.2,-289.3,90,100,95,72,0],[119.2,-280.5,90,48,49,44,0],[119.2,-283.3,90,85,71,72,0],[119.2,-271.7,90,184,156,125,0],[119.2,-291.7,90,103,98,75,0],[119.2,-274.4,90,153,127,100,0],[34.2,-313.4,90,84,85,90,0],[33.6,-316.8,90,46,41,47,0],[131.6,-314.4,90,190,163,139,0],[131.8,-311.4,90,203,184,164,0],[132.2,-291,90,192,175,154,0],[132.2,-280.6,0,200,180,158,0],[59.8,-322.6,60,28,29,32,0],[122.2,-273.3,50,41,38,35,0],[127.4,-279.7,5,198,179,156,0],[125.2,-269.1,50,74,46,42,0],[119.6,-263.2,55,72,75,69,0],[105.6,-250.4,75,71,73,69,0],[18,-378.6,150,118,125,130,0],[58.1,-239.4,0,235,234,232,1],[-27.2,-307.5,-20,80,79,87,1],[-24.6,-309.2,-20,103,106,118,0],[-23.4,-310.4,-20,150,140,131,0],[-22.1,-312.4,-20,70,71,73,0],[-17.8,-313.8,-20,161,151,143,0],[-14.2,-322.7,-18,124,90,79,0],[-11.4,-305.6,60,66,64,75,0],[-10.2,-303,60,72,75,89,0],[-10.8,-299,65,49,48,56,0],[-11.5,-295,60,61,70,72,0],[-7.2,-313.6,60,147,138,131,0],[-6.8,-310.4,60,158,148,140,0],[-6.4,-306.8,60,192,180,170,0],[-5.6,-305,60,189,169,168,0],[-6.2,-301.4,60,168,157,148,0],[-6.8,-298.4,60,42,43,47,0],[-5.2,-297.4,60,174,164,152,0],[-6.6,-294.2,60,162,153,144,0],[-6.2,-291,60,43,42,45,0],[3.2,-308.8,70,70,68,72,0],[0.8,-303.5,70,34,28,32,0],[2.8,-297.4,80,56,57,59,0],[2.4,-296,80,53,65,65,0],[1.8,-292.6,80,125,96,88,0],[2,-284.8,80,56,54,57,1],[1.2,-277.2,60,27,30,38,0],[-12.2,-282,35,31,32,44,0],[-11,-281.6,35,31,35,45,0],[-25,-294,40,156,148,143,0],[14.2,-336.8,0,69,72,76,1],[-250.2,-213.8,-5,70,68,73,0],[-246.4,-212.4,0,199,194,200,0],[-243.4,-213,4,97,93,97,0],[-240,-214.2,6,53,57,54,0],[-237.4,-213.4,10,220,223,230,0],[-232.4,-210.8,20,138,137,137,0],[-228.6,-210.6,25,99,96,95,0],[-225.8,-208,25,102,99,98,0],[-223,-207.8,30,104,103,106,0],[-220.4,-204.8,35,51,55,62,0],[-217.6,-204.4,35,234,234,235,0],[-253.8,-207.8,90,40,42,44,1],[-254.4,-202.6,90,201,199,204,0],[-254.4,-201,90,78,88,95,0],[-255,-199,80,56,50,54,0],[-252.8,-193.8,10,54,52,55,0],[-253.2,-186,5,220,222,229,0],[-250,-185.8,15,51,49,49,0],[-243.6,-201.4,25,82,73,77,0],[-240.4,-200.4,25,94,45,49,0],[-236.8,-200.2,25,126,133,140,0],[-234.4,-198.4,25,194,187,201,0],[-231.8,-196.4,30,75,63,64,0],[-229,-196.2,30,71,72,76,0],[-244,-195.2,160,108,103,104,0],[-226.6,-192.4,30,42,41,45,0],[-224.2,-191.4,35,201,204,207,0],[-222,-189.4,35,109,57,48,0],[-218.8,-185.8,128,40,38,49,0],[-219,-184,128,240,245,251,1],[-222.8,-180.4,128,36,37,39,0],[-224.4,-179.4,128,100,85,69,0],[-226.4,-175.8,128,51,49,53,0],[-228,-175,128,37,37,40,0],[-230,-173.4,128,81,73,64,0],[-231.6,-170.8,128,46,46,50,0],[-233.2,-168,128,100,95,96,0],[-207.2,-179.4,128,65,63,67,0],[-208.6,-176.2,128,50,49,47,0],[-210,-175,128,36,46,55,0],[-212.2,-172,128,131,121,124,1],[-213,-168.6,128,71,64,66,0],[-215.6,-167.4,128,115,106,107,0],[-222.8,-162.8,128,68,63,58,0],[-224,-161.4,128,158,141,136,0],[-226.4,-157.8,128,102,92,76,0],[-207.8,-192.4,100,87,94,101,0],[-202.6,-190.6,100,42,44,45,0],[-194.8,-188.6,95,143,138,139,0],[-201.6,-184,90,34,34,37,1],[-257.6,-361.4,0,213,216,220,0],[-260.2,-341,0,41,42,48,0],[-260.2,-335.6,0,146,155,166,0],[-260,-330,0,37,39,43,0],[-260,-327,0,55,59,67,0],[-252.4,-342.8,0,29,31,40,0],[-252.4,-339.2,0,52,59,67,0],[-252.2,-331.8,0,36,36,46,0],[-252.2,-327.6,0,50,56,66,0],[-252.2,-322.8,0,56,56,64,0],[-252,-318.8,0,97,110,124,0],[-252,-312.4,0,34,37,41,0],[-265,-311.4,0,217,220,227,0],[-259.4,-310,0,51,52,58,0],[-264.8,-300.6,0,48,47,57,0],[-264.8,-295.4,0,50,50,56,0],[-264.8,-291.4,0,62,62,74,0],[-264.6,-285.2,0,214,218,222,0],[-264.4,-279.6,0,63,63,71,0],[-264.2,-274.2,0,59,60,64,0],[-264.2,-269.8,0,81,81,88,0],[-258.6,-274.8,0,210,211,216,0],[-258.4,-268.4,0,41,39,44,0],[-242.4,-281,0,43,44,49,0],[-242,-269.8,0,49,49,52,0],[-203,-356.4,0,82,83,90,0],[-202.8,-348.2,0,208,208,212,0],[-210.2,-319.6,0,199,198,211,0],[-210,-316.6,0,223,223,229,0],[-209.8,-309.4,0,231,233,239,0],[-209.8,-303.8,0,233,233,235,0],[-209.6,-301,0,52,51,56,0],[-209.4,-294.6,0,65,69,73,0],[-209.4,-289.4,0,69,71,76,0],[-209.2,-284.2,0,39,40,49,0],[-192.4,-277.8,90,47,47,56,0],[-185.4,-278.6,90,33,34,41,0],[-188.8,-371.6,90,221,224,225,1],[-147.6,-358.6,90,49,49,53,0],[-139.8,-356,0,41,35,33,0],[-123.4,-371.4,-32,81,83,112,0],[-120.4,-366.4,-32,66,60,68,0],[-118.6,-363.6,-32,72,71,78,0],[-149,-304.8,0,85,87,86,1],[-133,-288,90,61,63,60,0],[-132.8,-280.2,90,48,49,53,0],[-51.2,-226,40,66,65,71,0],[-42.8,-221.6,40,95,92,86,0],[-16.6,-221.4,90,41,40,42,1],[-35.8,-243,50,207,191,174,0],[-48.8,-208.4,10,125,117,108,0],[-298,-208.8,90,117,114,109,0],[-298.2,-191,90,116,114,106,0],[-281.2,-197.8,90,45,43,42,0],[-281,-185.6,90,76,75,73,0],[-297.8,-161.8,90,122,119,110,0],[-289.8,-157.4,90,188,181,171,0],[-300.8,-148.8,90,134,126,110,0]]; //@cars
 
+  // Both departures carriageways use one continuous slab. Follow the
+  // mapped Presidential Boulevard approaches, the curb under the canopies
+  // and the traced outbound ramp, across the x = -300 scene boundary.
+  const departures = [
+    [-713.7,-189.2], [-672.2,-137.6], [-638.4,-98.2], [-628,-88.6], [-616,-81.1],
+    [-603,-75.8], [-589,-72.9], [-574,-72], [-533,-72.7], [-325,-77.3], [-294,-78.6],
+    [-269,-83], [-247,-93.5], [-232,-105], [-215,-120], [-197.2,-136.3],
+    [-169.4,-171.6]
+  ];
+  // The garage exit continues north past the edge of the aerial image.
+  const flyover = [
+    [-231,-384], [-214,-384.2], [-150,-385], [-117.4,-384.7], [-103.8,-380.8],
+    [-95.5,-376.2], [-88.6,-370.9], [-79.8,-366.3], [-68.2,-362.8], [-57.6,-362.7],
+    [-15.8,-373], [-4.1,-379.5], [4,-388.5], [9.6,-396.9], [13.7,-409.3],
+    [13.2,-420.4], [-1.6,-532.8]
+  ];
+  function roadProfile(kit, garage) {
+    const pts = kit.resample(kit.fillet(garage ? flyover : departures, 14, 2), 3);
+    const length = kit.length(pts);
+    // Leave the upper sidewalk level with the terminal's 6 m door sills.
+    const height = garage ? 9 : 5.85;
+    const ramp = d => {
+      const t = Math.min(1, Math.max(0, d / (garage ? 143 : 120)));
+      return t*t*(3-2*t);
+    };
+    const widths = [], tops = [];
+    let s = 0;
+    pts.forEach((p,i) => {
+      if (i) s += kit.dist(pts[i-1],p);
+      const rise = garage ? ramp(length-s) : Math.min(ramp(s),ramp(length-s));
+      tops.push(0.015 + (height-0.015)*rise);
+      widths.push(garage ? 5.5 + 3.7 * Math.min(1,(length-s)/40) : 8.3 + 10.7 * Math.min(1,s/105,(length-s)/95));
+    });
+    return {pts,widths,tops};
+  }
+  // Bridge-tagged links on the public garage drives disappear from the
+  // ground layer. Only join roads with a surface approach at both ends,
+  // leaving elevated garage aisles and the dedicated flyover alone.
+  function garageLinks(roads) {
+    const service = roads.filter(r => r.kind === 'service' && !r.bridge && !r.layer);
+    const connected = p => service.some(r => AUS.util.dist(p,r.p[0]) < 0.5 || AUS.util.dist(p,r.p.at(-1)) < 0.5);
+    return roads.filter(r => r.bridge && r.kind === 'service'
+      && r.p.every(([x,z]) => x > -800 && x < -200 && z > -400 && z < -180)
+      && connected(r.p[0]) && connected(r.p.at(-1)));
+  }
+  // Use the same lane widths and directions as the ground and moving cars.
+  // Stations are metres along the baked road, starting at its first point.
+  function exitCars(roads) {
+    const cars = [];
+    for (const [index,station,offset,gray] of [
+      [807,118,-1.775,28], [807,158,1.775,150], [1417,54,1.775,230],
+      [1417,21,-1.775,218], [992,30,0,232], [983,132,0,40]
+    ]) {
+      const {p,dir} = AUS.util.at(AUS.roads.path(roads[index],roads),station);
+      cars.push({index, station, offset, gray, x:p[0]+offset*dir[1], z:p[1]-offset*dir[0], ry:-Math.atan2(dir[1],dir[0])});
+    }
+    return cars;
+  }
+  // Sample the actual road cross sections. Travel is measured along each lane
+  // so both the wheels and pitch follow the changing height of the ramps.
+  function terminalTraffic(kit, roads) {
+    function lane(points, speed, count) {
+      const distances = [0];
+      for (let i=1; i<points.length; i++) distances.push(distances[i-1]+kit.dist(points[i-1],points[i]));
+      const length = distances.at(-1);
+      function pose(d) {
+        let lo=0, hi=distances.length-1;
+        while (hi-lo>1) {
+          const mid=(lo+hi)>>1;
+          if (d<distances[mid]) hi=mid; else lo=mid;
+        }
+        const a=points[lo], b=points[hi], span=distances[hi]-distances[lo];
+        const t=(d-distances[lo])/span, dx=b[0]-a[0], dz=b[1]-a[1], dy=b[2]-a[2];
+        return [a[0]+dx*t,a[2]+dy*t,a[1]+dz*t,-Math.atan2(dz,dx),Math.atan2(dy,span)];
+      }
+      return {length, speed, count, pose};
+    }
+    const deck = roadProfile(kit,false), garage = roadProfile(kit,true);
+    const normal = kit.offset(deck.pts,1);
+    const lanes = [1,-1].map(sign => {
+      const points = deck.pts.map(([x,z],i) => {
+        // Two through lanes widen out from the divider, leaving the curb lane free.
+        const offset=sign*(1.775+0.6*Math.max(0,(deck.widths[i]-8.3)/10.7));
+        return [x+(normal[i][0]-x)*offset,z+(normal[i][1]-z)*offset,deck.tops[i]];
+      });
+      const exit=roads[807].p;
+      const seam=exit.findIndex(p=>kit.dist(p,deck.pts.at(-1))<0.1);
+      if (seam>=0) {
+        const tail=kit.offset(kit.fillet(exit.slice(seam),14,2),sign*1.775);
+        for (const [x,z] of tail.slice(1)) points.push([x,z,0.015]);
+      }
+      return lane(points, sign>0 ? 8.6 : 6.2, sign>0 ? 16 : 20);
+    });
+    lanes.push(lane(garage.pts.map(([x,z],i)=>[x,z,garage.tops[i]]),7,6));
+    for (const car of exitCars(roads)) {
+      if (car.index===807) continue; // already joined to the upper deck
+      const pts=kit.offset(AUS.roads.path(roads[car.index],roads),car.offset);
+      const route=lane(pts.map(([x,z])=>[x,z,0.015]),car.index===1417 ? 8 : 5,1);
+      route.start=car.station;
+      lanes.push(route);
+    }
+    return lanes;
+  }
   AUS.pieces.context = {
+    exitCars, terminalTraffic,
+    roadProfile, garageLinks,
+    isTerminalBridge: r => (r.bridge || r.layer > 0) && (r.name === 'Presidential Boulevard' || r.kind === 'secondary_link')
+      && r.p.every(([x,z]) => x > -660 && x < -200 && z > -110 && z < -60),
+    onDeck(p, clearance = 0) {
+      if (p[0] < -730-clearance || p[0] > 30+clearance || p[1] > -58+clearance || p[1] < -540-clearance) return false;
+      const near = (line,w) => line.some((q,i) => i && AUS.util.segDist(p,line[i-1],q) < w);
+      return near(departures,11+clearance) || near(flyover,6+clearance);
+    },
     label: 'Landside, masts and fences',
     build(ctx) {
       const { THREE, kit, group } = ctx;
@@ -149,17 +261,9 @@
         g.strokeStyle = '#8a8d8f'; g.lineWidth = 5; g.beginPath(); g.arc(128, 128, 124, 0, 2 * PI); g.stroke();
       });
       const tGlow = kit.canvasTexture(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,244,220,1)'); gr.addColorStop(0.18, 'rgba(255,226,170,0.55)'); gr.addColorStop(0.5, 'rgba(255,200,130,0.14)'); gr.addColorStop(1, 'rgba(255,190,120,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
-      const tSign = kit.canvasTexture(512, 512, (g, w, h) => {    // four signs on one sheet
+      const tSign = kit.canvasTexture(512, 256, (g, w, h) => {    // fence and stop signs
         const font = (px, wt) => `${wt || 600} ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
-        const guide = (x, lines) => {
-          g.fillStyle = '#3d4d63'; g.fillRect(x, 0, 256, 256); g.fillStyle = '#e8c21f'; g.fillRect(x, 150, 256, 8); g.fillStyle = '#1e4fa3'; g.fillRect(x, 158, 256, 98);
-          g.fillStyle = '#eef0f2'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(34);
-          lines.forEach((t, i) => g.fillText(t, x + 128, 50 + i * 54));
-          g.beginPath(); g.arc(x + 128, 207, 30, 0, 2 * PI); g.fill();
-          g.strokeStyle = '#16233a'; g.lineWidth = 8; g.beginPath(); g.moveTo(x + 128, 226); g.lineTo(x + 128, 190); g.moveTo(x + 114, 203); g.lineTo(x + 128, 188); g.lineTo(x + 142, 203); g.stroke();
-        };
-        g.clearRect(0, 0, w, h);
-        guide(0, ['Airport Exit', 'Rental Return']); guide(256, ['Parking', 'Return to Terminal']);
+        g.translate(0, -256);
         g.fillStyle = '#f3f3f0'; g.fillRect(0, 256, 192, 256); g.strokeStyle = '#b3201c'; g.lineWidth = 8; g.strokeRect(8, 264, 176, 240);
         g.fillStyle = '#b3201c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(30, 700);
         ['RESTRICTED', 'AREA'].forEach((t, i) => g.fillText(t, 96, 312 + i * 38));
@@ -542,6 +646,7 @@
 
       /* ================================================================== the elevated roadways */
       const pierSpots = [];
+      const boulevard = roadProfile(kit,false);
       /* a deck along a centerline: pts [x, z], width and top height per point. Returns its two edges */
       function viaduct(pts, widths, tops, o = {}) {
         const nrm = kit.offset(pts, 1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]), depth = o.depth || 1.3;
@@ -559,40 +664,110 @@
         const solid = tops.map((t) => (t < (o.wallBelow || 0) ? 0 : Math.max(0, t - depth)));      // low parts stand on retaining walls
         for (const [edge, s] of [[Lp, 1], [Rp, -1]]) {
           thickWall(B.concrete, kit.offset(edge, -0.2 * s), solid, tops.map((t) => t + 0.02), 0.06, 3);                 // fascia or retaining wall
-          thickWall(B.concrete, kit.offset(edge, -0.22 * s), tops.map((t) => t - 0.05), tops.map((t) => t + 0.86), 0.36, 3);   // parapet
+          // The drop-off curb opens onto a sidewalk instead of a barrier.
+          const rail = (start,end) => {
+            const heights = tops.slice(start,end);
+            thickWall(B.concrete, kit.offset(edge.slice(start,end), -0.22*s), heights.map(t=>t-0.05), heights.map(t=>t+0.86), 0.36, 3);
+          };
+          if (s < 0 && o.curb) {
+            rail(0,o.curb[0]+1);
+            rail(o.curb[1],pts.length);
+          } else rail(0,pts.length);
         }
         return { L: Lp, R: Rp, nrm };
       }
       function pier(x, z, top, across, w) {         // a column pair under a cap beam, or one column for a narrow deck
         tint(B.concrete, '#cfc9be');
         const ry = -Math.atan2(across[1], across[0]);
-        box(B.concrete, x, top - 1.3, z, w * 0.82, 1.3, 1.7, ry, 3, { bottom: true });
-        for (const k of w > 12 ? [-0.28, 0.28] : [0]) cyl(B.concrete, x + across[0] * w * k, 0, z + across[1] * w * k, 0.75, 0.75, top - 1.3, 14, { tu: 3, tv: 3 });
+        // Place the supports in the median and on the sidewalk, clear of
+        // the lower pickup lanes. Keep the beam above the arrivals canopy.
+        const wide = w > 12, depth = wide ? 0.55 : 1.3;
+        box(B.concrete, x, top-depth, z, wide ? w+3.8 : w*0.82, depth, 1.7, ry, 3, { bottom: true });
+        for (const k of wide ? [-w/2-1, w/2+0.8] : [0]) {
+          cyl(B.concrete, x+across[0]*k, 0, z+across[1]*k, 0.65, 0.65, top-depth, 14, { tu: 3, tv: 3 });
+        }
         pierSpots.push([x, z]);
       }
       {
-        // 1. the flyover from the garage helix across the boulevard. Centerline from data.roads (driveway, bridge),
-        //    which sits on the photo; 9.2 m wide; its shadow north of it is 9 to 10 m wide, so the deck is 9 m up.
-        let line = [[-229.5, -384], [-214, -384.2], [-150, -385], [-117.4, -384.7], [-103.8, -380.8], [-95.5, -376.2], [-88.6, -370.9], [-79.8, -366.3], [-68.2, -362.8], [-57.6, -362.7], [-15.8, -373], [-4.1, -379.5], [4, -388.5], [9.6, -396.9], [12.5, -406.5]];
-        line = kit.resample(kit.fillet(line, 14, 2), 4);
-        const v = viaduct(line, line.map(() => 9.2), line.map(() => 9), { road: '#a9a8a3' });
-        const L = kit.length(line);
-        for (let d = 18; d < L - 6; d += 23.5) { const at = kit.at(line, d); if (at.p[0] > -52 && at.p[0] < -16) continue; pier(at.p[0], at.p[1], 9 - 0.02, [at.dir[1], -at.dir[0]], 9.2); }
-        footprints.push(v.L.concat(v.R.slice().reverse()));
-
-        // 2. the departures level and its ramp down to the boulevard. Edges traced on the photo. Height from the
-        //    shadow on the lower road: 9 to 11 m wide beside the curb deck, narrowing to nothing at z = -158.
-        const ramp = [[-300, -83.5, 19, 9], [-285, -84, 19, 9], [-270, -86.5, 19.5, 9], [-258, -90.5, 19.5, 8.8], [-247, -96, 18.5, 8.3], [-240, -99.5, 18, 7.8], [-232, -105, 17, 7.0], [-224, -112.5, 16, 6.2], [-217, -120, 15.5, 5.5], [-212.3, -125, 15.3, 5.0], [-204.5, -132, 15.3, 4.6], [-198.9, -137, 15.3, 4.2], [-194.2, -143, 15.3, 3.0], [-188.7, -150, 15.3, 1.3], [-182.4, -158, 15.3, 0.02]];
-        const rp = ramp.map((p) => [p[0], p[1]]);
-        const rv = viaduct(rp, ramp.map((p) => p[2]), ramp.map((p) => p[3]), { wallBelow: 6.6, road: '#8b8d8e' });
-        for (const i of [1, 3, 5]) pier(ramp[i][0], ramp[i][1], ramp[i][3] - 0.02, rv.nrm[i].map((c) => c / Math.hypot(rv.nrm[i][0], rv.nrm[i][1])), ramp[i][2]);
-        footprints.push(rv.L.concat(rv.R.slice().reverse()));
-        // the curbside deck with the rounded east end, in the terminal's shadow on the photo
-        const curb = [[-300, -74.4], [-268, -74.4], [-265.6, -71], [-265, -67.2], [-267.4, -63.2], [-273, -60.9], [-300, -60.4]];
-        tint(B.asphalt, '#8b8d8e'); cap(B.asphalt, curb, 9, 10);
-        tint(B.concrete, '#b9b3a8'); cap(B.concrete, curb, 7.7, 3, { down: true });
-        tint(B.concrete, '#ddd8ce'); walls(B.concrete, curb, 7.7, 9.02, 3, 3); thickWall(B.concrete, kit.offset(curb.slice(1, 6), 0.2 * (Math.sign(area2(curb)) || 1) * -1), 8.95, 9.86, 0.36, 3);
-        for (const x of [-291, -276]) pier(x, -67.4, 7.7, [0, 1], 11);
+        for (const link of garageLinks(ctx.field.roads)) {
+          const path = kit.resample(kit.fillet(link.p,4,1),2);
+          // Low crowns approximate the unmapped vertical profiles.
+          const rise = Math.min(0.85,kit.length(path)*0.018);
+          const deck = viaduct(path,path.map(()=>5.6),path.map((p,i)=>0.015+rise*Math.sin(PI*i/(path.length-1))),{road:'#96948f'});
+          footprints.push(deck.L.concat(deck.R.slice().reverse()));
+        }
+        for (const garageExit of [false,true]) {
+          const {pts,widths,tops} = garageExit ? roadProfile(kit,true) : boulevard;
+          const first = pts.findIndex(p=>p[0]>=-582), last = pts.findIndex(p=>p[0]>=-273);
+          const v = viaduct(pts,widths,tops,{ wallBelow:4.2, road:garageExit ? '#777b80' : '#dcd8cf', curb:garageExit ? null : [first,last] });
+          footprints.push(v.L.concat(v.R.slice().reverse()));
+          if (!garageExit) {
+            // Continue the service drive to the building. Its curb follows
+            // the inside of the bend under the elevated road.
+            const drive = AUS.westDrive;
+            const edge = kit.offset(drive,3.45);
+            cap(tint(B.asphalt,'#bebdba'),edge.concat(kit.offset(drive,-3.45).reverse()),0.023,10);
+            thickWall(tint(B.concrete,'#ebe7df'),edge,0,0.35,0.44,3);
+            // Extend the concourse to the curb and support the canopy posts.
+            const walk = v.R.slice(first,last+1).concat([[-269,-64],[-274,-60.5],[-304,-60.5],[-324.5,-59],[-325,-49],
+              [-532.9,-44],[-533,-50.4],[-583,-49.4]]);
+            tint(B.concrete,'#d3cec4');
+            cap(B.concrete,walk,6,3);
+            walls(B.concrete,walk,4.55,6,3,3);
+            cap(B.concrete,walk,4.55,3,{down:true});
+            cap(B.concrete,walk,0.15,3);
+            walls(B.concrete,walk,0,0.15,3,3);
+            // Paved lower curb between the arrivals doors and through lanes.
+            const arrivals = v.R.slice(first,last+1).concat([[-257,-100],[-284,-92],[-302,-90],[-560,-85],[-592,-93],[-615,-103]]);
+            tint(B.asphalt,'#c0bfba'); cap(B.asphalt,arrivals,0.024,10);
+          }
+          // Markings share the same cross sections as the pavement so that
+          // lines follow the bends, the changing width and both inclines.
+          const point = (i,t) => [v.L[i][0]+(v.R[i][0]-v.L[i][0])*t,tops[i]+0.018,v.L[i][1]+(v.R[i][1]-v.L[i][1])*t];
+          let spacing = 0;
+          for (let i=1;i<pts.length;i++) {
+            const j=i-1;
+            const stripe = (a,b,color) => {
+              tint(B.paint,color);
+              const u=0.075/widths[j], w=0.075/widths[i];
+              const corners = [point(j,a-u),point(j,a+u),point(i,b+w),point(i,b-w)];
+              quad(B.paint,...corners,[0,1,0]);
+              if (!garageExit && i > first && i <= last) {
+                quad(B.paint,...corners.map(([x,y,z]) => [x,0.04,z]),[0,1,0]);
+              }
+            };
+            stripe(0.65/widths[j],0.65/widths[i],'#f1c24e');
+            stripe(1-0.65/widths[j],1-0.65/widths[i],'#f6f4e9');
+            // Split the through lanes from the curb lanes around the bend.
+            // Use the same cross sections as the vehicles and deck.
+            const split = !garageExit && pts[i][0] > -646 && i < first;
+            if (split) {
+              stripe(0.445,0.445,'#faf9ef');
+              stripe(0.555,0.555,'#faf9ef');
+              if (i%2===0) {
+                // Each chevron is 1 m long even where the bend is resampled.
+                const mark = (t,metres) => {
+                  const a=point(j,t), b=point(i,t);
+                  const f=Math.min(1,metres/kit.dist(pts[j],pts[i]));
+                  return a.map((v,k)=>v+(b[k]-v)*f);
+                };
+                tint(B.paint,'#faf9ef');
+                for (const edge of [0.445,0.555])
+                  quad(B.paint,mark(edge,0),mark(edge,0.26),mark(0.5,1.24),mark(0.5,0.98),[0,1,0]);
+              }
+            }
+            if (i%3===1) {
+              if (!split) stripe(0.5,0.5,'#f6f4e9');
+              if (widths[i]>14) for (const t of [0.25,0.75]) stripe(t,t,'#f6f4e9');
+            }
+            spacing += kit.dist(pts[i],pts[j]);
+            if (spacing<22 || tops[i]<4.2) continue;
+            if (garageExit && pts[i][0]>-52 && pts[i][0]<-16) continue;
+            const n = v.nrm[i], len = Math.hypot(...n);
+            pier(...pts[i],tops[i]-1.3,[n[0]/len,n[1]/len],widths[i]);
+            spacing = 0;
+          }
+        }
         // the median barrier that carries on where the ramp has come down to grade
         tint(B.concrete, '#cfcac0'); thickWall(B.concrete, [[-187.6, -164.6], [-170.2, -196.6]], 0, 0.82, 0.5, 3);
       }
@@ -653,15 +828,10 @@
         tint(B.paint, '#dcd8cc'); for (const [dx, dz] of [[-1.6, -1.6], [1.6, -1.6], [1.6, 1.6], [-1.6, 1.6]]) { const c = Math.cos(br), s = Math.sin(br); box(B.paint, bx + dx * c + dz * s, 1.0, bz - dx * s + dz * c, 0.16, 1.1, 0.16, br, 1, { top: false }); }
         tint(B.seam, '#3b3f43'); pyramid(B.seam, bx, 2.6, bz, 4.5, 4.5, 0.95, br); tint(B.paint, '#2e3134'); box(B.paint, bx, 2.5, bz, 4.5, 0.1, 4.5, br, 1, { bottom: true });
         tint(B.paint, '#e9c21f'); for (const [x, z] of [[-112.6, -201.6], [-113.6, -196.4], [-117.4, -196.8], [-111.2, -199]]) cyl(B.paint, x, 0, z, 0.1, 0.1, 1.05, 8, { top: true });
-        // stop sign at the booth, guide signs over the outbound ramp (its panel shadow lies on the road in the photo)
+        // Stop sign at the booth. All road gantries are built together in landside.js.
         const signFace = (x, y, z, w, h, ry, u0, v0, u1, v1) => { const c = Math.cos(ry), s = Math.sin(ry), hw = w / 2; quad(B.sign, [x - hw * c, y, z + hw * s], [x + hw * c, y, z - hw * s], [x + hw * c, y + h, z - hw * s], [x - hw * c, y + h, z + hw * s], null, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]); };
-        tint(B.metal, '#9da1a4'); tube(B.metal, [-118.6, 0, -195.4], [-118.6, 2.9, -195.4], 0.035, 5); signFace(-118.6, 2.1, -195.36, 0.76, 0.76, -0.5, 0.445, 0.008, 0.93, 0.492);
-        const gx = -155.6, gz = -192, across = [0.786, 0.619], gry = -Math.atan2(across[1], across[0]);
-        tint(B.paint, '#6f7f93');
-        for (const k of [-8.6, 8.6]) box(B.paint, gx + across[0] * k, 0, gz + across[1] * k, 0.5, 7.4, 0.5, gry);
-        box(B.paint, gx, 6.9, gz, 17.7, 0.6, 0.5, gry);
-        for (const [k, u] of [[-3.9, 0], [3.9, 0.5]]) { const x = gx + across[0] * k - across[1] * 0.3, z = gz + across[1] * k + across[0] * 0.3; signFace(x, 5.0, z, 4.6, 4.6, gry + PI, u, 0.5, u + 0.5, 1); box(B.paint, x + across[1] * 0.06, 5.0, z - across[0] * 0.06, 4.6, 4.6, 0.06, gry); }
-        signsOnFence.forEach(([x, z, ry]) => { const c = Math.cos(ry), s = Math.sin(ry); signFace(x + c * 0.03, 1.25, z - s * 0.03, 0.5, 0.66, ry - PI / 2, 0.01, 0.01, 0.365, 0.49); });
+        tint(B.metal, '#9da1a4'); tube(B.metal, [-118.6, 0, -195.4], [-118.6, 2.9, -195.4], 0.035, 5); signFace(-118.6, 2.1, -195.36, 0.76, 0.76, -0.5, 0.445, 0.016, 0.93, 0.984);
+        signsOnFence.forEach(([x, z, ry]) => { const c = Math.cos(ry), s = Math.sin(ry); signFace(x + c * 0.03, 1.25, z - s * 0.03, 0.5, 0.66, ry - PI / 2, 0.01, 0.02, 0.365, 0.98); });
         // roll-off containers standing along the wall on the apron side (dark boxes with 2 m shadows on the photo)
         const wd = -Math.atan2(-0.786, 0.619);
         for (const [x, z, c] of [[-195, -111.2, '#3d5a47'], [-204.6, -99.2, '#4d4a45'], [-212.2, -90.6, '#3d5a47'], [-218.8, -81.6, '#5e4a3a'], [-223.4, -75.6, '#3d5a47'], [-227.4, -69.2, '#4d4a45']]) {
@@ -717,10 +887,11 @@
         // street lights: a tapered pole with a mast arm and a cobra head, as in ref/context/AUS-Roadways.jpg.
         // [x, z, arm direction in degrees clockwise from north]. Bases beside the boulevard are from the photo's
         // shadows; the others follow the road edges at the spacing seen there.
+        // Move exit lights to the shoulders of the mapped carriageways.
         const ROAD_LIGHTS = [
-          [-183.2, -170.6, 310], [-202.5, -151, 310], [-221.5, -134, 310], [-150.3, -183, 130], [-166, -150.5, 130], [-187.5, -119, 130], [-143.5, -193, 130],
-          [-215, -130, 130], [-187.2, -165.7, 130], [-159.4, -201, 310], [-132, -214, 300], [-116, -236, 305], [-100, -259, 305], [-84, -282, 305], [-66, -306, 300], [-50, -330, 295], [-39, -353, 290], [-30, -376, 285],
-          [-150, -222, 130], [-128, -250, 125], [-112, -274, 125], [-94, -300, 125], [-262, -79, 180], [-240, -70.5, 140],
+          [-183.2, -170.6, 310], [-199.3, -148.6, 310], [-221.5, -134, 310], [-150.3, -183, 130], [-166, -150.5, 130], [-187.5, -119, 130], [-143.5, -193, 130],
+          [-215, -130, 130], [-187.2, -165.7, 130], [-157.0, -199.2, 310], [-129.6, -212.2, 300], [-112.8, -233.6, 305], [-96.8, -256.6, 305], [-81.6, -280.2, 305], [-61.3, -302.3, 300], [-45.3, -326.3, 295], [-39, -353, 290], [-30, -376, 285],
+          [-150.8, -222.6, 130], [-128, -250, 125], [-112, -274, 125], [-94, -300, 125], [-262, -79, 180], [-240, -70.5, 140],
           [-22, -203.6, 180], [22, -203.8, 180], [66, -204, 180], [110, -204.4, 180], [146, -260, 270], [147.6, -310, 270], [60, -350, 180], [100, -351.6, 180], [20, -349.6, 180], [-20, -326, 150],
           [-131.6, -284.4, 90], [80, -330, 0], [124.6, -300, 270], [40, -372, 0], [102, -374, 0],
         ];
@@ -730,7 +901,14 @@
         pole.tint = lin('#8d9194'); box(pole, 0, 10.93, -2.85, 0.34, 0.16, 0.8, 0, 1, { bottom: true });
         quad(lens, [-0.13, 10.92, -3.15], [0.13, 10.92, -3.15], [0.13, 10.92, -2.65], [-0.13, 10.92, -2.65], [0, -1, 0]);
         const list = [];
-        for (const [x, z, dir] of ROAD_LIGHTS) { const a = (dir * PI) / 180; list.push({ x, y: 0, z, ry: -a }); lampsSmall.push([x + Math.sin(a) * 2.9, 10.85, z - Math.cos(a) * 2.9]); }
+        for (const [px,pz,dir] of ROAD_LIGHTS) {
+          if (AUS.pieces.context.onDeck([px,pz])) continue;
+          const site=AUS.roads.lampSite(px,pz,dir);
+          if (!site) continue;
+          const [x,z]=site,a=dir*PI/180;
+          list.push({x,y:0,z,ry:-a});
+          lampsSmall.push([x+Math.sin(a)*2.9,10.85,z-Math.cos(a)*2.9]);
+        }
         // on the garage deck: 9 m poles with four heads, standing in the hatched walkways
         for (const [x, zs] of [[-292, [-362, -325, -288]], [-256, [-363, -327, -288]], [-203, [-369, -338, -303]], [-168, [-369, -340, -304]]]) for (const z of zs) for (let k = 0; k < 4; k++) { list.push({ x, y: GH, z, ry: (k * PI) / 2, sy: 0.82, sz: 0.6 }); lampsSmall.push([x + Math.sin(-(k * PI) / 2) * 1.7, GH + 8.9, z - Math.cos(-(k * PI) / 2) * 1.7]); }
         group.add(kit.instances(toGeometry(pole), M.metal, list));
@@ -784,18 +962,21 @@
         cyl(trunk, 0, 0, 0, 0.14, 0.09, 1, 7);
         for (const [a, lean] of [[0.4, 0.55], [2.5, 0.6], [4.4, 0.5]]) tube(trunk, [0, 0.78, 0], [Math.cos(a) * lean, 1.45, Math.sin(a) * lean], 0.07, 5, 0.035);
         const lists = [[], [], []], trunks = [], tones = [[], [], []];
+        const radii = shapes.map(AUS.roads.radius);
         for (const [x, z, R] of all) {
           const k = R < 2.7 ? 2 : r() < 0.5 ? 0 : 1, clear = k === 2 ? 0.15 : 1.6 + R * 0.22, hgt = (k === 2 ? 0.9 : 1.15) * R;
+          if (!AUS.roads.clear(x,z,R*1.04*radii[k])) continue;
           lists[k].push({ x, y: clear, z, ry: r() * 6.28, sx: R * 1.04, sy: hgt / 0.92, sz: R * 1.04 });
           tones[k].push([0.78 + r() * 0.3, 0.84 + r() * 0.28, 0.72 + r() * 0.3]);
           if (k !== 2) trunks.push({ x, y: 0, z, ry: r() * 6.28, sx: R * 0.42, sy: clear + hgt * 0.42, sz: R * 0.42 });
         }
-        shapes.forEach((g, k) => { if (!lists[k].length) return; const im = kit.instances(g, M.leaf, lists[k]); tones[k].forEach((t, i) => im.setColorAt(i, new THREE.Color(t[0], t[1], t[2]))); group.add(im); });
+        shapes.forEach((g, k) => { if (!lists[k].length) return; const im = kit.instances(g, M.leaf, lists[k]); im.name="Roadside foliage"; tones[k].forEach((t, i) => im.setColorAt(i, new THREE.Color(t[0], t[1], t[2]))); group.add(im); });
         group.add(kit.instances(toGeometry(trunk), M.paint, trunks));
       }
 
       /* ================================================================== cars
-         Every car stands where the photo has one, in the color sampled there (tools-context/bake-cars.js). */
+         Keep the parking lots and curbside stops separate from through traffic. */
+      let drive;
       {
         function extrudeXY(g, prof, half, tints, capTint) {       // a side profile (x forward, y up) pulled across the car
           const n = prof.length;
@@ -841,10 +1022,45 @@
           cols[kind].push(col);
         };
         for (const c of CARS) place(c[0], c[1], c[2], [c[3], c[4], c[5]], c[6]);
-        // traffic on the boulevard and the ramps, where the photo caught cars on the move: [x, z, heading, gray, y]
-        for (const [x, z, hdg, g, y] of [[-205.5, -144, 38, 225, 0], [-190, -161.6, 38, 30, 2.0], [-176, -166.4, 218, 30, 0], [-152.6, -195.4, 38, 28, 0], [-131.6, -225, 36, 150, 0], [-148.4, -218.4, 216, 230, 0], [-112, -333, 250, 232, 0], [-87, -340, 28, 40, 0], [-283, -88.6, 92, 30, 9], [-268, -82.4, 100, 26, 9], [-220.8, -118.8, 40, 228, 5.75]]) {
-          const kind = g > 200 ? 'suv' : 'sedan';
-          lists[kind].push({ x, y, z, ry: PI / 2 - (hdg * PI) / 180 }); cols[kind].push(new THREE.Color().setRGB(g / 255, g / 255, (g + 3) / 255, THREE.SRGBColorSpace));
+        const traffic=[], rng=kit.rand(815), fleet=AUS.fleet?.ready ? AUS.fleet : null;
+        for (const route of terminalTraffic(kit,ctx.field.roads)) {
+          const spacing=route.length/route.count;
+          for (let i=0;i<route.count;i++) {
+            const d=route.start ?? (i+0.2+rng()*0.6)*spacing;
+            traffic.push({route,d,id:fleet?.moving({kind:'car',rng})});
+          }
+        }
+        // Light 3D reuses one of the parking lot meshes for all moving cars.
+        const mesh=fleet ? null : kit.instances(shapes.sedan,M.car,traffic);
+        const transform=new THREE.Object3D();
+        if (mesh) {
+          mesh.name='Terminal road traffic';
+          mesh.frustumCulled=false;
+          traffic.forEach((c,i)=>mesh.setColorAt(i,cols.sedan[i%cols.sedan.length]));
+          group.add(mesh);
+        }
+        drive=dt=>{
+          for (let i=0;i<traffic.length;i++) {
+            const car=traffic[i], {route}=car;
+            car.d=(car.d+route.speed*dt)%route.length;
+            const [x,y,z,yaw,pitch]=route.pose(car.d);
+            if (fleet) fleet.pose(car.id,x,y,z,yaw,pitch);
+            else {
+              transform.position.set(x,y,z);
+              transform.rotation.set(0,yaw,pitch,'YZX');
+              transform.updateMatrix();
+              mesh.setMatrixAt(i,transform.matrix);
+            }
+          }
+          if (mesh) mesh.instanceMatrix.needsUpdate=true;
+        };
+        drive(0);
+        const {pts,tops} = boulevard;
+        for (const [x,offset,color] of [[-552,6.6,0xe1ddd8],[-519,6.6,0x303439],[-464,6.6,0xc6cbd2],[-452,6.6,0x464b53],[-395,6.6,0xeee8df],[-333,6.6,0x25282a]]) {
+          const i=pts.findIndex(p=>p[0]>=x), [px,pz]=pts[i], [nx,nz]=pts[i+1];
+          const angle=Math.atan2(nz-pz,nx-px);
+          lists.sedan.push({x:px-Math.sin(angle)*offset,y:tops[i],z:pz+Math.cos(angle)*offset,ry:-angle,rz:Math.atan2(tops[i+1]-tops[i],kit.dist(pts[i],pts[i+1]))});
+          cols.sedan.push(new THREE.Color(color));
         }
         for (const k of Object.keys(shapes)) { if (!lists[k].length) continue; const im = kit.instances(shapes[k], M.car, lists[k]); cols[k].forEach((c, i) => im.setColorAt(i, c)); group.add(im); }
       }
@@ -890,14 +1106,15 @@
         group.add(m);
       }
 
-      /* the scene's wind is from the south (aircraft depart to the south on 18L), so the sock streams north */
-      return {
-        update(dt, time) {
-          if (!sock) return;
-          sock.rotation.y = PI / 2 + Math.sin(time * 0.5) * 0.16 + Math.sin(time * 1.7) * 0.05;
-          sock.rotation.z = -0.07 + Math.sin(time * 2.3) * 0.03;
-        },
+      group.userData.wind = time => {
+        if (!sock) return;
+        const w=AUS.wind;
+        const speed=w ? w.speed + (w.gust-w.speed)*(.5+.5*Math.sin(time*.43)) : 15;
+        const sway=w?.variable ? .85 : .16;
+        sock.rotation.y = (w?.angle??PI/2) + Math.sin(time*.5)*sway + Math.sin(time*1.7)*.05;
+        sock.rotation.z = -.07 - Math.max(0,1-speed/15)*1.18 + Math.sin(time*2.3)*.03;
       };
+      return { update(dt,time) { drive(dt); group.userData.wind(time); } };
     },
   };
 })();

@@ -6,7 +6,8 @@
      relative file here load from the wrong place. Put the slash back before anything else loads. -->
 <script>if (/\/[^/.]+$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AUS, the whole field</title>
+<title>AUS Live · Austin-Bergstrom</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23dc5f35'/%3E%3Cpath fill='white' d='M15 5h2v8l9 5v2l-9-3v6l3 2v2l-4-1-4 1v-2l3-2v-6l-9 3v-2l9-5z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Instrument+Serif:ital@1&display=swap">
 <style>
@@ -33,14 +34,27 @@
   .parts button.off { opacity: 0.5; }
   .parts button.err { border-color: #ffb3aa; color: #ffb3aa; }
   .parts button.todo { opacity: 0.45; border-style: dashed; cursor: default; }
-  #veil { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none; color: #1c2228;
-    background: radial-gradient(120% 90% at 50% 60%, #fbeee6 0%, #f1d3c6 45%, #d7b1b3 100%); }
-  #veil h1 { margin: 0; font-weight: 500; font-size: clamp(36px, 6.4vw, 92px); letter-spacing: -0.025em; text-align: center; }
+  /* The opening screen: the sky the scene is about to come down through, the name, and a progress line that keeps
+     moving. The bar and its sheen are transforms, which the browser animates on its own thread, so they glide on
+     through the moments when building a piece holds the page still. */
+  #veil { position: fixed; inset: 0; z-index: 5; display: grid; grid-template-rows: 1fr auto; place-items: center; pointer-events: none; color: #fff; text-align: center;
+    background: radial-gradient(90% 60% at 22% 100%, rgba(255, 214, 170, 0.75) 0%, rgba(255, 214, 170, 0) 70%), linear-gradient(180deg, #2c5a97 0%, #4b82c0 30%, #8fb5dc 58%, #dcd9d6 80%, #f4cfae 100%); }
+  #veil .ld { text-shadow: 0 1px 4px rgba(12,40,73,.5); display: flex; flex-direction: column; align-items: center; padding: 0 24px; transition: opacity 0.7s, transform 0.7s; }
+  #veil .mark { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; opacity: 0.92; }
+  #veil .mark svg { width: 30px; height: 30px; }
+  #veil h1 { margin: 22px 0 0; font-weight: 500; font-size: clamp(40px, 6.6vw, 96px); letter-spacing: -0.028em; line-height: 1.02; text-shadow: 0 2px 30px rgba(20, 40, 80, 0.25); }
   #veil h1 i { font: italic 400 1.1em var(--serif); }
-  #veil .load { margin-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 12px; font-size: 14px; color: #5d5357; transition: opacity 0.5s; }
-  #veil .load b { display: block; width: 180px; height: 2px; border-radius: 1px; background: rgba(28, 34, 40, 0.14); overflow: hidden; }
-  #veil .load b i { display: block; height: 100%; width: 0; background: #1c2228; transition: width 0.3s; }
-  #veil.built .load { opacity: 0; }
+  #veil .sub { margin: 16px 0 0; max-width: 520px; font-size: clamp(14px, 1.3vw, 17px); line-height: 1.5; opacity: 0.9; }
+  #veil .load { margin-top: 40px; width: min(320px, 70vw); }
+  #veil .track { position: relative; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
+  #veil .fill { position: absolute; inset: 0; border-radius: 2px; background: #fff; transform-origin: 0 50%; transform: scaleX(0.02); transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); will-change: transform; }
+  #veil .sheen { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0)); animation: sheen 1.5s linear infinite; will-change: transform; }
+  @keyframes sheen { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+  #veil .row { margin-top: 12px; display: flex; justify-content: space-between; gap: 16px; font-size: 13px; font-variant-numeric: tabular-nums; opacity: 0.92; }
+  #veil .foot { margin: 0; padding: 0 24px 26px; font-size: 12.5px; letter-spacing: 0.04em; color: #5b4636; opacity: 0.9; transition: opacity 0.7s; }   /* dark, on the pale foot of the sky */
+  #veil.built .ld { opacity: 0; transform: translateY(-10px); }   /* the words go first, then the sky gives way to the scene */
+  #veil.built .foot { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { #veil .sheen { animation: none; opacity: 0; } #veil .fill { transition: none; } }
   @media (max-width: 720px) { .parts, .title p { display: none; } }
 </style>
 <link rel="stylesheet" href="ui.css">
@@ -67,8 +81,24 @@
   <button data-view="ga">Private aviation</button>
   <button data-view="west18">Runway 18R</button>
 </div>
-<div id="veil"><div><h1>Austin, from <i>above.</i></h1><div class="load"><b><i></i></b><span>Loading</span></div></div></div>
+<div id="veil" role="status" aria-live="polite">
+  <div class="ld">
+    <div class="mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#dc5f35"/><path d="M16 5c1 0 1.6 1 1.6 2.6V13l8.4 5v2.4l-8.4-2.6v5l2.4 1.8V26L16 25l-4 1v-1.4l2.4-1.8v-5L6 20.4V18l8.4-5V7.6C14.4 6 15 5 16 5z" fill="#fff"/></svg><span>AUS Live</span></div>
+    <h1>Austin, from <i>above.</i></h1>
+    <p class="sub">Austin-Bergstrom International Airport as a 3D model, built entirely in code.</p>
+    <div class="load"><div class="track"><i class="fill"></i><i class="sheen"></i></div><div class="row"><span class="what">Getting ready</span><span class="pct">0%</span></div></div>
+  </div>
+  <p class="foot">Austin, Texas · AUS / KAUS</p>
+</div>
 <main id="fail" hidden></main>
+<section id="aircraft-sources" hidden>
+  <p><a href="?flights=live">Live ADS-B</a> shows reported airline positions near Austin. We filter the reports and remove registrations and aircraft addresses before plotting the flights in 3D.</p>
+  <p><strong>Primary and recorded data</strong><br>
+    <span id="lol-credit"><a href="https://www.adsb.lol/" target="_blank" rel="noopener">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>)</span> · Every 3 minutes when available.</p>
+  <p><strong>Backup feed</strong><br>
+    <span id="avio-credit">Data: <a href="https://avioadsb.org" target="_blank" rel="noopener">AvioADSB</a> (<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>)</span> · Every 15 minutes when available.</p>
+  <p>Aircraft at gates may be missing. Gate assignments are unconfirmed. For visualization only.</p>
+</section>
 
 <script src="data.js"></script>
 <script src="field.js"></script>
@@ -83,7 +113,9 @@
 <script src="../plane/types/crj.js"></script>
 <script src="../plane/types/bizjet.js"></script>
 <script src="../plane/types/c208.js"></script>
+<script src="../plane/types/aus-airlines.js"></script>
 <!-- the pieces of the airport: one file each, built in this order -->
+<script src="pieces/roads.js"></script>
 <script src="pieces/ground.js"></script>
 <script src="ground-lite.js"></script>
 <script src="software-field.js"></script>
@@ -97,6 +129,25 @@
 <script src="pieces/landside.js"></script>
 <script src="pieces/horizon.js"></script>
 <script src="../plane/at-aus.js"></script>
+<script src="flight-board.js"></script>
+<script src="traffic.js"></script>
+<script src="departures.js"></script>
+<script src="operations.js"></script>
+<script src="carkit.js"></script>
+<script src="fleet.js"></script>
+<script src="cars/crossover-compact.js"></script>
+<script src="cars/ev-crossover.js"></script>
+<script src="cars/ev-sedan.js"></script>
+<script src="cars/minivan.js"></script>
+<script src="cars/pickup-full.js"></script>
+<script src="cars/pickup-mid.js"></script>
+<script src="cars/sedan-compact.js"></script>
+<script src="cars/sedan-mid.js"></script>
+<script src="cars/shuttle-bus.js"></script>
+<script src="cars/suv-full.js"></script>
+<script src="cars/suv-mid.js"></script>
+<script src="cars/van-full.js"></script>
+<script src="live.js"></script>
 <script src="ui.js"></script>
 <script src="../graphics.js"></script>
 <script type="module">
@@ -116,38 +167,64 @@ renderer.shadowMap.enabled = !lite;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+/* the look (kit.js, AUS.LOOK): the tone curve and the grade are one function in the shader every material already
+   runs, so a richer picture costs no extra pass over the screen */
+const LOOK = AUS.LOOK;
+if (!software && LOOK.tone === 'neutral') {
+  const stub = 'vec3 CustomToneMapping( vec3 color ) { return color; }', f = (v) => Number(v).toFixed(3);
+  if (THREE.ShaderChunk.tonemapping_pars_fragment.indexOf(stub) < 0) console.warn('tone curve: three.js has changed, the grade is off');
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(stub, `vec3 CustomToneMapping( vec3 color ) {
+    color *= toneMappingExposure;
+    float x = min( color.r, min( color.g, color.b ) );
+    color -= 0.3 * ( x < 0.08 ? x - 6.25 * x * x : 0.04 );   // a third of the curve's toe: all of it crushed the shadows
+    float peak = max( color.r, max( color.g, color.b ) );
+    if ( peak >= 0.76 ) { float newPeak = 1.0 - 0.0576 / ( peak - 0.52 ); color *= newPeak / peak; color = mix( color, vec3( newPeak ), 1.0 - 1.0 / ( 0.15 * ( peak - newPeak ) + 1.0 ) ); }
+    float l = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ), mx = max( color.r, max( color.g, color.b ) ), mn = min( color.r, min( color.g, color.b ) );
+    color = clamp( mix( vec3( l ), color, ${f(LOOK.sat)} * ( 1.0 + ${f(LOOK.vib)} * ( 1.0 - ( mx > 0.0 ? ( mx - mn ) / mx : 0.0 ) ) ) ), 0.0, 1.0 );
+    vec3 g = pow( color, vec3( 0.4545 ) ); g = mix( g, g * g * ( 3.0 - 2.0 * g ), ${f(LOOK.contrast)} );
+    return pow( g, vec3( 2.2 ) );
+  }`);
+  renderer.toneMapping = THREE.CustomToneMapping;
+} else renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = LOOK.exposure;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(new THREE.Color('#f2c4a6'), 0.00055);
+scene.fog = new THREE.FogExp2(new THREE.Color(LOOK.fog), LOOK.fogMax);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 60000);
 
 /* golden hour: a low sun in the west-southwest. +x is east and +z is south. */
-const ELEV = THREE.MathUtils.degToRad(18);
+const ELEV = THREE.MathUtils.degToRad(LOOK.sunElev);
 const SUN = new THREE.Vector3(-0.9 * Math.cos(ELEV), Math.sin(ELEV), 0.436 * Math.cos(ELEV)).normalize();
-const HORIZON = '#f2c4a6';
-const skyTex = (() => {
+function makeSky(report) {
   const W = lite ? 1024 : 2048, H = W / 2, c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
   const yOf = (deg) => H * (0.5 - deg / 180);
   const grad = g.createLinearGradient(0, 0, 0, H);
-  for (const [deg, col] of [[90, '#4a74ab'], [40, '#779dca'], [16, '#a3bcda'], [7, '#cdd2de'], [2.5, '#efd0bf'], [0, HORIZON], [-3, '#d9a98f'], [-25, '#9d8478'], [-90, '#7c6c66']]) grad.addColorStop(yOf(deg) / H, col);
+  for (const [deg, col] of LOOK.sky) grad.addColorStop(yOf(deg) / H, col);
   g.fillStyle = grad; g.fillRect(0, 0, W, H);
   let sd = 5;
   const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 46; i++) {   // thin high cloud, catching the light
-    const x = rnd() * W, y = yOf(8 + rnd() * 34), w = 120 + rnd() * 380, h = 5 + rnd() * 16;
+  const layers=report?.clouds || [];
+  const cover=Math.max(0,...layers.map(c=>({FEW:18,SCT:45,BKN:95,OVC:160,VV:165})[c.cover]||0));
+  const low=layers.find(c=>c.base!=null)?.base??9000;
+  if(cover>80) {
+    g.fillStyle=cover>120?'rgba(155,165,176,.67)':'rgba(175,183,192,.30)';
+    g.fillRect(0,0,W,H/2);
+  }
+  for (let i = 0; i < (report?cover:46); i++) {
+    const x = rnd() * W, y = yOf(3 + Math.min(12,low/1300) + rnd() * (cover>80?65:34)), w = 120 + rnd() * 380, h = (5 + rnd() * 16) * (cover>80?2.5:1);
     const gr = g.createRadialGradient(x, y, 0, x, y, w);
-    gr.addColorStop(0, 'rgba(255,226,208,0.34)'); gr.addColorStop(1, 'rgba(255,226,208,0)');
+    gr.addColorStop(0, `rgba(${LOOK.cloud})`); gr.addColorStop(1, `rgba(${LOOK.cloud.replace(/[^,]+$/, '0')})`);
     g.save(); g.translate(x, y); g.scale(1, h / w); g.translate(-x, -y);
     g.fillStyle = gr; g.fillRect(x - w, y - w, w * 2, w * 2);
     g.restore();
   }
   const sx = (Math.atan2(SUN.z, SUN.x) / (2 * Math.PI) + 0.5) * W, sy = yOf(THREE.MathUtils.radToDeg(Math.asin(SUN.y)));
   g.globalCompositeOperation = 'lighter';
-  for (const [r, col] of [[520, 'rgba(255,170,110,0.34)'], [200, 'rgba(255,205,150,0.55)'], [52, 'rgba(255,240,214,0.95)']]) {
+  for (const [radius, rgba] of LOOK.glow) {
+    const r = radius * W / 2048;
+    const col = `rgba(${rgba})`;
     for (const dx of [-W, 0, W]) {
       const gr = g.createRadialGradient(sx + dx, sy, 0, sx + dx, sy, r);
       gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(255,200,150,0)');
@@ -158,15 +235,44 @@ const skyTex = (() => {
   t.colorSpace = THREE.SRGBColorSpace;
   t.mapping = THREE.EquirectangularReflectionMapping;
   return t;
-})();
+}
+let skyTex=makeSky(null), skyKey='', haze=1;
+function weather(report){
+  const key=JSON.stringify(report?.clouds||null);
+  const miles=parseFloat(report?.visib);
+  haze=Number.isFinite(miles)?Math.max(1,Math.min(4,5/Math.max(.25,miles))):1;
+  if(key!==skyKey){
+    skyKey=key;
+    const prev=skyTex;
+    scene.background=skyTex=makeSky(report);
+    prev.dispose();
+  }
+  const wind=report && report.wspd!=null ? {
+    angle:typeof report.wdir==='number' ? -(90+report.wdir)*Math.PI/180 : Math.PI/2,
+    variable:report.wdir==='VRB',speed:report.wspd,gust:report.wgst || report.wspd
+  } : null;
+  AUS.wind=wind;
+  groups.context?.userData.wind?.(0);
+  groups.airside?.traverse(obj=>{
+    if(!obj.isInstancedMesh || !obj.name.endsWith('|sock')) return;
+    const mat=new THREE.Matrix4(), pos=new THREE.Vector3();
+    for(let i=0;i<obj.count;i++){
+      obj.getMatrixAt(i,mat);
+      pos.setFromMatrixPosition(mat);
+      obj.setMatrixAt(i,mat.makeRotationY(wind?.angle??2.3).setPosition(pos));
+    }
+    obj.instanceMatrix.needsUpdate=true;
+  });
+  requestDraw();
+}
 scene.background = skyTex;
 if (!software) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromEquirectangular(skyTex).texture;
   pmrem.dispose();
 }
-scene.add(new THREE.HemisphereLight(0xbcd2f2, 0xc8a596, 0.75));
-const sun = new THREE.DirectionalLight(0xffcb9a, 3.4);
+scene.add(new THREE.HemisphereLight(new THREE.Color(LOOK.hemiSky), new THREE.Color(LOOK.hemiGround), LOOK.hemiInt));
+const sun = new THREE.DirectionalLight(new THREE.Color(LOOK.sun), LOOK.sunInt);
 sun.castShadow = renderer.shadowMap.enabled;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0003;
@@ -190,69 +296,137 @@ function aimShadows(center, reach) {
 }
 
 /* aircraft at the gates and on the move */
-const veil = document.getElementById('veil'), loadBar = veil.querySelector('.load b i'), loadText = veil.querySelector('.load span');
+// Count only the layers included by this graphics mode and view.
+const buildOrder = lite ? ORDER : [...ORDER.slice(1), 'ground'];
+function skipReason(name) {
+  if (software && !['ground','terminal','bridges','airside','landside'].includes(name)) return 'skipped';
+  if (lite && !ONLY && ['vehicles','horizon'].includes(name)) return 'skipped';
+  if (!AUS.pieces[name]) return 'not built';
+  if ((ONLY && !ONLY.includes(name)) || HIDE.includes(name)) return 'skipped';
+}
+// Landscape textures take most of the work in full mode. Give them a
+// proportional part of the bar and let the browser paint between batches.
+const weight = name => name === 'horizon' ? 18 : name === 'ground' && !lite ? 4 : 1;
+const deferHorizon = !skipReason('horizon') && !ONLY && !Q.has('dev') && (!Q.has('view') || Q.get('view')==='curb') && !Q.has('introAt');
+const totalSteps = buildOrder.reduce((sum,name) => sum + (skipReason(name) || (deferHorizon && name==='horizon') ? 0 : weight(name)), 2);
+let finishLandscape;
+const nextPaint = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+const veil = document.getElementById('veil'), loadBar = veil.querySelector('.fill'), loadText = veil.querySelector('.what'), loadPct = veil.querySelector('.pct');
+const loadTo = (f) => { loadBar.style.transform = `scaleX(${Math.max(0.02, f).toFixed(3)})`; loadPct.textContent = Math.round(f * 100) + '%'; };
 const STEPS = { aircraft: 'Parking the aircraft', ground: 'Laying the ground', runway: 'Painting the runways', markings: 'Painting lines, lights and signs', terminal: 'Building the terminal', bridges: 'Placing the jet bridges', vehicles: 'Bringing out the vehicles', context: 'Raising masts and fences', airside: 'Building hangars, cargo and the tower', landside: 'Building garages and hotels', horizon: 'Drawing the city around it' };
 let stepsDone = 0;
 async function progress(name) {   // say what is being built, and let the page paint before building it
   loadText.textContent = STEPS[name] || 'Building';
-  loadBar.style.width = Math.round((stepsDone++ / 11) * 100) + '%';
-  await new Promise((r) => setTimeout(r, 0));
+  loadTo(stepsDone / totalSteps);
+  stepsDone += weight(name);
+  await nextPaint();
 }
 await progress('aircraft');
 const kit = AUS.makeKit(THREE);
-const { park, gates } = AUS.computePark(window.FLEET, window.Aircraft);
+AUS.fleet = lite ? null : AUS.makeFleet(THREE);
+const replaySchedule = Q.get('flights') === 'departures';
+const snapshot = replaySchedule || Q.get('flights') === 'snapshot' ? await AUS.flightBoard.read(replaySchedule) : null;
+const live = WITH_AIRCRAFT && Q.get('flights') === 'live';
+const demo = !snapshot && !live;
+const localDate = new Intl.DateTimeFormat('sv-SE',{ timeZone:'America/Chicago' }).format(new Date());
+const season = Q.has('season') ? Q.get('season') === 'summer' : localDate>='2027-04-11' && localDate<='2027-10-29';
+const plan = live ? [] : snapshot ? [...snapshot.rows, ...AUS.plan.filter(row => !row.gate && ['b763f','c208','bizjet'].includes(row.type))] : AUS.plan.map(row => season && row.gate==='2'
+  ? AUS.gateOptions.find(opt=>opt.gate==='2' && opt.livery==='ba') : row);
+const { park, gates } = AUS.computePark(window.FLEET, window.Aircraft, plan);
 AUS.park = park; AUS.gates = gates;
 // Reuse the paint for aircraft that share a model and livery.
 const paintCache = new WeakMap();
 const fleet = new THREE.Group();
 fleet.name = 'aircraft';
 scene.add(fleet);
-const spinners = [], aircraft = [];   // aircraft: what the interface can point at
+const route = AUS.trafficRoute(AUS.field), movers = [], aircraft = [];   // aircraft: what the interface can point at
+const ops = AUS.operations(route);
+if (demo) for (const p of park) if (p.gate) p.flight=ops.flight(p);
+// IDs belong to a single flight leg. Gate numbers are only lookup aliases.
+for (const p of park) if (p.flight && !p.flight.uid) p.flight.uid='record-'+p.gate;
+function makeParked(p) {
+  const a = window.Aircraft.build(THREE, p.spec, p.livery, { detail: software ? 0.25 : lite ? 0.32 : 0.5, merge: !software, retractable: !!p.gate, software, paintCache });
+  a.group.position.set(...p.pos);
+  a.group.rotation.y = p.rotY;
+  return { ...a, type: p.type, spec: p.spec, livery: p.livery, parked: p };
+}
 if (WITH_AIRCRAFT) {
   for (const p of park) {
-    const a = window.Aircraft.build(THREE, p.spec, p.livery, { detail: software ? 0.25 : lite ? 0.32 : 0.5, merge: !software, software, paintCache });
-    a.group.position.set(...p.pos); a.group.rotation.y = p.rotY;
-    fleet.add(a.group);
-    aircraft.push({ group: a.group, type: p.type, spec: p.spec, livery: p.livery, dims: a.dims, parked: p });
+    const plane = makeParked(p);
+    fleet.add(plane.group);
+    aircraft.push(plane);
   }
-  for (const [type, livery, x, z, hdg, doing] of AUS.moving) {
-    const spec = window.FLEET[type];
-    if (!spec) continue;
-    const a = window.Aircraft.build(THREE, spec, livery, { detail: software ? 0.25 : lite ? 0.32 : 0.5, merge: !software, software, paintCache });
-    const h = THREE.MathUtils.degToRad(hdg), dir = [Math.sin(h), -Math.cos(h)];   // heading clockwise from north
-    a.group.rotation.y = -Math.atan2(dir[1], dir[0]);
-    a.group.position.set(x - dir[0] * spec.origin, -spec.ground, z - dir[1] * spec.origin);   // x, z is the nose
-    fleet.add(a.group);
-    spinners.push(a);
-    aircraft.push({ group: a.group, type, spec, livery, dims: a.dims, parked: null, doing });
+  if (demo) {
+    // Start partway through real gate routes on stands already left vacant.
+    for (const [gate,event,offset] of [['21','takeoff',0],['16','landing',0],['8','taxi',100]]) {
+      const row=AUS.gateOptions.find(r=>r.gate===gate);
+      const [p]=AUS.computePark(window.FLEET,window.Aircraft,[row]).park;
+      const incoming=event!=='takeoff';
+      const path=incoming ? ops.arrival(p) : AUS.departures.route(p,route);
+      if (!path || !ops.available(path,path.events[event]+offset,movers)) continue;
+      const plane=makeParked(p);
+      plane.flight=ops.flight(p,incoming);
+      plane.parked=null;
+      plane[incoming?'arrival':'departure']={path,t:path.events[event]+offset,stand:p};
+      fleet.add(plane.group); aircraft.push(plane); movers.push(plane);
+    }
   }
 }
+function positionTraffic(dt) {
+  for (const plane of movers) {
+    const { group, spec } = plane;
+    const pose = plane.departure ? advanceDeparture(plane,dt) : advanceArrival(plane,dt);
+    plane.pose = pose;
+    plane.doing = pose.phase;
+    // Local +X points out of the nose. Rotate around the main tyres at touchdown.
+    const pivot = spec.gear.at(-1).s - spec.origin;
+    const y = pose.height - spec.ground * Math.cos(pose.pitch) + pivot * Math.sin(pose.pitch);
+    group.position.set(pose.x, y, pose.z);
+    group.rotation.set(0, pose.yaw, pose.pitch, 'YXZ');
+    plane.setGear(pose.gear);
+    plane.spin(dt * (pose.engine ?? 1));
+  }
+}
+positionTraffic(0);
+AUS.aircraftNear = (x,z,r) => movers.some(m => m.pose && m.pose.height<2 &&
+  Math.hypot(m.pose.x-x,m.pose.z-z) < r+Math.max(m.spec.length,m.dims.span)*0.5);
 
 /* build the pieces, each in its own group; one failing does not stop the rest */
-const status = {}, updaters = [], groups = { aircraft: fleet };
-// Build the texture-heavy ground right before the first draw. Keep the layer
-// controls in their original order and avoid an extra event-loop wait here.
-const buildOrder = lite ? ORDER : [...ORDER.slice(1), 'ground'];
+const status = {}, updaters = new Map(), groups = { aircraft: fleet };
+// The texture-heavy ground is built last in full mode.
 for (const name of buildOrder) {
-  const piece = AUS.pieces[name];
-  if (software && !['ground','terminal','bridges','airside','landside'].includes(name)) { status[name] = 'skipped'; continue; }
-  if (lite && !ONLY && ['vehicles', 'horizon'].includes(name)) { status[name] = 'skipped'; continue; }
-  if (!piece) { status[name] = 'not built'; continue; }
-  if ((ONLY && !ONLY.includes(name)) || HIDE.includes(name)) { status[name] = 'skipped'; continue; }
+  const piece = AUS.pieces[name], reason = skipReason(name);
+  if (reason) { status[name] = reason; continue; }
+  if (deferHorizon && name==='horizon') {
+    status[name]='loading';
+    finishLandscape=()=>buildLayer(name,piece,true);
+    continue;
+  }
   await progress(name);
   if (stopped()) return;
+  await buildLayer(name,piece,false);
+}
+async function buildLayer(name,piece,deferred) {
   const group = new THREE.Group();
   group.name = name;
-  scene.add(group);
+  if (!deferred) scene.add(group);
   groups[name] = group;
   try {
     const ctx = { THREE, scene, software, group, data: D, field: AUS.field, kit, park, gates, sun: SUN.clone() };
     if (lite && name === 'ground') AUS.buildLightGround(ctx);
     else if (software && name !== 'terminal' && name !== 'bridges') AUS.buildSoftwareField(ctx, name);
     else {
-      const out = piece.build(ctx);
-      if (out?.update) updaters.push(out.update);
+      if (name === 'horizon') {
+        ctx.progress = async fraction => {
+          if (!deferred) loadTo((stepsDone - weight(name) * (1 - fraction)) / totalSteps);
+          await nextPaint();
+          return !stopped();
+        };
+      }
+      const out = await piece.build(ctx);
+      if (out?.update) updaters.set(name, out.update);
     }
+    if (deferred && !stopped()) scene.add(group);
     status[name] = 'ok';
   } catch (e) {
     status[name] = 'error: ' + (e && e.message ? e.message : e);
@@ -260,11 +434,16 @@ for (const name of buildOrder) {
   }
 }
 {
+  if (AUS.fleet?.ready && AUS.fleet.count) {
+    const cars=groups.cars=new THREE.Group();
+    scene.add(cars); AUS.fleet.finish(cars);
+  }
   const el = document.getElementById('parts');
   for (const name of ['aircraft', ...ORDER]) {
     const b = document.createElement('button'), st = name === 'aircraft' ? 'ok' : status[name];
     b.textContent = (AUS.pieces[name] && AUS.pieces[name].label) || name;
-    if (st === 'not built' || st === 'skipped') b.className = 'todo';
+    if (st === 'loading') b.disabled=true;
+    else if (st === 'not built' || st === 'skipped') b.className = 'todo';
     else if (st !== 'ok') { b.className = 'err'; b.title = st; }
     else b.addEventListener('click', () => {
       groups[name].visible = !groups[name].visible;
@@ -300,6 +479,7 @@ const VIEWS = {
   // phase 2: across the field
   field: { pos: [1080, 1170, 2540], at: [-150, 0, 700], fov: 34 },
   west: { pos: [-560, 70, 300], at: [-620, 0, 10], fov: 30 },
+  curb: { pos: [-324, 38, -124], at: [-417, 5, -75], fov: 36 },
   landside: { pos: [-260, 150, 360], at: [-480, 0, -280], fov: 30 },
   tower: { pos: [-170, 55, 830], at: [-318, 40, 642], fov: 30 },
   cargo: { pos: [-480, 150, -1230], at: [-840, 0, -1600], fov: 30 },
@@ -313,12 +493,121 @@ let mode = null, flight = null, ortho = null;
 const STILL = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 // No running animation loop when the view is still. OrbitControls emits change
 // while its damping settles. All other camera paths explicitly request a frame.
-let pending = 0, running = false, ambient = false;
+let pending = 0, running = false, rotateHome = false, trafficTimer = 0, sharpenTimer = 0;
+const traffic = {
+  vehicles: !software && Q.get('vehicles') !== '0',
+  playing: !STILL && !software && !Q.has('dev') && Q.get('traffic') !== '0',
+  toggle() {
+    this.playing = !this.playing;
+    last = performance.now();
+    requestDraw();
+  },
+
+  auto: Q.get("auto")!=="0",
+  clearance(gate) {
+    for (let retries=0;retries<80 && this.queued(gate);retries++) {
+      const job=queue.find(j=>j.manual && j.gate===gate);
+      advanceClock(Math.max(0.01,job.due-clock));
+    }
+    if (!this.playing) this.toggle();
+    renderer.shadowMap.needsUpdate=true;
+    requestDraw();
+  },
+  queued(gate) { return queue.some(job=>job.manual && job.gate===gate); },
+  get active() { return outbound; },
+  get next() { return queue[0]; },
+  get clock() { return clock; },
+  depart(gate) {
+    if (!demo || !park.some(p=>p.gate===gate)) return;
+    queue = queue.filter(job=>job.gate!==gate);
+    queue.unshift({gate,due:clock,manual:true});
+    if (!this.playing) this.toggle();
+    dispatch();
+    requestDraw();
+  },
+  jump() {
+    if (!queue.length || outbound) return;
+    advanceClock(Math.max(0,queue[0].due-clock));
+    if (!this.playing) this.toggle();
+    dispatch();
+    requestDraw();
+  },
+  skip(plane=outbound) {
+    const d=plane?.departure || plane?.arrival;
+    if (!d) return;
+    const e=d.path.events;
+    const times=plane.arrival ? [e.landing,e.taxi,e.dock+0.2] : [e.clear+2,e.taxi+3,e.takeoff,e.takeoff+21];
+    this.seek((times.find(t=>t>d.t+0.25) ?? d.path.duration)-d.t);
+  },
+  seek(seconds) {
+    if (!this.playing) this.toggle();
+    advanceClock(seconds);
+    last=performance.now();
+    renderer.shadowMap.needsUpdate=true;
+    requestDraw();
+  },
+  // Advance the shared clock, never rewind or teleport a single plane.
+  replay(key) {
+    const find = () => movers.map(plane=>{
+      const d=plane.arrival || plane.departure;
+      return {plane,dt:d.path.events[key]-d.t};
+    }).filter(a=>a.dt>=-2).sort((a,b)=>a.dt-b.dt)[0];
+    let target=find();
+    // There may be no incoming flight yet. Advance only to the next event.
+    for (let n=0;!target && n<60;n++) {
+      const times=movers.map(m=>{ const d=m.arrival||m.departure; return d.path.duration-d.t; });
+      for (const job of queue) if (this.auto || job.manual || job.arrival) times.push(job.due-clock);
+      if (!times.length) break;
+      advanceClock(Math.max(0.01,Math.min(...times)));
+      target=find();
+    }
+    if (!target) { requestDraw(); return; }
+    this.seek(Math.max(0,target.dt));
+    return target.plane;
+  }
+};
+function turnBy(a) { requestDraw(); controls.dispatchEvent({ type: 'start' }); const o = camera.position.clone().sub(controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), a); camera.position.copy(controls.target).add(o); }
+function tiltBy(a) {   // toward the horizon (a > 0) or toward straight down, within what the view allows
+  requestDraw(); controls.dispatchEvent({ type: 'start' });
+  const o = camera.position.clone().sub(controls.target), r = o.length(), az = Math.atan2(o.x, o.z);
+  const p = THREE.MathUtils.clamp(Math.acos(THREE.MathUtils.clamp(o.y / r, -1, 1)) + a, 0.14, controls.maxPolarAngle);
+  camera.position.set(controls.target.x + Math.sin(p) * Math.sin(az) * r, controls.target.y + Math.cos(p) * r, controls.target.z + Math.sin(p) * Math.cos(az) * r);
+}
+const PACE = { busy: 60, drift: 30, traffic: 20, far: 15, rest: 10, restAfter: 60000 };
+let carriedAt = -1e9;   // when the camera was last carried along with an aircraft (carry)
+const input = { held: false, busyUntil: 0, last: performance.now() };
+{
+  const touched = (busyFor) => { const t = performance.now(); input.last = t; if (busyFor) input.busyUntil = Math.max(input.busyUntil, t + busyFor); };
+  window.addEventListener('pointerdown', () => { input.held = true; touched(0); }, { capture: true, passive: true });
+  window.addEventListener('pointermove', () => touched(input.held ? 1200 : 0), { capture: true, passive: true });
+  for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { input.held = false; touched(1200); }, { capture: true, passive: true });   // 1.2 s: the camera's damping coasting to a stop
+  for (const ev of ['wheel', 'keydown']) window.addEventListener(ev, () => touched(0), { capture: true, passive: true });
+  window.addEventListener('blur', () => { input.held = false; });
+}
+function pace(now) {
+  const easing = Math.abs(zoom.log) > 1e-4 || Math.abs(inset.r - inset.right) > 0.5 || Math.abs(inset.b - inset.bottom) > 0.5;
+  if (intro || flight || easing || input.held || now < input.busyUntil || (controls.autoRotate && controls.autoRotateSpeed > 0.5)) return 'busy';
+  if (now - input.last > PACE.restAfter || (!document.hasFocus() && now - input.last > 3000)) return 'rest';
+  if (controls.autoRotate || now - carriedAt < 400) return 'drift';
+  return camera.position.distanceTo(controls.target) > 900 ? 'far' : 'traffic';
+}
+
+function follow(delta) {
+  carriedAt = performance.now();
+  if (flight) {
+    flight.p1.add(delta); flight.a1.add(delta);
+  } else {
+    camera.position.add(delta); controls.target.add(delta);
+    tracking = true;
+  }
+}
 function requestDraw() {
-  if (running && !stopped() && !pending && !document.hidden) pending = requestAnimationFrame(frame);
+  if (running && !stopped() && !pending && !document.hidden) pending = requestAnimationFrame(() => frame());
 }
 function resume() {
   if (document.hidden) {
+    clearTimeout(trafficTimer);
+    clearTimeout(sharpenTimer);
     cancelAnimationFrame(pending);
     pending = 0;
   } else {
@@ -326,11 +615,13 @@ function resume() {
     requestDraw();
   }
 }
-controls.addEventListener('change', requestDraw);
-function setAmbient(enabled) {
-  ambient = enabled;
+// Following an aircraft also fires a change. Keep that at the follow rate.
+let tracking = false;
+controls.addEventListener('change', () => { if (!tracking) requestDraw(); });
+function setRotateHome(enabled) {
+  rotateHome = enabled;
   if (mode === 'home' || mode === 'homeTall') {
-    if (controls.autoRotateSpeed === 0.25) controls.autoRotate = ambient;
+    if (controls.autoRotateSpeed === 0.25) controls.autoRotate = rotateHome;
   }
   requestDraw();
 }
@@ -356,7 +647,7 @@ const homeName = () => (window.innerWidth / window.innerHeight < 0.8 ? 'homeTall
 function home(opts = {}) {
   // Keep both ends of the terminal in frame on narrower laptop screens.
   VIEWS.home.fov = THREE.MathUtils.radToDeg(2*Math.atan(0.50 / Math.max(1.04, Math.min(1.9, innerWidth/innerHeight))));
-  show(homeName(), opts.snap); controls.autoRotate = ambient; controls.autoRotateSpeed = 0.25; }
+  show(homeName(), opts.snap); controls.autoRotate = rotateHome; controls.autoRotateSpeed = 0.25; }
 controls.addEventListener('start', () => { flight = null; controls.autoRotate = false; });
 /* Zoom. OrbitControls in this version moves one fixed step per wheel event, however far the wheel turned, which
    makes backing out of a close view slow with a mouse and jumpy on a trackpad. This replaces it for the wheel and
@@ -445,33 +736,308 @@ else home({ snap: true });
 /* The opening: down through the evening haze to the airport, once, when the page is opened without a view.
    Use ?intro=1 to play it unless reduced motion is requested. ?introAt=0.3 holds it at that point, for checking. */
 let intro = null;
-loadBar.style.width = '100%';
-veil.classList.add('built');
+loadText.textContent = 'Preparing the first view';
+loadTo(stepsDone / totalSteps);
 if (!lite && !ortho && (!Q.has('view') || Q.has('introAt')) && !Q.has('pick') && (Q.get('intro') === '1' || Q.has('introAt')) && (Q.has('introAt') || !window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
   const v = VIEWS[homeName()], end = new THREE.Vector3(...v.pos), at = new THREE.Vector3(...v.at);
   intro = { t: Q.has('introAt') ? 5.6 * Number(Q.get('introAt')) : 0, hold: Q.has('introAt'), dur: 5.6, from: end.clone().add(new THREE.Vector3(-160, 1100, 260)), end, at };
   controls.enabled = false;
   document.body.classList.add('intro');   // the interface fades in as the camera settles
-} else veil.style.display = 'none';
+}
+
+// Aircraft paint and the kit materials are shared. Release the old meshes
+// and the textures owned by the rebuilt ground layers on a gate change.
+function releaseGroup(group, keepPaint = false) {
+  group.removeFromParent();
+  const resources = new Set(), shared = new Set(Object.values(kit.mats));
+  if (kit.vehicleAssets) {
+    shared.add(kit.vehicleAssets.paint);
+    for (const geometry of Object.values(kit.vehicleAssets.geos)) shared.add(geometry);
+  }
+  group.traverse(obj => {
+    if (obj.isInstancedMesh) resources.add(obj);
+    if (obj.geometry && !shared.has(obj.geometry)) resources.add(obj.geometry);
+    for (const mat of [obj.material].flat()) {
+      if (!mat || shared.has(mat) || resources.has(mat)) continue;
+      resources.add(mat);
+      if (!keepPaint) for (const v of Object.values(mat)) if (v?.isTexture) resources.add(v);
+    }
+  });
+  for (const resource of resources) resource.dispose();
+}
+function switchGate(row) {
+  if (snapshot || movers.some(m=>m.departure?.tug || m.arrival?.connecting) || !AUS.gateOptions.includes(row)) return;
+  const gate = gates.find(g => g.ref === row.gate);
+  const index = aircraft.findIndex(a => a.parked && a.parked === gate?.parked);
+  if (index < 0) return;
+  const [next] = AUS.computePark(window.FLEET, window.Aircraft, [row]).park;
+  if (!next) return;
+  next.flight=ops.flight(next);
+  const plane = makeParked(next);
+  const changedType = gate.parked.type !== next.type;
+  park[park.indexOf(gate.parked)] = next;
+  gate.parked = next;
+  releaseGroup(aircraft[index].group, true);
+  fleet.add(plane.group);
+  aircraft[index] = plane;
+  if (changedType) rebuildRamp(gate.bridge ? ['bridges','vehicles'] : ['vehicles']);
+  renderer.shadowMap.needsUpdate = true;
+  requestDraw();
+  return plane;
+}
+function rebuildRamp(names) {
+  // The bridge and ramp vehicles are batched across the airport. Their
+  // positions depend on the door height, wings and wheelbase of the model.
+  for (const name of names) {
+    if (status[name] !== 'ok' || software) continue;
+    const group = new THREE.Group();
+    group.name = name;
+    group.visible = groups[name].visible;
+    const out = AUS.pieces[name].build({ THREE, scene, software, group, data:D, field:AUS.field, kit, park, gates, sun:SUN.clone() });
+    if (out?.update) updaters.set(name, out.update);
+    releaseGroup(groups[name]);
+    groups[name] = group;
+    scene.add(group);
+  }
+}
+
+// The saved board is immutable. Its optional replay starts shortly before
+// the first scheduled push and uses estimated gate-out times when available.
+let clock=0, outbound=null;
+const startAt = replaySchedule && snapshot.rows.length ? Math.max(Date.parse(snapshot.fetched),snapshot.rows[0].at-20000) : 0;
+const order=['18','9','24','15','29','7','25','30','22','12','14','32','35','37','34','6','5','3','2'];
+let queue = [];
+if (WITH_AIRCRAFT && demo) {
+  // Start at the Southwest concourse, leaving both widebodies available.
+  queue=order.filter(gate=>park.some(p=>p.gate===gate)).map((gate,i)=>({gate,due:85+i*185}));
+} else if (WITH_AIRCRAFT && replaySchedule) {
+  for (const p of park) {
+    if (!p.flight?.out) continue;
+    const path=AUS.departures.route(p,route);
+    if (path) queue.push({gate:p.gate,due:(Date.parse(p.flight.out)-startAt)/1000,path});
+  }
+}
+function enqueue(job) {
+  queue.push(job);
+  queue.sort((a,b)=>a.due-b.due);
+}
+function dispatch() {
+  const index=queue.findIndex(j=>j.due<=clock+1e-6 && (traffic.auto || j.manual || j.arrival));
+  if (index<0) return;
+  const [job]=queue.splice(index,1);
+  const retry=()=>enqueue({...job,due:clock+10});
+  if (job.arrival) {
+    const {stand,path}=job;
+    if (gates.some(g=>g.ref===job.gate && g.parked)) return;
+    if (!ops.available(path,0,movers)) return retry();
+    const plane=makeParked(stand);
+    plane.parked=null;
+    plane.flight=ops.flight(stand,true);
+    plane.arrival={path,t:0,stand};
+    fleet.add(plane.group); aircraft.push(plane); movers.push(plane);
+    positionTraffic(0);
+    ui?.arrive(plane);
+    requestDraw();
+    return;
+  }
+  const plane=aircraft.find(a=>a.parked?.gate===job.gate);
+  if (!plane) return;
+  const p=plane.parked, clearedPath=job.path || AUS.departures.route(p,route);
+  if (!clearedPath) return;
+  if (!ops.available(clearedPath,0,movers)) return retry();
+  plane.flight=p.flight;
+  const gate=gates.find(g=>g.ref===p.gate);
+  const tug=AUS.departures.tug(THREE);
+  tug.name='Pushback tug · Gate '+p.gate;
+  fleet.add(tug);
+  plane.departure={path:clearedPath,t:0,tug,stand:p,disconnect:groups.bridges?.userData.disconnect?.(p.gate)};
+  outbound=plane;
+  // Clear equipment and chocks for this stand. Keep the same mesh, paint,
+  // registration, wheels and fans throughout pushback, taxi and takeoff.
+  park.splice(park.indexOf(p),1);
+  gate.parked=null;
+  plane.parked=null;
+  movers.push(plane);
+  rebuildRamp(['vehicles']);
+  positionTraffic(0);
+  ui?.depart(plane,p);
+  ui?.track();
+  renderer.shadowMap.needsUpdate=true;
+}
+// Rebuilding the batched bridges invalidates their animation buffers. Rebind
+// the few active connections while retaining each stand's current extension.
+function rebuildBridges() {
+  rebuildRamp(['bridges']);
+  for (const m of movers) {
+    const d=m.arrival || m.departure;
+    const bind=groups.bridges?.userData.disconnect?.(d.stand.gate);
+    if (!bind) continue;
+    if (m.arrival && d.connecting) {
+      d.connect=bind;
+      bind(Math.max(0,(d.path.duration-d.t)/7));
+    } else if (m.departure && d.disconnect) {
+      d.disconnect=bind;
+      bind(m.pose.bridge);
+    }
+  }
+}
+function advanceArrival(plane,dt) {
+  const d=plane.arrival;
+  d.t=Math.min(d.t+dt,d.path.duration);
+  if (d.t>=d.path.events.dock && !d.connecting) {
+    d.connecting=true;
+    gates.find(g=>g.ref===d.stand.gate).parked=d.stand;
+    if (d.stand.bridge) rebuildBridges();
+  }
+  d.connect?.((d.path.duration-d.t)/7);
+  return d.path.sample(d.t);
+}
+function parkArrival(plane) {
+  const p=plane.arrival.stand;
+  plane.parked=p;
+  p.flight=ops.flight(p);
+  park.push(p);
+  plane.group.position.set(...p.pos);
+  plane.group.rotation.set(0,p.rotY,0);
+  ui?.parked(plane,p);
+  delete plane.arrival; delete plane.flight;
+  rebuildRamp(['vehicles']);
+  enqueue({gate:p.gate,due:clock+1400});
+  renderer.shadowMap.needsUpdate=true;
+}
+function advanceDeparture(plane,dt) {
+  const d=plane.departure;
+  d.t=Math.min(d.t+dt,d.path.duration);
+  const pose=d.path.sample(d.t);
+  if (d.disconnect) {
+    d.disconnect(pose.bridge);
+    if (pose.bridge>=1) d.disconnect=null;
+  }
+  if (d.tug) {
+    if (pose.tug) {
+      const offset=plane.spec.origin-plane.spec.gear[0].s+pose.disconnect*10;
+      d.tug.position.set(pose.x+Math.cos(pose.yaw)*offset,0,pose.z-Math.sin(pose.yaw)*offset);
+      d.tug.rotation.y=pose.yaw;
+    } else {
+      releaseGroup(d.tug);
+      d.tug=null;
+    }
+  }
+  return pose;
+}
+function advanceClock(dt) {
+  const end=clock+dt;
+  do {
+    // Stop at each scheduled launch and completion, even during a camera jump.
+    let next=end;
+    for (const j of queue) if (traffic.auto || j.manual || j.arrival) next=Math.min(next,Math.max(clock,j.due));
+    for (const m of movers) {
+      const d=m.arrival||m.departure;
+      next=Math.min(next,clock+d.path.duration-d.t);
+    }
+    positionTraffic(Math.max(0,next-clock));
+    clock=next;
+    ui?.track();
+    for (let i=movers.length-1; i>=0; i--) {
+      const plane=movers[i], d=plane.departure || plane.arrival;
+      if (d.t<d.path.duration-1e-6) continue;
+      movers.splice(i,1);
+      if (plane.arrival) { parkArrival(plane); continue; }
+      aircraft.splice(aircraft.indexOf(plane),1);
+      ui?.retire(plane);
+      releaseGroup(plane.group,true);
+      if (plane===outbound) outbound=movers.findLast(m=>m.departure) || null;
+      if (demo) {
+        const path=ops.arrival(d.stand);
+        if (path) enqueue({arrival:true,gate:d.stand.gate,stand:d.stand,path,due:clock+70});
+      }
+    }
+    dispatch();
+  } while (clock<end-1e-6);
+  if (!demo && !movers.length && !queue.length) traffic.playing=false;
+}
 
 /* the visitor's interface: search, the aircraft card, the map, labels (ui.js) */
+let last = performance.now(), roadTime = 0;
+const hasPlayback = WITH_AIRCRAFT && (demo || live || (replaySchedule && queue.length > 0));
 let ui = null;
 if (!ortho) {
-  try { ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, home: () => home(), zoomBy, groundPoint, requestDraw, setAmbient, lite, software }); }
+  try { ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, turnBy, tiltBy, home: () => home(), zoomBy, groundPoint, requestDraw, setRotateHome, curb: () => { controls.autoRotate=false; show('curb',false); }, lite, software, live, snapshot, switchGate, traffic: hasPlayback ? traffic : null, startAt, season, follow }); }
   catch (e) { console.error('interface failed', e); }
 }
 
-let last = performance.now(), time = 0;
 const shadowAt = new THREE.Vector3(1e9, 0, 0);
-function frame() {
+const frustum = new THREE.Frustum(), projection = new THREE.Matrix4(), bounds = new THREE.Sphere();
+function trafficInView() {
+  camera.updateMatrixWorld();
+  frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  return movers.some(m => {
+    bounds.center.copy(m.group.position);
+    bounds.radius = m.spec.length;
+    return frustum.intersectsSphere(bounds);
+  });
+}
+let drawnAt = -Infinity, shadowTime = -Infinity, paceNow = 'busy';
+let lastMotion = -Infinity;
+function sharpness(now, moving, simulate) {
+  const full = pixelRatio();
+  // Let the camera settle before reallocating the drawing buffer. A paused
+  // preview gets one final sharp frame even when no traffic tick is due.
+  if (moving) lastMotion = now;
+  const remaining = lastMotion + 500 - now;
+  const inMotion = moving || remaining > 0;
+  clearTimeout(sharpenTimer);
+  const motionRatio = Math.min(full, 1.5, Math.sqrt(1650000 / (innerWidth * innerHeight)));
+  const ratio = software && (moving || simulate) ? Math.min(980 / Math.max(innerWidth, innerHeight), full)
+    : !software && inMotion ? motionRatio : full;
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  if (!software && !moving && remaining > 0 && ratio < full) {
+    sharpenTimer = setTimeout(requestDraw, Math.ceil(remaining));
+  }
+}
+// Dean's cadence gate runs on display refresh. A timeout before every visible
+// frame misses refreshes, especially when traffic already takes most of a frame.
+function scheduleTraffic(visible, now) {
+  if (visible && !software) { requestDraw(); return; }
+  const delay = visible ? 100 : 300;
+  trafficTimer = setTimeout(() => {
+    if (pending || document.hidden || stopped()) return;
+    pending = requestAnimationFrame(() => frame(!visible));
+  }, Math.max(0, delay - (performance.now() - now)));
+}
+function frame(idleCheck = false) {
+  clearTimeout(trafficTimer);
   pending = 0;
-  if (stopped()) return;
-  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
-  last = now; time += dt;
-  if (ambient) {
-    for (const u of updaters) { try { u(dt, time); } catch (e) { /* keep drawing the other layers */ } }
-    for (const a of spinners) a.spin(dt);
-    renderer.shadowMap.needsUpdate = true;
+  if (stopped() || document.hidden) return;
+  const now = performance.now();
+  paceNow = pace(now);
+  if (now - drawnAt < 1000 / PACE[paceNow] - 4) {
+    requestDraw();
+    return;
+  }
+  const dt = Math.min(0.1, (now - last) / 1000);
+  const elapsed = Math.min(0.5, (now - last) / 1000);
+  last = now;
+  const playing = traffic.playing && WITH_AIRCRAFT && !ortho && !intro;
+  const roadTraffic = playing && traffic.vehicles && hasPlayback && updaters.size > 0;
+  const simulate = playing && (movers.length || queue.some(j=>traffic.auto || j.manual || j.arrival));
+  if (simulate) {
+    advanceClock(elapsed);
+    // Only redraw an otherwise still scene while traffic is in the frame.
+    if (!roadTraffic && idleCheck && traffic.playing && !replaySchedule && !tracking && !trafficInView() && !flight && !pending) {
+      ui?.drawMap();
+      scheduleTraffic(false, now);
+      return;
+    }
+  }
+  // Road traffic shares the real-time clock.
+  if (roadTraffic) {
+    const seconds = elapsed;
+    roadTime += seconds;
+    for (const [name, update] of updaters) {
+      try { update(seconds, roadTime); }
+      catch (err) { console.error('Animation failed in ' + name, err); updaters.delete(name); }
+    }
   }
   if (intro) {
     if (!intro.hold) intro.t += Math.min(dt, 1 / 30);   // advances per frame, so a slow first second never skips the descent
@@ -492,7 +1058,16 @@ function frame() {
       controls.target.lerpVectors(flight.a0, flight.a1, e);
       camera.lookAt(controls.target);
       if (k >= 1) flight = null;
-    } else if (!intro) { applyZoom(dt); controls.update(); }
+    } else if (!intro) {
+      applyZoom(dt);
+      // Damping is normally per frame. Convert it to elapsed time, so a
+      // lower frame rate doesn't prolong a drag or slow down an orbit.
+      controls.dampingFactor = 1 - Math.pow(0.93, Math.max(0.5, dt * 60));
+      controls.enableDamping = !controls.autoRotate;
+      controls.update(dt);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.07;
+    }
     if (Math.abs(inset.r - inset.right) > 0.5 || Math.abs(inset.b - inset.bottom) > 0.5) {
       const k = 1 - Math.exp(-dt * 9);
       inset.r += (inset.right - inset.r) * k; inset.b += (inset.bottom - inset.b) * k;
@@ -500,19 +1075,26 @@ function frame() {
     }
     if (camera.position.y < 0.5) camera.position.y = 0.5;
     const away = camera.position.distanceTo(controls.target);
-    scene.fog.density = Math.min(0.00055, 0.9 / (away * 3 + 600));   // haze thins as the view widens, so the far side of the field shows
+    scene.fog.density = haze * Math.min(LOOK.fogMax, (LOOK.fogMax / 0.00055) * 0.9 / (away * 3 + 600));   // haze thins as the view widens, so the far side of the field shows
+    // At a distance the moving shadows cover very few pixels.
+    const shadowInterval = away < 250 ? (paceNow === 'busy' ? 45 : 0) : Math.min(100, Math.max(50,away / 12));
+    if ((simulate || roadTraffic) && now - shadowTime >= shadowInterval) {
+      renderer.shadowMap.needsUpdate = true;
+    }
     const reach = THREE.MathUtils.clamp(away * 0.75, 60, 1800);
     if ((!flight || !Number.isFinite(shadowAt.reach)) && (shadowAt.distanceTo(controls.target) > reach * 0.15 || Math.abs(reach - (shadowAt.reach || 0)) > reach * 0.2)) { shadowAt.copy(controls.target); shadowAt.reach = reach; aimShadows(new THREE.Vector3(controls.target.x, 0, controls.target.z), reach); }
   }
+  tracking = false;
   const moving = (intro && !intro.hold) || flight || controls.autoRotate ||
     Math.abs(zoom.log) >= 1e-4 || Math.abs(inset.r - inset.right) > 0.5 ||
     Math.abs(inset.b - inset.bottom) > 0.5 || !!pending;
-  if (moving || ambient) requestDraw();
-  // Retain full detail for inspection and screenshots. Reduce only the moving
-  // drawing buffer on high-DPI displays. The geometry and textures stay intact.
-  const ratio = moving ? Math.min(software ? 980 / Math.max(innerWidth, innerHeight) : 1, pixelRatio()) : pixelRatio();
-  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  if (moving) requestDraw();
+  else if ((simulate || roadTraffic) && !document.hidden) scheduleTraffic(roadTraffic || trafficInView(), now);
+  sharpness(now, moving || (simulate && paceNow === 'drift'), simulate);
   if (ui) { try { ui.frame(dt, !moving); } catch (e) { /* the interface must not stop the frame */ } }
+  if (renderer.shadowMap.needsUpdate) shadowTime = now;
+  drawnAt = now;
+  AUS.fleet?.update(ortho || camera);
   renderer.render(scene, ortho || camera);
 }
 document.addEventListener('visibilitychange', resume);
@@ -522,10 +1104,33 @@ canvas.addEventListener('webglcontextrestored', () => {
   requestDraw();
 });
 running = true;
+loadTo(1);
+veil.classList.add('built');
+if (!intro) veil.style.display = 'none';
 frame();
 document.title = 'AUS Live · ' + graphics.name;
-window.__debug = { THREE, scene, camera, renderer, controls, groups, show, fly, ui };   // for tools/ probes and the performance work
+window.__debug = { THREE, scene, camera, renderer, controls, groups, show, fly, ui, traffic, movers, get pace() { return paceNow; } };   // for tools/ probes and the performance work
 window.__ready = { view: mode, lite, software, pieces: status, parked: park.length, ui: !!ui, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, readyAfterMs: Math.round(performance.now()) };
+if (finishLandscape) {
+  // Let the terminal become interactive before painting the distant countryside.
+  const progress = document.createElement('div');
+  progress.className='ui-landscape'; progress.textContent='Adding distant scenery…';
+  document.getElementById('ui')?.append(progress);
+  await nextPaint();
+  await finishLandscape();
+  progress.remove();
+  window.__ready.landscapeAfterMs=Math.round(performance.now());
+  renderer.shadowMap.needsUpdate=true;
+  requestDraw();
+}
+if(ui && !ortho && !Q.has('dev')) {
+  AUS.live.start({live,kit,fleet,ui,weather,release:releaseGroup,
+    build:({spec,livery})=>window.Aircraft.build(THREE,spec,livery,{
+      detail:software?0.25:lite?0.32:0.5,merge:!software,retractable:true,software,paintCache
+    }),
+    draw(){renderer.shadowMap.needsUpdate=true; requestDraw();}
+  });
+}
 });
 </script>
 </body>

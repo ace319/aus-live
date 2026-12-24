@@ -15,5 +15,5 @@
     "bindings": [{ "name": "BOARD", "class_name": "AustinBoard" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AustinBoard"] }],
-  "vars": { "FLIGHTAWARE_DAILY_LIMIT": "0" }
+  "vars": { "FLIGHTAWARE_DAILY_LIMIT": "0", "TRAFFIC_DAILY_LIMIT": "480", "AVIOADSB_DAILY_LIMIT": "96", "WEATHER_DAILY_LIMIT": "144", "STATUS_DAILY_LIMIT": "288" }
 }

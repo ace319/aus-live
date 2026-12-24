@@ -57,31 +57,139 @@
   AUS.pieces = AUS.pieces || {};
   const D = AUS.data;
 
-  /* Which aircraft is at which gate, and on which of the map's stand lines (index into data.stands). The A350
-     takes the long stand off the east end, so the gates either side of it are left empty, as they would be. */
+  /* THE LOOK: the light, the air and the grade, in one place. index.html reads the sun, the sky, the haze and the
+     tone curve from it; ground.js reads the grass. 'a' is the look; ?look=now|b|c picks another, for comparing
+     ('now' is the first, hazier look the others were judged against).
+       tone 'aces' is three.js's filmic curve, which mutes color; 'neutral' keeps hues true (the Khronos PBR
+       neutral curve), then vib lifts the muted colors more than the already vivid ones, sat lifts all of them,
+       and contrast is a gentle S-curve. grass: [r, g, g by tone, b, b by tone] multipliers on the tone the
+       photograph gives each patch of grass. */
+  AUS.LOOKS = {
+    now: { name: 'The first look', tone: 'aces', exposure: 1.0, vib: 0, sat: 1, contrast: 0,
+      sunElev: 18, sun: '#ffcb9a', sunInt: 3.4, hemiSky: '#bcd2f2', hemiGround: '#c8a596', hemiInt: 0.75, fog: '#f2c4a6', fogMax: 0.00055,
+      sky: [[90, '#4a74ab'], [40, '#779dca'], [16, '#a3bcda'], [7, '#cdd2de'], [2.5, '#efd0bf'], [0, '#f2c4a6'], [-3, '#d9a98f'], [-25, '#9d8478'], [-90, '#7c6c66']],
+      cloud: '255,226,208,0.34', glow: [[520, '255,170,110,0.34'], [200, '255,205,150,0.55'], [52, '255,240,214,0.95']], grass: [1.1, 1.08, -0.06, 0.7, 0.07] },
+    a: { name: 'Golden hour, clear air', tone: 'neutral', exposure: 1.25, vib: 0.25, sat: 1.05, contrast: 0.12,
+      sunElev: 20, sun: '#ffd9b0', sunInt: 3.3, hemiSky: '#c9d8f2', hemiGround: '#b9a488', hemiInt: 1.05, fog: '#f0d2bd', fogMax: 0.00026,
+      sky: [[90, '#2f5f9e'], [45, '#4f86c6'], [20, '#86b1dc'], [9, '#c3d3e2'], [3, '#f3d6bd'], [0, '#f6c9a2'], [-3, '#d9ab8c'], [-25, '#9a8576'], [-90, '#77695f']],
+      cloud: '255,232,214,0.4', glow: [[520, '255,176,116,0.32'], [200, '255,208,156,0.55'], [52, '255,242,218,0.95']], grass: [1.32, 1.42, -0.1, 0.62, 0.1], grassFlat: 0.3 },
+    b: { name: 'Late afternoon, blue sky', tone: 'neutral', exposure: 1.2, vib: 0.3, sat: 1.08, contrast: 0.1,
+      sunElev: 34, sun: '#fff0dc', sunInt: 3.3, hemiSky: '#c3d6f5', hemiGround: '#b5ab95', hemiInt: 1.1, fog: '#dfe6ee', fogMax: 0.0002,
+      sky: [[90, '#2a62ad'], [50, '#3f7fca'], [25, '#6ea5de'], [10, '#a9c9e8'], [3, '#d7e3ee'], [0, '#e4e6e6'], [-3, '#c5c4bb'], [-25, '#8f8f86'], [-90, '#6f6f69']],
+      cloud: '255,255,255,0.5', glow: [[420, '255,236,200,0.22'], [160, '255,244,220,0.5'], [46, '255,252,240,0.95']], grass: [1.18, 1.4, -0.06, 0.6, 0.08], grassFlat: 0.3 },
+    c: { name: 'Sunset, richer', tone: 'neutral', exposure: 1.25, vib: 0.3, sat: 1.08, contrast: 0.18,
+      sunElev: 13, sun: '#ffc48e', sunInt: 3.5, hemiSky: '#c8cde4', hemiGround: '#c69c86', hemiInt: 0.95, fog: '#f3b998', fogMax: 0.0003,
+      sky: [[90, '#27508f'], [45, '#4b79b8'], [22, '#8aa6d0'], [11, '#c9bfd0'], [5, '#f2bfa6'], [1.5, '#f8b07c'], [0, '#f5a877'], [-3, '#d49878'], [-25, '#957a6c'], [-90, '#72635c']],
+      cloud: '255,214,190,0.42', glow: [[560, '255,150,90,0.4'], [220, '255,190,130,0.6'], [56, '255,236,206,0.95']], grass: [1.35, 1.4, -0.1, 0.62, 0.1], grassFlat: 0.3 },
+  };
+  const look = typeof location !== 'undefined' && new URLSearchParams(location.search).get('look');
+  AUS.LOOK = Object.prototype.hasOwnProperty.call(AUS.LOOKS, look) ? AUS.LOOKS[look] : AUS.LOOKS.a;
+
+  // The east apron uses explicit stand indices from data.stands, even for
+  // gates left empty in the simulation. West stands follow the bridge lines.
+  AUS.gateStands = {2:5, 3:19, 5:6, 6:16, 7:14, 8:10, 9:13, 10:11, 11:15, 12:1, 14:3, 15:4};
+  // Approximate west-gate geometry traced from Austin Airport Map.pdf.
+  // Each row gives the field stand index, wall, cab pivot, stand centre at
+  // the door, taxiway join, and optional elbow at the end of a fixed link.
+  // The photo ends at the previous west wall. Keep the newer end intact.
+  const westGates = {
+    23: [32, [-591.4,-6.9], [-587.1,26.7], [-582.2,27.6], [-601.3,123.9]],
+    24: [15, [-624,-9.8], [-630.7,20], [-626.1,21.9], [-665.5,116.9]],
+    25: [34, [-665.5,-36.8], [-679.9,-70.5], [-684.1,-67.9], [-727.3,-135.8], [-665.9,-56.9]],
+    26: [21, [-665.8,-8.4], [-675.8,22.6], [-671.2,24.4], [-708.1,117.8]],
+    27: [28, [-710.9,-35.8], [-733.2,-49.2], [-738.2,-49], [-741.6,-135.6]],
+    28: [27, [-710.7,-7.2], [-723.7,22.6], [-719.4,25.1], [-774.2,119.3]],
+    29: [22, [-761.9,-34.6], [-782.7,-57.7], [-787.6,-57.6], [-789.9,-134.6]],
+    30: [33, [-761.4,-6.5], [-773.7,22.6], [-769.4,25.1], [-824.9,120.4]],
+    31: [16, [-807.1,-33.6], [-822.7,-68.7], [-827.2,-66.6], [-857.8,-133.5], [-807,-50.3]],
+    32: [20, [-806.6,-5.6], [-821.2,25.9], [-818,29.7], [-925,122.7]],
+    // The extension moved 33 and 34. Retain their mapped wall positions.
+    // Align 33 with the north lead-in and fan 34 south to clear Gate 36.
+    33: [31, [-845.6,-44.1], [-858.5,-67.3], [-863.2,-65.9], [-883,-133.1]],
+    34: [24, [-853.2,11], [-870.9,40.9], [-867.2,44.1], [-935.6,122.9], [-853.3,18]]
+  };
+  // Low-sill regional jets need more tunnel length to meet the modeled
+  // slope limit. These are simulated stopping offsets along the same line,
+  // rounded up to half metres and checked against the bridge solver.
+  const crjStops = {24:1,25:10.5,27:7.5,31:6,33:4.5,34:1.5,36:1,37:4.5};
+  const stopOffsets = {e175:{25:3},crj7:crjStops,crj9:crjStops};
+  // Share the corrected layout with the mini-map, the bridge solver, the
+  // parking and taxi paths and both ground renderers. Keep baked data intact.
+  if (AUS.field) {
+    const field = AUS.field;
+    const stands = field.stands.slice(), bridges = field.bridges.slice();
+    const gates = field.gates.map(g => {
+      const row = westGates[g.ref];
+      if (!row) return g;
+      const [index,wall,cab,centre,join,elbow] = row;
+      const i = bridges.findIndex(path => [path[0],path.at(-1)].some(p =>
+        Math.hypot(p[0]-g.p[0],p[1]-g.p[1]) < 1));
+      if (i < 0) throw Error('Missing bridge at gate '+g.ref);
+      const path = elbow ? [wall,elbow,cab] : [wall,cab];
+      // The cab projects about 3 m from the pivot to the door skin.
+      bridges[i] = [...path, cab.map((c,k) => c+0.62*(centre[k]-c))];
+      stands[index] = {...stands[index], p:[join,centre]};
+      return {...g,p:wall};
+    });
+    AUS.field = {...field,gates,bridges,stands};
+  }
+  // Close the narrow gap between the mapped apron and the terminal walls.
+  // The service drive curves into the apron below the departures viaduct.
+  AUS.westInfill = [
+    [[-872,-47],[-675,-42],[-675,-30],[-872,-25]],
+    [[-678,-111],[-668,-119],[-640,-86],[-623,-70],[-604,-63],
+     [-580,-62],[-580,-34],[-688,-29],[-688,-47],[-674,-53]],
+    [[-854,8],[-833,8],[-833,19],[-854,19]]
+  ];
+  // Equipment pockets along the west concourse. Each group shares its
+  // origin and orientation with the pavement paint. +Z faces south.
+  // [first stall centre X, Z, direction, stall pitch, equipment in order]
+  AUS.westBays = [
+    [-866.6, -48.6, -1, 2.3, ['cartC','cartE','tractor','cartB']],
+    [-837, -49, -1, 2.9, ['tug','tractor',null,'cartC']],
+    [-800.8, -39.8, -1, 2.3, ['cartE','cartB','cartE','tractor','cartC']],
+    [-780, -40.2, -1, 2.9, ['tug','tractor',null]],
+    [-754, -40.8, -1, 2.25, ['cartE','cartC',null,'cartB','cartC','tractor']],
+    [-704, -42.1, -1, 2.3, ['cartC','cartE','tractor','cartE','cartB']],
+    [-685, -42.5, -1, 2.85, ['tug','tractor',null,'cartC']],
+    [-658, -43.5, -1, 2.3, ['cartC','cartC','cartE']],
+    [-647.6, -68, -1, 3.25, ['van','pickup','tractor']],
+    [-637, -48, -1, 3.2, ['pickup','van','tug']],
+    [-606, -4.7, 1, 2.35, ['cartE','tractor','cartB','cartE']],
+    [-797, -0.3, 1, 2.35, ['tractor','cartC','cartE','cartB',null,'cartE']],
+    [-779, -0.6, 1, 2.85, ['tug','tractor','cartC']],
+    [-752, -1.1, 1, 2.35, ['cartE','cartC','cartC',null,'cartB']],
+    [-730, -1.6, 1, 2.4, ['tractor','cartC','cartE','cartE']],
+    [-700, -2.4, 1, 2.35, ['cartE','cartB','cartC','tractor','cartC']],
+    [-682, -3, 1, 2.9, ['tractor',null,'tug']],
+    [-656, -3.6, 1, 2.3, ['cartB','cartE','cartE','cartC','tractor']],
+    [-638, -3.9, 1, 2.75, ['tug','tractor']],
+    [-618, -4.3, 1, 2.3, ['cartC','cartB',null,'cartC','cartE']]
+  ];
+  const atGate = ([gate,type,livery]) => ({gate:String(gate), stand:AUS.gateStands[gate], type, livery});
+
+  // Typical use, not exclusive leases. Based on Nov 2026 patterns at
+  // https://chockwise.com/airports/aus and observed December arrivals.
+  // KL667 usually uses 2, BA191 and LH468 use 3. Leave 1 and 4 clear.
+  const lineup = [
+    [2,'b772','klm'], [3,'a35k','ba'], [5,'b738','copa'], [6,'b38m','cayman'], [7,'a223','jetblue'],
+    [8,'b738','delta'], [9,'a223','delta'], [11,'e175','delta'], [12,'a320','delta'],
+    [14,'b738','southwest'], [15,'b738','southwest'], [16,'b38m','southwest'],
+    [18,'b737','southwest'], [19,'b738','southwest'], [21,'b38m','southwest'], [22,'b738','southwest'],
+    [24,'a320','american'], [25,'a320','united'], [26,'a321','american'], [28,'a319','american'],
+    [29,'b39m','united'], [30,'b738','american'], [31,'a319','united'], [32,'b739','alaska'],
+    [34,'b738','westjet'], [35,'a320','allegiant'], [37,'a321','frontier']
+  ].map(atGate);
+  // Selecting another airline at a shared gate replaces its occupant.
+  // Gate 34 is an estimate for seasonal WestJet and Sun Country service.
+  AUS.gateOptions = lineup.concat([
+    [2,'b772','ba'], [2,'b38m','aeromexico'], [2,'a223','aircanada'], [2,'a320','viva'],
+    [3,'b789','lufthansa'], [34,'b738','suncountry'], [37,'e295','porter']
+  ].map(atGate));
+  // A quieter starting apron. Keep the other stands available to the board.
+  const vacant = new Set(['8','11','16','19','21','26','28','31']);
   AUS.plan = [
-    { gate: '2', stand: 5, type: 'a35k', livery: 'ba' },
-    { gate: '3', stand: 19, type: 'b738', livery: 'delta' },
-    { gate: '5', stand: 6, type: 'a321', livery: 'american' },
-    { gate: '6', stand: 16, type: 'b38m', livery: 'southwest' },
-    { gate: '7', stand: 14, type: 'e175', livery: 'delta' },
-    { gate: '8', stand: 10, type: 'b737', livery: 'southwest' },
-    { gate: '9', stand: 13, type: 'a319', livery: 'american' },
-    { gate: '10', stand: 11, type: 'b738', livery: 'southwest' },
-    { gate: '11', stand: 15, type: 'crj7', livery: 'american' },
-    { gate: '12', stand: 1, type: 'a223', livery: 'delta' },
-    { gate: '14', stand: 3, type: 'b739', livery: 'delta' },
-    { gate: '15', stand: 4, type: 'a320', livery: 'american' },
-    /* Phase 2: the west gates. No stand index: the stand line is found from the jet bridge (AUS.field). Gates 13,
-       27, 33 and 35 to 37 have no bridge on the map and are left empty, as are 20 and 30. */
-    { gate: '16', type: 'b738', livery: 'southwest' }, { gate: '17', type: 'b38m', livery: 'southwest' },
-    { gate: '18', type: 'b737', livery: 'southwest' }, { gate: '19', type: 'a321', livery: 'american' },
-    { gate: '21', type: 'b738', livery: 'delta' }, { gate: '22', type: 'b38m', livery: 'southwest' },
-    { gate: '23', type: 'e175', livery: 'delta' }, { gate: '24', type: 'a320', livery: 'house' },
-    { gate: '25', type: 'b739', livery: 'delta' }, { gate: '26', type: 'b738', livery: 'southwest' },
-    { gate: '28', type: 'a319', livery: 'american' }, { gate: '29', type: 'crj9', livery: 'american' },
-    { gate: '31', type: 'b39m', livery: 'house' }, { gate: '32', type: 'b789', livery: 'lufthansa' },
-    { gate: '34', type: 'b772', livery: 'klm' },
+    ...lineup.filter(row => !vacant.has(row.gate)),
     /* Away from the gates: a stand line (index into AUS.field.stands; the nose goes to the end nearer a building)
        or a single stand point (AUS.field.standPoints; the nose points at the nearest building). */
     { standLine: 48, type: 'b763f', livery: 'primeair' }, { standLine: 50, type: 'b763f', livery: 'primeair' },
@@ -91,14 +199,13 @@
     { standPoint: 4, type: 'bizjet', livery: 'white' }, { standPoint: 21, type: 'bizjet', livery: 'white' },
     { standPoint: 40, type: 'bizjet', livery: 'house' }, { standPoint: 70, type: 'bizjet', livery: 'white' },
   ];
-  /* Aircraft away from the gates: [type, livery, x, z, heading in degrees clockwise from north] */
+  // Stagger the five aircraft on the simulated route in traffic.js.
   AUS.moving = [
-    // type, livery, x, z, heading (clockwise from north), and what the aircraft card says it is doing
-    ['b38m', 'southwest', 440, -214, 180, 'Lined up on runway 18L'],
-    ['a320', 'delta', 358, -104, 0, 'Holding short of runway 18L'],      // at the bars at the end of the parallel taxiway
-    ['e175', 'delta', 262, 60, 0, 'Taxiing north past the east gates'],
-    ['b789', 'lufthansa', -1560, 1200, 180, 'Rolling on runway 18R'],
-    ['a321', 'american', -1350, -820, 180, 'Taxiing on the west parallel taxiway']
+    ['b38m', 'southwest', 'takeoff'],
+    ['a320', 'delta', 355],
+    ['e175', 'delta', 143],
+    ['b789', 'lufthansa', 'landing'],
+    ['a321', 'american', 'taxi']
   ];
 
   const AERIAL = { w: 3584, h: 2560, west: -97.66571044921875, east: -97.65609741210938, north: 30.205674240705857, south: 30.199739899804577 };
@@ -268,14 +375,25 @@
   /* Park the planned aircraft. At a gate, each stands on its stand line with its forward left door at the jet
      bridge. Gates, bridges and stands come from AUS.field (the whole airport) when it is loaded, else from the
      slice. Rows with a numeric `stand` index the slice's own stand lines, as phase 1 measured them. */
-  AUS.computePark = function (FLEET, Aircraft) {
+  AUS.computePark = function (FLEET, Aircraft, rows = AUS.plan) {
     const F = AUS.field || null, S = F || D;
     const T = F ? F.buildings.find((x) => x.aeroway === 'terminal').p : D.terminal[0];
     const polyDist = (p) => Math.min(...T.map((a, i) => segDist(p, a, T[(i + 1) % T.length])));
     const gates = (F ? F.gates : D.gates.filter((g) => g.p[0] >= D.bounds.x0 - 20)).map((g) => ({ ref: g.ref, p: g.p, bridge: null, parked: null }));
-    for (const b of S.bridges) {
-      const end = b[b.length - 1], g = gates.slice().sort((p, q) => dist(p.p, end) - dist(q.p, end))[0];
-      if (g && dist(g.p, end) < 6) g.bridge = { gateEnd: end, doorEnd: b[0], path: b.slice().reverse() };
+    // Bridge lines in the map run in either direction. Normalize from the
+    // terminal toward the aircraft without modifying the shared field data.
+    for (const line of S.bridges) {
+      let gate, reversed, nearest = 6;
+      for (const g of gates) {
+        const start = dist(g.p,line[0]), end = dist(g.p,line.at(-1));
+        if (Math.min(start,end) >= nearest) continue;
+        gate = g;
+        nearest = Math.min(start,end);
+        reversed = end < start;
+      }
+      if (!gate) continue;
+      const path = reversed ? line.slice().reverse() : line.slice();
+      gate.bridge = { gateEnd:path[0], doorEnd:path.at(-1), path };
     }
     // the stand line a bridge serves: the door end lies along it and within a few meters of its side
     const lineFor = (bridge) => {
@@ -287,13 +405,18 @@
       }
       return best && best.st;
     };
+    // Empty gates need the same stand number and wheel path as occupied ones.
+    if (F) for (const g of gates) {
+      if (westGates[g.ref]) g.fieldStand = F.stands[westGates[g.ref][0]];
+      else if (g.bridge && Number(g.ref) >= 35) g.fieldStand = lineFor(g.bridge);
+    }
     const buildingDist = (p) => { let m = Infinity; if (F) for (const bl of F.buildings) { const c = bl.p[0]; if (Math.abs(c[0] - p[0]) > 400 || Math.abs(c[1] - p[1]) > 400) continue; for (let i = 0; i < bl.p.length; i++) m = Math.min(m, segDist(p, bl.p[i], bl.p[(i + 1) % bl.p.length])); } return m; };
     const nearestBuilding = (p) => { let m = Infinity, at = null; if (F) for (const bl of F.buildings) { const c = bl.p.reduce((s, q) => [s[0] + q[0] / bl.p.length, s[1] + q[1] / bl.p.length], [0, 0]); const d = dist(c, p); if (d < m && d > 15) { m = d; at = c; } } return at; };
     const entryFor = (row, spec, nose, u, extra) => {
       const origin = [nose[0] - u[0] * spec.origin, nose[1] - u[1] * spec.origin];
       const door = (spec.doors && spec.doors[0]) || [3, 0.8, -0.5, 1.2], ds = door[0] + door[1] / 2, half = Aircraft.curve(spec.body.half)(ds), left = [u[1], -u[0]];   // freighters have no passenger door
       return Object.assign({
-        gate: row.gate || null, type: row.type, livery: row.livery, spec, nose, dir: u, rotY: -Math.atan2(u[1], u[0]),
+        flight: row.flight, gate: row.gate || null, type: row.type, livery: row.livery, spec, nose, dir: u, rotY: -Math.atan2(u[1], u[0]),
         pos: [origin[0], -spec.ground, origin[1]],
         length: spec.length, span: 2 * Math.max(...spec.wing.stations.map((w) => w.z)),
         door: { p: [nose[0] - u[0] * ds + left[0] * half, door[2] - spec.ground, nose[1] - u[1] * ds + left[1] * half], top: door[3] - spec.ground, width: door[1], out: left },
@@ -301,19 +424,21 @@
       }, extra || {});
     };
     const park = [];
-    for (const row of AUS.plan) {
-      const spec = FLEET[row.type];
-      if (!spec) continue;
+    for (const row of rows) {
+      const model = FLEET[row.type];
+      if (!model) continue;
+      const spec = row.flight ? { ...model, registration:row.flight.registration || ' ' } : model;
       if (row.gate) {
         const gate = gates.find((g) => g.ref === row.gate);
-        if (!gate || !gate.bridge) continue;
-        const st = typeof row.stand === 'number' ? D.stands[row.stand] : lineFor(gate.bridge);
+        if (!gate?.bridge) continue; // Gate 13 uses bus boarding.
+        const st = typeof row.stand === 'number' ? D.stands[row.stand] : gate.fieldStand || lineFor(gate.bridge);
         if (!st) continue;
         const a = st.p[0], b = st.p[st.p.length - 1], lineNose = polyDist(a) < polyDist(b) ? a : b, tail = lineNose === a ? b : a;
         const L = dist(lineNose, tail), u = [(lineNose[0] - tail[0]) / L, (lineNose[1] - tail[1]) / L];
         const door = spec.doors[0], ds = door[0] + door[1] / 2;
         const along = (gate.bridge.doorEnd[0] - tail[0]) * u[0] + (gate.bridge.doorEnd[1] - tail[1]) * u[1];
-        const noseD = along + ds, nose = [tail[0] + u[0] * noseD, tail[1] + u[1] * noseD];
+        const setback = stopOffsets[row.type]?.[row.gate] || 0;
+        const noseD = along + ds - setback, nose = [tail[0] + u[0] * noseD, tail[1] + u[1] * noseD];
         const entry = entryFor(row, spec, nose, u, { bridge: gate.bridge });
         gate.parked = entry;
         park.push(entry);
@@ -347,5 +472,11 @@
     return 'outside';
   };
 
-  AUS.util = { dist, segDist, inside, length, at, resample, fillet, offset, rand, fromAerial, toAerial, fromImage, toImage, fromLatLon };
+  // The two parallel one-way drives and the fork beside the west garages
+  // carry public traffic. Their service tags otherwise give them the width
+  // and pale concrete finish of a parking aisle.
+  const garageDrive = r => r.kind === 'service' && r.oneway && !r.service && !r.bridge &&
+    r.p.some(([x,z]) => x < -795 && x > -840 && z < -422 && z > -730);
+  AUS.westDrive = fillet([[-667,-115],[-638.3,-78.3],[-616,-57.2],[-615.6,-43]],8,1.5);
+  AUS.util = { garageDrive, dist, segDist, inside, length, at, resample, fillet, offset, rand, fromAerial, toAerial, fromImage, toImage, fromLatLon };
 })();

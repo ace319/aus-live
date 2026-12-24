@@ -1,4 +1,4 @@
-/* Jet bridges (passenger boarding bridges) for the east gates.
+/* Jet bridges (passenger boarding bridges) for the passenger terminal.
 
    One apron drive bridge at every gate in ctx.gates that has one. Each bridge is solved, then built:
    the fixed rotunda on its column at the terminal, two or three telescoping tunnels (each larger than the one
@@ -63,12 +63,14 @@
   /* Every bridge, measured on ref/aerial.jpg. rot is the rotunda center. link is the fixed walkway from inside
      the building to the rotunda (its inner end is buried in the wall on purpose, see the report). home is the
      pose in the photograph: cab pivot, how far the cab is turned to the left, and the cab floor height. */
+  // Allow a small correction to the aerial estimates at 3 and 5 (0.4 m
+  // and 0.6 m) to keep the cab within its turn limit on the stand lines.
   const SITES = {
     1: { rot: [-3.7, -58.0], link: [[-19.5, -57.9]], model: 'two', home: { cab: [21.7, -54.5], turn: 75, floor: 3.0 } },
     2: { rot: [-6.0, -18.3], link: [[-19.0, -18.3]], model: 'two', home: { cab: [19.6, -17.9], turn: 80, floor: 3.3 } },
-    3: { rot: [-29.5, -68.5], link: [[-29.6, -61.5]], model: 'long', home: { cab: [3.7, -87.0], turn: 85, floor: 3.4 } },
+    3: { rot: [-29.5, -68.1], link: [[-29.6, -61.5]], model: 'long', home: { cab: [3.7, -87.0], turn: 85, floor: 3.4 } },
     4: { rot: [-5.7, -7.0], link: [[-26.2, -6.9]], linkW: 2.6, model: 'std', home: { cab: [17.5, 12.05], turn: 50, floor: 4.1 } },
-    5: { rot: [-60.2, -69.3], link: [[-61.0, -61.5]], model: 'long', home: { cab: [-37.4, -85.8], turn: 80, floor: 3.4 } },
+    5: { rot: [-59.8, -68.8], link: [[-61.0, -61.5]], model: 'long', home: { cab: [-37.4, -85.8], turn: 80, floor: 3.4 } },
     6: { rot: [-52.6, -5.6], link: [[-59.3, -6.0]], linkW: 3.6, model: 'std', home: { cab: [-30.1, 13.6], turn: 55, floor: 3.4 } },
     7: { rot: [-69.0, -58.5], link: [[-69.3, -52.0]], model: 'std', home: { cab: [-72.2, -86.2], turn: 70, floor: 3.4 } },
     8: { rot: [-78.8, -6.9], link: [[-78.8, -10.5]], model: 'std', home: { cab: [-63.7, 15.3], turn: 50, floor: 3.4 } },
@@ -320,10 +322,14 @@
         const low = g.createLinearGradient(0, h * 0.6, 0, h); low.addColorStop(0, 'rgba(92,86,76,0)'); low.addColorStop(1, 'rgba(92,86,76,0.28)');
         g.fillStyle = low; g.fillRect(0, h * 0.6, w, h * 0.4);
       });
-      const signTex = kit.canvasTexture(1024, 1024, (g) => {   // gate numbers, sixteen to the sheet
-        g.clearRect(0, 0, 1024, 1024);
-        for (let i = 0; i < 16; i++) {
-          const cx = (i % 4) * 256 + 128, cy = Math.floor(i / 4) * 256 + 128, R = 118;
+      // One sheet covers both concourses, with the same gate number on
+      // the two sides of the tunnel and above the cab.
+      const signGrid = 8;
+      const signTex = kit.canvasTexture(1024, 1024, (g) => {
+        g.scale(4 / signGrid, 4 / signGrid);
+        for (const bridge of bridges) {
+          const i = Number(bridge.ref) - 1;
+          const cx = (i % signGrid) * 256 + 128, cy = Math.floor(i / signGrid) * 256 + 128, R = 118;
           g.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; g[k ? 'lineTo' : 'moveTo'](cx + R * Math.cos(a), cy + R * Math.sin(a)); } g.closePath();
           g.fillStyle = '#f2f1ec'; g.fill();
           g.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; g[k ? 'lineTo' : 'moveTo'](cx + (R - 9) * Math.cos(a), cy + (R - 9) * Math.sin(a)); } g.closePath();
@@ -489,8 +495,9 @@
         }
         /* the gate number over the cab, lit, facing along the tunnel both ways */
         const yaw = Math.atan2(b.f[1], b.f[0]) - Math.atan2(b.d[1], b.d[0]), Ms = at(Mc, 0, 0, 0, yaw), cell = Number(b.ref) - 1;
-        if (cell >= 0 && cell < 16) {
-          const u0 = (cell % 4) / 4, vv = 1 - Math.floor(cell / 4) / 4, uvq = [[u0, vv - 0.25], [u0 + 0.25, vv - 0.25], [u0 + 0.25, vv], [u0, vv]];
+        if (cell >= 0 && cell < signGrid * signGrid) {
+          const size = 1 / signGrid, u0 = (cell % signGrid) * size, vv = 1 - Math.floor(cell / signGrid) * size;
+          const uvq = [[u0, vv-size], [u0+size, vv-size], [u0+size, vv], [u0, vv]];
           cyl('grey', Ms, 0, 3.26, 0, 0.06, 0.5, { seg: 8 });
           box('dark', Ms, -0.09, 3.7, -0.72, 0.09, 5.02, 0.72);
           quad('sign', Ms, [[0.1, 3.72, 0.64], [0.1, 3.72, -0.64], [0.1, 5.0, -0.64], [0.1, 5.0, 0.64]], uvq);
@@ -604,15 +611,33 @@
 
       /* ---------- build every bridge ---------- */
       const scuffs = [];
+      // Remember the ranges inside each material batch. Only the departing
+      // gate needs to slide its tunnel sections and slew around the rotunda.
+      const ranges = new Map(), attributes = {};
+      const mark = () => Object.fromEntries(Object.entries(bins).map(([k,v])=>[k,v.pos.length]));
+      function remember(b,start,fraction) {
+        if (!b.docked) return;
+        if (!ranges.has(b.ref)) ranges.set(b.ref,[]);
+        for (const [key,bin] of Object.entries(bins)) {
+          const offset=start[key]||0, end=bin.pos.length;
+          if (end>offset) ranges.get(b.ref).push({key,offset,end,fraction});
+        }
+      }
       for (const b of bridges) {
         const roofKey = b.site.ribbed ? 'roofRib' : 'roof';
         const Mt = frame(b.R[0] + b.d[0] * HINGE, b.yR, b.R[1] + b.d[1] * HINGE, -Math.atan2(b.d[1], b.d[0]), b.phi);
         rotunda(b, roofKey);
-        for (const s of b.secs) tunnel(Mt, s, roofKey);
+        b.secs.forEach((section,i) => {
+          const start=mark();
+          tunnel(Mt,section,roofKey);
+          remember(b,start,i/(b.secs.length-1));
+        });
+        const outer=mark();
         cab(b, Mt);
         const dr = drive(b, Mt);
         stairs(b, Mt);
         services(b, Mt, dr);
+        remember(b,outer,1);
         if (b.moved > 1.5) scuffs.push(kit.ribbon(b.track, 2.6, kit.LAYER.patch, new THREE.MeshBasicMaterial(), { uv: 4 }).geometry);
         if (b.warnings.length) console.info(`bridges: gate ${b.ref}${b.type ? ' (' + b.type + ')' : ''}: ${b.warnings.join('; ')}`);
       }
@@ -624,7 +649,29 @@
         g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
         const m = kit.mesh(g, mats[key], group);
         m.name = 'bridges-' + key;
+        attributes[key]=g.attributes.position;
       }
+      group.userData.disconnect = gate => {
+        const b=bridges.find(v=>v.ref===gate);
+        if (!b?.ac) return;
+        const [x,z]=b.R, [dx,dz]=b.d, [lx,lz]=b.ac.left;
+        const angle=Math.atan2(5*(dx*lz-dz*lx),b.D);
+        const slide=Math.min(7,Math.max(0,b.Ls-b.model.min));
+        const parts=ranges.get(gate).map(r=>({...r,rest:attributes[r.key].array.slice(r.offset,r.end)}));
+        return progress => {
+          const c=Math.cos(angle*progress), s=Math.sin(angle*progress);
+          for (const {key,rest,offset,fraction} of parts) {
+            const attr=attributes[key], amount=slide*progress*fraction;
+            for(let i=0;i<rest.length;i+=3) {
+              const a=rest[i]-x-dx*amount, h=rest[i+2]-z-dz*amount;
+              attr.array[offset+i]=x+c*a-s*h;
+              attr.array[offset+i+2]=z+s*a+c*h;
+            }
+            attr.addUpdateRange(offset,rest.length);
+            attr.needsUpdate=true;
+          }
+        };
+      };
       if (scuffs.length) {   // tire marks where each bogie last drove, on the kit's patch layer
         let pos = [], uv = [];
         for (const g of scuffs) { const s = g.toNonIndexed(); pos = pos.concat(Array.from(s.attributes.position.array)); uv = uv.concat(Array.from(s.attributes.uv.array)); s.dispose(); g.dispose(); }

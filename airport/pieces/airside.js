@@ -611,7 +611,7 @@
       const clearOf = (x, z) => !F.buildings.some((b) => b.p && Math.abs(b.p[0][0] - x) < 90 && Math.abs(b.p[0][1] - z) < 90 && kit.inside([x, z], b.p));
       // crowns read off the zoom 19 crops by color (tools-airside/find-trees.js): around buildings and lots
       for (const t of TREES) if (inAir(t[0], t[1]) && clearOf(t[0], t[1])) treeCand.push([t[0], t[1], t[2]]);
-      const baked = treeCand.length;
+      let baked = treeCand.length;
       for (const w of F.woods) {
         let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; w.p.forEach((p) => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); });
         const cc = centroid(w.p); if (!inAir(cc[0], cc[1]) && !w.p.some((p) => inAir(p[0], p[1]))) continue;
@@ -619,6 +619,11 @@
           const px = x + (rnd() - 0.5) * 11, pz = z + (rnd() - 0.5) * 11;
           if (inAir(px, pz) && kit.inside([px, pz], w.p) && !treeCand.some((t) => t[0] > px - 8 && t[0] < px + 8 && t[1] > pz - 8 && t[1] < pz + 8)) treeCand.push([px, pz, 3.2 + rnd() * 2.6]);
         }
+      }
+      // Filter the fallback tree meshes as well as the shared live oaks.
+      for (let i=treeCand.length-1;i>=0;i--) {
+        const [x,z,r]=treeCand[i];
+        if (!AUS.roads.clear(x,z,Math.min(7.5,r)*1.25)) { treeCand.splice(i,1); if (i<baked) baked--; }
       }
       const CAP = 1700;
       while (treeCand.length > CAP) treeCand.splice(baked + ((rnd() * (treeCand.length - baked)) | 0), 1);

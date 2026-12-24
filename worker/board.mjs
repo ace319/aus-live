@@ -1,3 +1,4 @@
+import { feedRoute } from './feeds.mjs';
 import flights from '../api/aus-flights.js';
 
 const json = (data, status, headers = {}) => Response.json(data, {
@@ -12,6 +13,8 @@ export function limit(env) {
 export function route(request, env) {
   const { pathname } = new URL(request.url);
   if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+  const feed=/^\/api\/aus-(traffic|weather|status)$/.exec(pathname);
+  if (feed) return feedRoute(request,env,feed[1]);
   if (pathname !== '/api/aus-flights') return new Response(null, { status:404 });
   const key = env.FLIGHTAWARE_API_KEY;
   if (request.method === 'HEAD') {

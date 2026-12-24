@@ -17,10 +17,22 @@
 
   AUS.pieces.horizon = {
     label: 'Horizon',
-    build(ctx) {
+    async build(ctx) {
       const { THREE, group, kit } = ctx, F = ctx.field || AUS.field;
       const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
       const mix = (a, b, t) => a + (b - a) * t;
+      /* The look's grass (AUS.LOOK, kit.js), for the open ground beyond the fence. The aerial photographs show it dry and
+         tan; the airport's own grass is drawn green by the look, so at the fence a green field met a tan one along a
+         hard line. Ground that reads as earth or vegetation on the photograph (warmer in red than blue; pavement and
+         roofs are gray and are left alone) takes the same green, by the same rule, from its own lightness. */
+      const GL = (AUS.LOOK && AUS.LOOK.grass) || null, GF = (AUS.LOOK && AUS.LOOK.grassFlat) || 0;
+      const regreen = (o) => {
+        if (!GL) return;
+        const wv = sm(6, 26, o[0] - o[2]); if (wv <= 0) return;
+        const V = 100 + ((o[0] + o[1] + o[2]) / 3 - 100) * (1 - GF), v = V / 255, tt = Math.min(1, Math.max(0, (V - 60) / 70));
+        // 0.83, 0.87, 0.86: this ground is painted and lit a little differently from the airport's own, and measured that much brighter beside it
+        o[0] = mix(o[0], Math.min(255, 255 * v * GL[0] * 0.83), wv); o[1] = mix(o[1], Math.min(255, 255 * v * (GL[1] + GL[2] * tt) * 0.87), wv); o[2] = mix(o[2], Math.min(255, 255 * v * (GL[3] + GL[4] * tt) * 0.86), wv);
+      };
       const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
       const hash = (a, b) => { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
       const C = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
@@ -85,7 +97,8 @@
           r = mix(r, ur, us); g = mix(g, ug, us); b = mix(b, ub, us);
         }
         const k = 0.9 + 0.2 * n3, e = sm(19000, 26500, Math.hypot(x - FC[0], z - FC[1]));
-        o[0] = mix(r * k, FLOOR[0], e); o[1] = mix(g * k, FLOOR[1], e); o[2] = mix(b * k, FLOOR[2], e);
+        o[0] = r * k; o[1] = g * k; o[2] = b * k; regreen(o);   // the far country too, before it fades into the haze at the rim
+        o[0] = mix(o[0], FLOOR[0], e); o[1] = mix(o[1], FLOOR[1], e); o[2] = mix(o[2], FLOOR[2], e);
       }
       function farH(x, z) {
         const dx = Math.max(NEAR.x0 - x, 0, x - NEAR.x1), dz = Math.max(NEAR.z0 - z, 0, z - NEAR.z1), d = Math.hypot(dx, dz);
@@ -366,6 +379,11 @@
           const w = md[mi + 1] > 90;
           trees.push({ x, z, h: (w ? 7 : 4.5) + hash(i, j + nm) * (w ? 6 : 4), r: (w ? 3 : 2.3) + hash(j, i + nm) * 2, c: pick(TREE_C, hash(i + 3, j + nm * 5)), id: i * 977 + j });
         }
+        // The low-resolution landscape mask misses yard trees and bridges.
+        for (let i=trees.length-1;i>=0;i--) {
+          const tr=trees[i];
+          if (!AUS.roads.clear(tr.x,tr.z,tr.r*1.18)) trees.splice(i,1);
+        }
         for (const tr of trees) addTree(A, tr.x, tr.z, tr.h, tr.r, mulc(tr.c, 0.85 + 0.3 * hash(tr.id, 9)), hash(tr.id, 4) * 6.28);
         /* 3. the ground picture */
         const cv = document.createElement('canvas'); cv.width = cv.height = TPX;
@@ -377,6 +395,7 @@
             aerialAt(x, z, o);
             const w = 1 - sm(0, 700, Math.min(x - NEAR.x0, NEAR.x1 - x, z - NEAR.z0, NEAR.z1 - z));
             if (w > 0) { farColor(x, z, o2); o[0] = mix(o[0], o2[0], w); o[1] = mix(o[1], o2[1], w); o[2] = mix(o[2], o2[2], w); }
+            regreen(o);
             const hh = hash(i + t.tx * 977, j + t.tz * 31), hs = (vn(x / 40 + 7, z / 40) - 0.5) * 0.2;
             let k = 1 + (vn(x / 12, z / 12) - 0.5) * 0.36 + (vn(x / 3.1, z / 3.1) - 0.5) * 0.28 + (hh - 0.5) * 0.1;
             if (hh > 0.988) k *= 0.72;
@@ -504,7 +523,16 @@
         }
       }
       addDecks();
-      for (const t of tiles.values()) buildTile(t);
+      // Yield at tile boundaries without reducing texture or geometry detail.
+      let done = 0, lastPaint = performance.now();
+      for (const t of tiles.values()) {
+        buildTile(t);
+        done++;
+        if (ctx.progress && performance.now() - lastPaint > 120) {
+          if (!await ctx.progress(0.75 * done / tiles.size)) return;
+          lastPaint = performance.now();
+        }
+      }
 
       /* ---- tile meshes ---- */
       function tileMaterial(map) {
@@ -583,6 +611,10 @@
           return m;
         };
         for (let ti = 0; ti < 7; ti++) for (let tj = 0; tj < 7; tj++) {
+          if (ctx.progress && performance.now() - lastPaint > 120) {
+            if (!await ctx.progress(0.75 + 0.25 * (ti * 7 + tj) / 49)) return;
+            lastPaint = performance.now();
+          }
           const x0 = FX0 + ti * FT, z0 = FX0 + tj * FT, cxm = x0 + FT / 2, czm = z0 + FT / 2;
           const res = Math.hypot(cxm - FC[0], czm - FC[1]) < 9500 ? 768 : 384;
           const cv = document.createElement('canvas'); cv.width = cv.height = res;

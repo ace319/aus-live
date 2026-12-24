@@ -63,8 +63,57 @@ account, and decide whether the cache should be longer.
 AeroAPI's personal tier is licensed for personal and academic use. A public website may need a different tier.
 Read FlightAware's current terms before pointing a public deployment at a personal key.
 
-## Status
+## Aircraft placement in the local traffic preview
 
-The function and the check tool exist. The pages do not call them yet: wiring live flights into the 3D airport
-is phase 4 in [ROADMAP.md](ROADMAP.md). The function has been checked with no key and with a wrong key (FlightAware
-answers 401, which confirms the address and header). It has not yet been run with a working key.
+The default simulation starts with 19 of 37 passenger gates occupied. The lineup is illustrative.
+Select a parked passenger plane and choose **Depart Gate** to watch the bridge retract where fitted,
+a tug push back the plane, and the aircraft taxi to runway 18L and take off. If another aircraft
+is in the way, the tug waits for clearance. Use the aircraft card to skip a phase or the traffic
+bar to change speed. A later simulated arrival returns to the vacant stand under a new flight ID. **About → Reset gates** restores the lineup.
+
+Automatic departures start after 85 seconds of playback. The opening departure queue spaces launches
+185 simulated seconds apart, subject to clearance. Arriving aircraft turn around for about 23 minutes.
+The flight clock also controls other aircraft when you skip a phase. Turn them off in **About** to choose departures yourself. The **Summer preview** shows
+British Airways BA186 (777 at Gate 2) and BA190 (A350 at Gate 3) together. These gate choices and
+the demonstration timing are simulated.
+
+The passenger gate options include the 19 brands in
+[the AUS directory](https://www.flyaustin.com/aus-airport-airlines-flights), including seasonal airlines.
+The airline menu uses [January–October 2026 passenger totals](https://austin.widen.net/view/pdf/y8hoqnhepd)
+from page 14.
+
+The simulation uses [recent gate observations](https://chockwise.com/airports/aus) to group
+Delta toward the east end, Southwest in the middle and American, United and Alaska farther west.
+[AUS shares gates between airlines](https://www.flyaustin.com/fly-aus-blog/connecting-airport-how-common-use-technology-keeps-aus-moving).
+Search for an airline or use **Change airline** on the aircraft card at Gates 2, 3, 34 or 37
+to switch the displayed carrier. Searching for **Gate 2** shows only the current occupant.
+
+- [KL667](https://www.flightinformation.com/KL667-AMS-AUS) uses Gate 2 in the simulation.
+  [BA191](https://www.flightinformation.com/BA191-LHR-AUS) and
+  [LH468](https://www.flightinformation.com/LH468-FRA-AUS) share Gate 3.
+- The airport reported Gate 6 for [Cayman Airways](https://www.flyaustin.com/news/aus-welcomes-cayman-airways-inaugural-nonstop-service-grand-cayman-launching-carriers-only)
+  and Gate 37 for [Porter](https://www.flyaustin.com/fly-aus-blog/porter-airlines-touches-down-aus-bonjour-toronto-ontario-canada)
+  at their inaugurals. These are examples of gate use.
+- Gate 34 is an estimate for WestJet and Sun Country. The model uses all 36 mapped jet bridges.
+  [Gate 13](https://www.flyaustin.com/concourse-m) serves bus boarding.
+
+Changing a simulated aircraft leaves the recorded snapshot unchanged.
+
+Choose **Gate snapshot** beside search to view recorded passenger gate activity.
+The separate local traffic launcher reads the existing viewer's cached board on port 8000.
+It never asks the viewer to refresh the board. The cache is held in memory and disappears when
+the original viewer stops. The static site alone has no API. On a Worker, opening the snapshot
+requests the same-origin board once and can consume a request if the server budget is enabled.
+
+The timestamp uses Austin time. Gate occupancy is inferred from actual gate arrivals in the
+90 minutes preceding the snapshot. Actual gate departures, even those still listed as scheduled,
+clear earlier arrivals. A later event for the same registration supersedes a previous gate.
+Flights without a matching operator, model, paint or usable stand are searchable as board-only results. A blank gate
+does not establish that the physical stand was empty.
+Cargo and private aircraft remain simulated. The snapshot stays still.
+
+Choose **Schedule replay** beside search to simulate scheduled flights from the
+same board. The replay uses the earliest upcoming departure per gate within six hours, preferring
+estimated times to scheduled times. It skips cancelled, diverted, already departed and unsupported
+flights. The replay starts up to 20 seconds before the first eligible departure. The clock can
+jump to the next departure. Aircraft movements and waits for clearance are simulated.
