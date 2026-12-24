@@ -2,7 +2,7 @@
 
    WHAT IS HERE
      - the Red, Blue and Yellow garages and the unmapped west part of the newer garage: slabs on every level, guard
-       walls, spandrel beams, columns, a zig-zag of sloped ramps, stair and elevator towers, colored facade
+       walls, spandrel beams, columns, stacked sloped ramps, stair and elevator towers, colored facade
        screens, the solar canopies over the Red and Blue roof decks, and parked cars on every deck. The Yellow
        Garage is a frame under construction with two tower cranes.
      - the Park and Zoom rental car canopies (folded umbrella roofs on a 12 m grid) with cars beneath, the round
@@ -97,14 +97,15 @@
     const signs = [];
     const boulevard = roads.filter(r => r.name === 'Presidential Boulevard' && r.oneway && !r.bridge);
     for (const [x,z,key] of [
-      [239,-1096,'terminal'], [2,-910,'terminal'], [-229,-888,'parking'],
+      [239,-1096,'terminal'], [2,-910,'terminal'], [-317,-895,'parking'],
       [-812,-663,'terminal'], [-832,-494,'curb'], [188,-1008,'exit']
     ]) {
       for (const road of boulevard) {
         if (road.lanes < 3 || !road.p.some((p,i) => i && AUS.util.segDist([x,z],road.p[i-1],p)<1.5)) continue;
         const pts = AUS.util.resample(road.p,3);
         // Leave room for the one-way garage slip road beside the curb sign.
-        const at = AUS.util.at(pts,AUS.util.length(pts)*(key==='curb' ? 0.51 : 0.35));
+        const fraction=road===roads[163] || road===roads[138] ? 0.53 : key==='curb' ? 0.51 : 0.35;
+        const at = AUS.util.at(pts,AUS.util.length(pts)*fraction);
         const half = road.lanes*3.55/2+1.8;
         if (!AUS.pieces.context.onDeck(at.p,half)) signs.push({...at,half,panels:[[0,key]]});
         break;
@@ -120,7 +121,7 @@
   // Leave the edge line open where a slip lane enters. Through lanes
   // retain their dashed markings through a change in the number of lanes.
   function roadPaint(roads, runs=AUS.roads.sections(roads)) {
-    const u=AUS.util, strokes=[];
+    const u=AUS.util, strokes=[], freeway=AUS.roads.highway(roads);
     // Index the other approaches once. For the paint on a turn we only
     // need the segments of other roads immediately underneath it.
     const cells=new Map(), key=(x,z)=>x*65536+z;
@@ -137,7 +138,17 @@
       }
     }
     for (const run of runs) {
+      // Aisles open the road shoulder but use stall markings within the lot.
+      if(run.aisle) continue;
       const {pts,lanes,road,widths,xy}=run;
+      const atSignal=road===roads[164] || road===roads[467] || road===roads[74] || road===roads[896];
+      // Terminate dividers before the stop line on each underpass approach.
+      const stop=atSignal ? pts.length-1-5 : -1;
+      if(stop>0){
+        const w=widths[stop]-0.58, along=pts[stop].map((v,i)=>(v-pts[stop-1][i])*0.24);
+        const a=xy(stop,w), b=xy(stop,-w);
+        strokes.push({road,yellow:false,corners:[a,b,b.map((v,i)=>v+along[i]),a.map((v,i)=>v+along[i])]});
+      }
       const insideOther=p=>cells.get(key(Math.floor(p[0]/16),Math.floor(p[1]/16)))?.some(
         ({r,a,b,w})=>r!==run && u.segDist(p,a,b)<w-0.25);
       const stripe=(j,a,b,yellow,wide=0.085) => {
@@ -148,15 +159,30 @@
         const dash=(j-1)%5<2;
         for (let n=0;n<=lanes;n++) {
           const edge=n===0 || n===lanes;
+          if(run.turn && !edge){
+            // Double yellow separates opposing traffic. The third lane
+            // opens beside it as the carriageway widens.
+            const a=1.6*run.turn[j-1], b=1.6*run.turn[j];
+            if(n===1) for(const off of [-0.135,0.135]) stripe(j,a+off,b+off,true,0.064);
+            else if(dash && Math.min(a,b)>0.4) stripe(j,-a,-b,false);
+            continue;
+          }
           const centre=!road.oneway && n===lanes/2;
           if(!edge && !centre && !dash) continue;
+          if(centre && run.link && insideOther(pts[j])) continue;
+          // At the merge only the bypass carries a dashed divider onward.
+          if(road===roads[1400] && !edge && insideOther(pts[j])) continue;
           const a=(1-2*n/lanes)*(widths[j-1]-0.6), b=(1-2*n/lanes)*(widths[j]-0.6);
-          if(edge && (insideOther(xy(j,b)) || insideOther(xy(j-1,a)))) {
+          if(!edge && stop>0 && j>stop) continue;
+          if((edge || freeway.frontage.has(road)) && (insideOther(xy(j,b)) || insideOther(xy(j-1,a)))) {
             // While two carriageways share a paved centre, carry the
             // centre dash through the join once instead of leaving a gap.
             if (dash && n===0 && (road===roads[807] || road===roads[808])) stripe(j,a,b,false);
             continue;
           }
+          if(n===0 && (road===roads[1743] || road===roads[1417]) &&
+            u.dist(pts[j],roads[1417].p[0])<8)continue;
+          if(road===roads[1752] && n===0 && j>pts.length-12)continue;
           if(centre) {
             for(const off of [-0.135,0.135]) stripe(j,a+off,b+off,true,0.064);
           } else stripe(j,a,b,road.oneway && n===0);
@@ -344,7 +370,9 @@
       const carCount = { n: 0 }, garagePaint = kit.rand(447);
       const cars = (list) => { for (const c of list) { carCount.n++;
         if (AUS.fleet?.ready) {
-          AUS.fleet.park(c[0],c[2],c[1],c[3],{kind:'car',rng:garagePaint,shade:0.9+garagePaint()*0.15});
+          const id=AUS.fleet.park(c[0],c[2],c[1],c[3],{kind:'car',rng:garagePaint,shade:0.9+garagePaint()*0.15,
+            stall:c[4] || [5.05,2.34]});
+          if(id<0) carCount.n--;
           // Preserve the old random stream for non-car scenery.
           rg(); rg(); continue;
         }
@@ -370,10 +398,12 @@
 
       /* ================================================================== the garages */
       const GAR = [];
+      const {parking,parkingPlan}=AUS.pieces.context;
+      const access=parkingPlan(kit,F.roads);
       const red = byName('Red Garage'), blue = byName('Blue Garage'), yel = byName('Yellow Garage');
-      if (red) GAR.push({ k: 'Red', poly: dedupe(red.p), n: 5, lh: 3.6, canopy: 'ns', rampW: 11, name: 'RED GARAGE', signBg: '#a83228' });
-      if (blue) GAR.push({ k: 'Blue', poly: dedupe(blue.p), n: 5, lh: 3.7, canopy: 'ew', rampW: 11, name: 'BLUE GARAGE', signBg: '#244f90' });
-      GAR.push({ k: 'West', poly: [[-425, -377], [-300, -377], [-300, -259], [-425, -259]], n: 5, lh: 3.8, canopy: null, rampW: 11, joinSlice: true, name: 'PARKING', signBg: '#3b4a5a' });
+      if (red) GAR.push({ k: 'Red', poly: dedupe(red.p), n: 2, lh: parking.red, canopy: 'ns', rampW: 11, name: 'RED GARAGE', signBg: '#a83228' });
+      if (blue) GAR.push({ k: 'Blue', poly: dedupe(blue.p), n: 5, lh: parking.blue, canopy: 'ew', rampW: 11, name: 'BLUE GARAGE', signBg: '#244f90' });
+      GAR.push({ k: 'West', poly: [[-425, -377], [-300, -377], [-300, -259], [-425, -259]], n: 5, lh: 3.8, canopy: null, rampW: 11, joinSlice: true, name: 'RENTAL CARS', signBg: '#2b4c62' });
       const garagePolys = GAR.map((g) => g.poly);
       const garRects = [];      // everything on a deck that cars must keep out of: [x0, x1, z0, z1]
       const outward = (poly, a, c) => { const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz) || 1, m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2]; let n = [dz / L, -dx / L]; if (kit.inside([m[0] + n[0] * 0.6, m[1] + n[1] * 0.6], poly)) n = [-n[0], -n[1]]; return n; };
@@ -384,29 +414,65 @@
         const mid = (bb[2] + bb[3]) / 2, rx1 = bb[1] - 12 - (G.joinSlice ? 0 : 6), rx0 = rx1 - 38, rz0 = mid - G.rampW / 2, rz1 = mid + G.rampW / 2;
         const ramp = [[rx0, rz0], [rx1, rz0], [rx1, rz1], [rx0, rz1]], okRamp = ramp.every((p) => kit.inside(p, P));
         /* module lines run across z (strips north to south on Red) or across x */
-        const uvDeck = G.canopy === 'ew' ? (x, z) => [x / 2.6, z / 17.4] : (x, z) => [z / 2.6, x / 17.4];
+        const uvDeck = G.canopy === 'ew' ? (x,z)=>[(bb[1]-x)/2.6,(z-bb[2])/17.4]
+          : (x,z)=>[(z-bb[2])/2.6,(x-bb[0])/17.4];
+        cap('deck',P,0.014,{uvf:uvDeck});
         for (let i = 1; i <= n; i++) {
           const y = i * LH;
           cap('deck', P, y, { holes: okRamp ? [ramp] : [], uvf: uvDeck });
           cap('under', P, y - 0.45, { holes: okRamp ? [ramp] : [], uv: 6 });
         }
         /* facade: guard walls on every level above the first, spandrel beams under every slab, roof parapet */
+        // Level 3 is the roof of Red. Open its parapet at the two terminal
+        // crossings and both Blue links. Keep the vehicle portals open too.
+        const portals=[];
+        if(key==='Red'){
+          for(const {x} of access.crossings)portals.push([x,access.redFront(x),roofY]);
+          for(const x of parking.blueWalks)portals.push([x,access.redBack(x),roofY]);
+          portals.push([-587.6,-214.9,LH],[-318.3,-227.1,LH]);
+        }else if(key==='West'){
+          portals.push([-425,-370.7,LH]);
+        }else if(key==='Blue'){
+          for(const x of parking.blueWalks)portals.push([x,access.blueFront(x),2*LH]);
+          for(const x of [-713.5,-655.1,-605.5,-556.5,-503.9])portals.push([x,-354-(x+713.5)*0.021,LH]);
+        }
+        function guard(y,h){
+          for(let j=0;j<P.length;j++){
+            const a=P[j],b=P[(j+1)%P.length],len=kit.dist(a,b);
+            if(len<0.01)continue;
+            const dir=b.map((v,k)=>(v-a[k])/len);
+            const at=d=>a.map((v,k)=>v+d*dir[k]);
+            const cuts=[];
+            for(const [x,z,level] of portals){
+              if(Math.abs(level-y)>0.01)continue;
+              const d=(x-a[0])*dir[0]+(z-a[1])*dir[1];
+              if(kit.dist([x,z],at(d))<1 && d>=-3.3 && d<=len+3.3)cuts.push(d);
+            }
+            let start=0;
+            for(const d of cuts.sort((a,b)=>a-b)){
+              if(d-3.3>start)wall('panel',[at(start),at(d-3.3)],y,y+h,4,h,false);
+              start=Math.max(start,d+3.3);
+            }
+            if(start<len)wall('panel',[at(start),b],y,y+h,4,h,false);
+          }
+        }
         const closed = P.slice();
         for (let i = 0; i < n; i++) {
-          if (i > 0) wall('panel', closed, i * LH + 0.001, i * LH + 1.0, 4, 1, true);
-          wall('panel', closed, (i + 1) * LH - 0.9, (i + 1) * LH, 4, 1, true);
+          if (i > 0) guard(i*LH,1);
+          wall('under',closed,(i+1)*LH-0.78,(i+1)*LH-0.62,4,1,true);
+          wall('panel', closed, (i + 1) * LH - 0.62, (i + 1) * LH, 4, 1, true);
         }
-        wall('panel', closed, roofY, roofY + 1.2, 4, 1.2, true);
+        guard(roofY,1.12);
         /* columns: around the edge every 8 m and on a grid inside */
         const colList = [];
         for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length], L = kit.dist(a, c), nn = outward(P, a, c); for (let d = 0; d < L; d += 8) { const p = [a[0] + (c[0] - a[0]) * d / L, a[1] + (c[1] - a[1]) * d / L]; colList.push([p[0] - nn[0] * 0.3, p[1] - nn[1] * 0.3]); } }
         for (let x = bb[0] + 8; x < bb[1]; x += 8) for (let z = bb[2] + 8.7; z < bb[3]; z += 17.4) { if (kit.inside([x, z], P)) { let m = 1e9; for (let i = 0; i < P.length; i++) m = Math.min(m, kit.segDist([x, z], P[i], P[(i + 1) % P.length])); if (m > 3 && !(okRamp && x > rx0 - 1 && x < rx1 + 1 && z > rz0 - 1 && z < rz1 + 1)) colList.push([x, z]); } }
-        for (const p of colList) addInst('col', new THREE.BoxGeometry(0.55, 1, 0.55).translate(0, 0.5, 0), M.concrete, { x: p[0], y: 0, z: p[1], sx: 1, sy: roofY, sz: 1 });
-        /* ramps: a zig-zag climbing from level to level in the hole cut in every slab */
+        for (const p of colList) if(!access.passage(key,p,0.6)) addInst('col', new THREE.BoxGeometry(0.55, 1, 0.55).translate(0, 0.5, 0), M.concrete, { x: p[0], y: 0, z: p[1], sx: 1, sy: roofY, sz: 1 });
+        /* ramps: parallel inclines climbing from level to level in the hole cut in every slab */
         if (okRamp) {
           for (let k = 0; k < n; k++) {
-            const ya = k * LH, yb = (k + 1) * LH, xa = k % 2 ? rx1 : rx0, xb = k % 2 ? rx0 : rx1, w = G.rampW, zc = mid;
-            const bq = Bt('deck', rx0, zc), bu = Bt('under', rx0, zc), bp = Bt('panel', rx0, zc);
+            const ya = k * LH, yb = (k + 1) * LH, xa = rx0, xb = rx1, w = G.rampW, zc = mid;
+            const bq = Bt('road', rx0, zc), bu = Bt('under', rx0, zc), bp = Bt('panel', rx0, zc);
             quad(bq, [xa, ya, zc - w / 2], [xb, yb, zc - w / 2], [xb, yb, zc + w / 2], [xa, ya, zc + w / 2], 0, 0, 3, 14);
             quad(bu, [xa, ya - 0.4, zc - w / 2], [xb, yb - 0.4, zc - w / 2], [xb, yb - 0.4, zc + w / 2], [xa, ya - 0.4, zc + w / 2], 0, 0, 3, 3);
             for (const s of [-1, 1]) quad(bp, [xa, ya - 0.4, zc + s * w / 2], [xb, yb - 0.4, zc + s * w / 2], [xb, yb + 1.0, zc + s * w / 2], [xa, ya + 1.0, zc + s * w / 2], 0, 0, 10, 1);
@@ -419,7 +485,7 @@
         let towers = 0;
         for (const e of edges.slice(0, 3)) for (const t of [0.12, 0.88]) {
           if (towers >= 5) break; const nn = outward(P, e.a, e.c), px = e.a[0] + (e.c[0] - e.a[0]) * t, pz = e.a[1] + (e.c[1] - e.a[1]) * t, cx = px - nn[0] * 5.5, cz = pz - nn[1] * 5.5, ang = Math.atan2(e.c[1] - e.a[1], e.c[0] - e.a[0]);
-          if (!kit.inside([cx, cz], P)) continue; towers++;
+          if (!kit.inside([cx, cz], P) || access.passage(key,[cx,cz],6.5) || (key==='Red' && cz>-124 && cx>-570 && cx<-365)) continue; towers++;
           box('tower' + key, cx, cz, 8, 8, roofY, roofY + 3.8, ang, 8); box('concrete', cx, cz, 8.4, 8.4, roofY + 3.8, roofY + 4.2, ang, 8);
           garRects.push([cx - 6, cx + 6, cz - 6, cz + 6]);
           /* a perforated screen over the facade, the full height, 12 m wide */
@@ -427,7 +493,9 @@
           const q0 = [px - ux * w2 + nn[0] * off, px * 0 + pz - uz * w2 + nn[1] * off], q1 = [px + ux * w2 + nn[0] * off, pz + uz * w2 + nn[1] * off];
           quad(Bt('screen' + key, px, pz), [q0[0], 0, q0[1]], [q1[0], 0, q1[1]], [q1[0], roofY, q1[1]], [q0[0], roofY, q0[1]], 0, 0, 12 / 4, roofY / 4);
           const flipU = (nn[1] * ux - nn[0] * uz) < 0;
-          for (let lv = 0; lv < Math.min(n, 5); lv++) for (const sd of [-1, 1]) { const m0 = [px + ux * sd * 10 + nn[0] * 0.08, pz + uz * sd * 10 + nn[1] * 0.08], hw = 1.1; quad(Bt('lvl', px, pz), [m0[0] - ux * hw, (lv ? lv * LH : 0.5) + 0.12, m0[1] - uz * hw], [m0[0] + ux * hw, (lv ? lv * LH : 0.5) + 0.12, m0[1] + uz * hw], [m0[0] + ux * hw, (lv ? lv * LH : 0.5) + 0.88, m0[1] + uz * hw], [m0[0] - ux * hw, (lv ? lv * LH : 0.5) + 0.88, m0[1] - uz * hw], flipU ? (lv + 1) / 5 : lv / 5, 0, flipU ? lv / 5 : (lv + 1) / 5, 1); }
+          for (let lv = 0; lv < Math.min(n+1, 5); lv++) for (const sd of [-1, 1]) { const m0 = [px + ux * sd * 10 + nn[0] * 0.08, pz + uz * sd * 10 + nn[1] * 0.08], hw = 1.1;
+            if(access.passage(key,m0,hw)) continue;
+            quad(Bt('lvl', px, pz), [m0[0] - ux * hw, (lv ? lv * LH : 0.5) + 0.12, m0[1] - uz * hw], [m0[0] + ux * hw, (lv ? lv * LH : 0.5) + 0.12, m0[1] + uz * hw], [m0[0] + ux * hw, (lv ? lv * LH : 0.5) + 0.88, m0[1] + uz * hw], [m0[0] - ux * hw, (lv ? lv * LH : 0.5) + 0.88, m0[1] - uz * hw], flipU ? (lv + 1) / 5 : lv / 5, 0, flipU ? lv / 5 : (lv + 1) / 5, 1); }
           if (towers === 1 && G.name) { const sg = M['name' + key] || (M['name' + key] = SIGN(G.name, G.signBg)); const m1 = [px + nn[0] * 0.5, pz + nn[1] * 0.5]; quad(Bt('name' + key, px, pz), [m1[0] - ux * 6.5, roofY - 5.2, m1[1] - uz * 6.5], [m1[0] + ux * 6.5, roofY - 5.2, m1[1] + uz * 6.5], [m1[0] + ux * 6.5, roofY - 2.4, m1[1] + uz * 6.5], [m1[0] - ux * 6.5, roofY - 2.4, m1[1] - uz * 6.5], flipU ? 1 : 0, 0, flipU ? 0 : 1, 1); }
         }
         /* ceiling light fixtures under every slab along the facade; level plaques and the garage name by each tower */
@@ -437,14 +505,14 @@
         }
         if (!M['lvl']) { M.lvl = new THREE.MeshStandardMaterial({ map: kit.canvasTexture(1280, 128, (g, w, h) => { for (let k = 0; k < 5; k++) { g.fillStyle = '#1d3552'; g.fillRect(k * 256 + 4, 4, 248, h - 8); g.fillStyle = '#f2f0e6'; g.font = '700 44px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('LEVEL ' + (k + 1), k * 256 + 128, h / 2 + 2); } }), roughness: 0.5, side: THREE.DoubleSide }); }
         /* solar canopies over the roof deck */
-        const canopy = [];
+        const canopy = [],posts=[];
         if (G.canopy === 'ns') for (let x = bb[0] + 12; x < bb[1] - 12; x += 17.4) canopy.push([x, x + 5.6, bb[2] + 8, bb[3] - 8]);
         if (G.canopy === 'ew') for (const [xa, xb] of [[bb[0] + 9, bb[0] + 85], [bb[0] + 94, bb[0] + 205], [bb[0] + 213, bb[1] - 6]]) for (let z = bb[2] + 12; z < bb[3] - 24; z += 17.4) canopy.push([xa, xb, z, z + 5.6]);
         for (const [x0, x1, z0, z1] of canopy) {
           const poly = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], ym = [(x0 + x1) / 2, (z0 + z1) / 2];
           if (![[x0, z0], [x1, z1], [x0, z1], [x1, z0]].every((p) => kit.inside(p, P) && !garRects.some((r) => p[0] > r[0] && p[0] < r[1] && p[1] > r[2] && p[1] < r[3]))) { /* clip the strip to the deck by shortening it */ }
           const Z0 = canopy.length ? z0 : z0; let ax0 = x0, ax1 = x1, az0 = z0, az1 = z1;
-          const ok = (x, z) => kit.inside([x, z], P) && !garRects.some((r) => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
+          const ok = (x, z) => kit.inside([x, z], P) && !(key==="Red" && access.passage(key,[x,z],0.6)) && !garRects.some((r) => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
           if (!(ok(ax0, az0) && ok(ax1, az1) && ok(ax0, az1) && ok(ax1, az0))) continue;
           const y = roofY + 4.3;
           cap('solar', [[ax0, az0], [ax1, az0], [ax1, az1], [ax0, az1]], y + 0.25, { uv: 4 });
@@ -453,17 +521,22 @@
           const L = Math.max(ax1 - ax0, az1 - az0), horiz = ax1 - ax0 > az1 - az0;
           for (let d = 2; d < L; d += 11) for (const s of [0.5, 5.1 / 5.6]) {
             const px = horiz ? ax0 + d : ax0 + (ax1 - ax0) * (s === 0.5 ? 0.12 : 0.88), pz = horiz ? az0 + (az1 - az0) * (s === 0.5 ? 0.12 : 0.88) : az0 + d;
+            posts.push([px,pz]);
             addInst('post', new THREE.BoxGeometry(0.3, 1, 0.3).translate(0, 0.5, 0), M.steel, { x: px, y: roofY, z: pz, sx: 1, sy: 4.3, sz: 1 });
           }
         }
         /* cars: the open and covered rows of the roof deck, and the rows beside the facade on every level below */
-        const inCanopy = (p) => canopy.some((c) => p[0] >= c[0] - 0.2 && p[0] <= c[1] + 0.2 && p[1] >= c[2] - 0.2 && p[1] <= c[3] + 0.2);
-        const skipR = (p) => garRects.some((r) => p[0] > r[0] && p[0] < r[1] && p[1] > r[2] && p[1] < r[3]);
-        const th = G.canopy === 'ew' ? 0 : PI / 2;
-        G.th = th;
-        cars(stalls(P, { theta: th, edge: true, inset: 2.4, y: roofY, occ: G.canopy ? 0.55 : 0.4, skip: skipR, seed: 5 + key.length }));
-        for (let i = 1; i < n; i++) cars(stalls(P, { theta: th, edge: true, inset: 2.4, y: i * LH, occ: 0.5, skip: (p) => skipR(p) || (() => { let m = 1e9; for (let j = 0; j < P.length; j++) m = Math.min(m, kit.segDist(p, P[j], P[(j + 1) % P.length])); return m > 16; })(), seed: 20 + i }));
-        cars(stalls(P, { theta: th, edge: true, inset: 2.4, y: 0, occ: 0.5, skip: (p) => skipR(p) || (() => { let m = 1e9; for (let j = 0; j < P.length; j++) m = Math.min(m, kit.segDist(p, P[j], P[(j + 1) % P.length])); return m > 16; })(), seed: 30 }));
+        const th = G.canopy === 'ew' ? PI / 2 : 0;
+        const blocked=(p,obstacles)=>obstacles.some(([x,z])=>
+          Math.abs(p[0]-x)<(th?1.55:2.93) && Math.abs(p[1]-z)<(th?2.93:1.55));
+        const skip=p=>(key==='Blue' && p[0]<-704 && p[1]>-263) || (key==='Red' && p[1]>-123) || access.passage(key,p,3.3) ||
+          garRects.some(([a,b,c,d])=>p[0]>a-2.6 && p[0]<b+2.6 && p[1]>c-2.6 && p[1]<d+2.6);
+        for(let i=0;i<=n;i++){
+          const top=i===n;
+          cars(stalls(P,{theta:th,edge:true,inset:2.8,y:i*LH||0.016,occ:top?0.64:0.54,
+            skip:p=>skip(p) || (!top && !P.some((a,j)=>kit.segDist(p,a,P[(j+1)%P.length])<=16)) ||
+              blocked(p,top?posts:colList),seed:20+i}));
+        }
       }
       flush();
 
@@ -495,8 +568,40 @@
       const walls = ['wallBeige', 'wallGrey', 'wallWhite'];
       bldgs.forEach((b, i) => {
         const P = dedupe(b.p), c = cent(P), area = Math.abs(P.reduce((s, p, j) => { const q = P[(j + 1) % P.length]; return s + (p[0] * q[1] - q[0] * p[1]); }, 0) / 2);
+        // The Blue Garage administration wing has a rounded curtain wall
+        // on the west approach and a recessed lobby below four office bands.
+        if(P.some(([x,z])=>x===-742.8 && z===-356.8)){
+          const ring=kit.fillet([...P.slice(-2),...P,...P.slice(0,2)],7,1.2);
+          const start=ring.findIndex(([x,z])=>x>-749 && z<-354);
+          const end=ring.findIndex((p,i)=>i>start+6 && kit.dist(p,ring[start])<0.1);
+          const facade=ring.slice(start,end>0?end:ring.length-2);
+          const inset=facade.map(([x,z])=>[c[0]+0.87*(x-c[0]),c[1]+0.87*(z-c[1])]);
+          prism('hiltonBase',inset,0,3.8,6,'under');
+          cap('under',facade,3.8);
+          for(let k=0;k<4;k++){
+            const y=3.8+3.8*k;
+            wall('cornice',facade,y,y+0.4,5,1,true);
+            wall('hilton',facade,y+0.4,y+3.8,5.4,3.4,true);
+          }
+          for(const [x,z] of kit.resample([...facade,facade[0]],3.7))
+            box('steel',x,z,0.16,0.16,3.82,19,0,1);
+          wall('panel',facade,19,20.4,4,1.4,true);
+          cap('roof',facade,20.36,{uv:6});
+          for(const [x,z] of kit.resample(inset,9))
+            box('concrete',x,z,0.62,0.62,0,3.8,0,2);
+          box('concrete',-741,-325,7,14,20.36,21.6,0,4);
+          return;
+        }
+        // The mapped connector spans the ground road between the garages.
+        if(P.some(([x,z])=>x===-437.9 && z===-259.5)){
+          prism('panel',P,5.6,6.4,4,'deck');
+          wall('steel',P,6.4,7.5,4,1,true);
+          return;
+        }
         if (b.kind === 'roof' || b.kind === 'commercial' && area < 30) {           // an open shelter or canopy on posts
-          const h = b.h || 4.6; cap('steel', P, h, { uv: 4 }); wall('steel', P, h - 0.35, h, 4, 4, true); cap('roof', P, h + 0.01, { uv: 8 });
+          // The shuttle shelter overlaps the elevated exit from Red.
+          const h = P.some(([x,z])=>x===-306.1 && z===-237.4) ? 6.8 : b.h || 4.6;
+          cap('steel', P, h, { uv: 4 }); wall('steel', P, h - 0.35, h, 4, 4, true); cap('roof', P, h + 0.01, { uv: 8 });
           for (let k = 0; k < P.length; k += Math.max(1, Math.floor(P.length / 6))) addInst('post', new THREE.BoxGeometry(0.3, 1, 0.3).translate(0, 0.5, 0), M.steel, { x: P[k][0] * 0.95 + c[0] * 0.05, y: 0, z: P[k][1] * 0.95 + c[1] * 0.05, sx: 1, sy: h, sz: 1 });
           return;
         }
@@ -546,27 +651,70 @@
       /* ================================================================== surface lots: cars in rows */
       const roadSeg = [], hash = new Map();
       const addSeg = (a, b, w) => { const i = roadSeg.push([a, b, w]) - 1; const x0 = Math.floor(Math.min(a[0], b[0]) / 20) - 1, x1 = Math.floor(Math.max(a[0], b[0]) / 20) + 1, z0 = Math.floor(Math.min(a[1], b[1]) / 20) - 1, z1 = Math.floor(Math.max(a[1], b[1]) / 20) + 1; for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x + ',' + z; (hash.get(k) || hash.set(k, []).get(k)).push(i); } };
+      const streets=AUS.roads.sections(F.roads);
+      for(const {pts,widths,road} of streets){
+        if(road.kind!=='service') continue;
+        for(let j=1;j<pts.length;j++) addSeg(pts[j-1],pts[j],2*Math.max(widths[j-1],widths[j]));
+      }
       for (const r of F.roads) { if (r.kind === 'footway' || r.kind === 'path' || r.kind === 'cycleway' || r.kind === 'steps') continue; const w = AUS.roads.width(r); for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i]; if (a[0] < -950 || a[0] > 500 || a[1] > -40 || a[1] < -1550) continue; addSeg(a, r.p[i + 1], w); } }
       const nearRoad = (p, extra) => { const l = hash.get(Math.floor(p[0] / 20) + ',' + Math.floor(p[1] / 20)); if (!l) return false; for (const i of l) { const s = roadSeg[i]; if (kit.segDist(p, s[0], s[1]) < s[2] / 2 + extra) return true; } return false; };
       const inBuilding = (p, m) => bldgs.some((b) => { const c = b.p[0]; return Math.abs(c[0] - p[0]) < 200 && Math.abs(c[1] - p[1]) < 200 && kit.inside(p, b.p); }) || garagePolys.some((g) => kit.inside(p, g)) || (hilton && kit.dist(p, cent(hilton.p)) < 50) || (hyatt && kit.inside(p, hyatt.p)) || carports.some((c) => kit.inside(p, c.poly));
       const placed = new Set(), lotCars = [];
+      // In the surveyed lots the cross aisles cut the rows at different
+      // stations. Lay out the bays from the aisle edges, not the lot box.
+      const banks=new Map([
+        [4,[598,599,600,601,602,603,604,605,606,607,608,609,610,611,1102,613,614,615]],
+        [20,[1383,1384]], [51,[618,619,620,621,622,623,624,625,626,627,628,629,630]]
+      ]);
+      const measured=[...banks.keys()].map(i=>F.parking[i].p);
+      const stripeBay=(p,c,s)=>{
+        const v=(d,w)=>[p[0]+d*c-w*s,0.021,p[1]+d*s+w*c];
+        const b=Bt('lineWhite',...p);
+        for(const side of [-1,1]){
+          const edge=side*1.38;
+          quad(b,v(-2.64,edge-0.045),v(2.64,edge-0.045),v(2.64,edge+0.045),v(-2.64,edge+0.045),0,0,1,1);
+        }
+        quad(b,v(2.55,-1.38),v(2.64,-1.38),v(2.64,1.38),v(2.55,1.38),0,0,1,1);
+      };
+      function bankCars(i,P,occ){
+        const rng=kit.rand(410+i);
+        for(const id of banks.get(i)){
+          const line=F.roads[id].p;
+          const length=kit.length(line);
+          for(let d=6;d<length-5;d+=2.76){
+            const {p,dir:[dx,dz]}=kit.at(line,d);
+            if(i===51 && Math.abs(dx)<0.94 || i!==51 && Math.abs(dz)<0.94)continue;
+            for(const sign of [-1,1]){
+              const c=sign*dz,s=-sign*dx;
+              const a=[p[0]+c*6.05,p[1]+s*6.05];
+              if(nearRoad(a,2.67) || inBuilding(a) || !kit.inside(a,P) ||
+                !kit.inside([p[0]+c*8.8,p[1]+s*8.8],P)) continue;
+              stripeBay(a,c,s);
+              placed.add(Math.round(a[0]/2.2)+','+Math.round(a[1]/2.2));
+              if(rng()<occ)lotCars.push([...a,0.024,Math.atan2(-s,c)+(rng()<0.5?PI:0),[5.1,2.42]]);
+            }
+          }
+        }
+      }
       const LOTS = { 4: { th: PI / 2, occ: 0.9 }, 5: { th: PI / 2, occ: 0.9 }, 7: { th: 0, occ: 0.9 }, 20: { th: 0, occ: 0.9 }, 51: { th: 0, occ: 0.85 }, 50: { th: 0.35, occ: 0.85 }, 80: { th: PI / 2, occ: 0.88 }, 38: { th: 0.6, occ: 0.5 } };
       const order = F.parking.map((p, i) => i).filter((i) => F.parking[i].kind !== 'carports' && inZone(cent(F.parking[i].p)) && F.parking[i].p.length >= 4).sort((a, b) => (LOTS[b] ? 1 : 0) - (LOTS[a] ? 1 : 0) || a - b);
       for (const i of order) {
         const lot = F.parking[i], P = dedupe(lot.p), o = LOTS[i] || {};
+        if(banks.has(i)){bankCars(i,P,o.occ); continue;}
         let th = o.th; if (th == null) { let best = 0, ba = 0; for (let j = 0; j < P.length; j++) { const q = P[(j + 1) % P.length], L = kit.dist(P[j], q); if (L > best) { best = L; ba = Math.atan2(q[1] - P[j][1], q[0] - P[j][0]) + PI / 2; } } th = ba; }
-        const list = stalls(P, { theta: th, edge: true, inset: 3.2, occ: o.occ || 0.7, seed: 40 + i, skip: (p) => nearRoad(p, 3.2) || inBuilding(p) });
+        const list = stalls(P, { theta: th, edge: true, inset: 3.2, occ: o.occ || 0.7, seed: 40 + i, skip: (p) => nearRoad(p, 3.2) || inBuilding(p) || (i===80 && measured.some(r=>kit.inside(p,r))) });
         for (const c of list) { const k = Math.round(c[0] / 2.2) + ',' + Math.round(c[1] / 2.2); if (placed.has(k)) continue; placed.add(k); lotCars.push(c); }
       }
       cars(lotCars);
 
       /* ================================================================== elevated roads: deck, parapets, piers */
+      const crossing=AUS.roads.boulevardCrossings(F.roads), freeway=AUS.roads.highway(F.roads);
       const el = F.roads.filter((r) => (r.bridge || r.layer > 0) && ['footway', 'service', 'path', 'cycleway', 'steps', 'pedestrian'].indexOf(r.kind) < 0);
       const runs = [];
       for (const r of el) {
         // The two carriageways meet at the same two ends. Joining by end
         // position made a U-turn and left the far side of the slice open.
-        if (AUS.pieces.context.isTerminalBridge(r)) continue;
+        if (AUS.pieces.context.isTerminalBridge(r) || crossing.members.has(r) || freeway.members.has(r)) continue;
         let cur = null; const pts = r.p;
         for (let i = 0; i < pts.length; i++) {
           const z = AUS.zoneOf(pts[i][0], pts[i][1]);
@@ -629,20 +777,30 @@
         add(-0.12, 0.12, 0, 10, -0.12, 0.12); add(0, 2.6, 9.7, 9.85, -0.06, 0.06); add(2.0, 3.0, 9.55, 9.72, -0.2, 0.2);
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3)); geo.computeVertexNormals(); return geo;
       })();
-      const pole = (x, z, y, ry, sc) => addInst('pole', poleGeo, M.pole, { x, y, z, ry, sx: sc || 1, sy: sc || 1, sz: sc || 1 });
+      const pole = (x, z, y, ry, sc) => AUS.pieces.ground.clearForMast(F,x,z) && addInst('pole', poleGeo, M.pole, { x, y, z, ry, sx: sc || 1, sy: sc || 1, sz: sc || 1 });
       for (const o of polesAt) pole(o.p[0] + o.dir[1] * o.side * o.w * -1, o.p[1] + o.dir[0] * o.side * o.w, o.y, Math.atan2(o.dir[0] * o.side, o.dir[1] * o.side), 0.75);
+      // Keep lamps on the outer parapet or beyond the paved shoulder.
+      for(const r of freeway.runs){
+        for(let i=7;i<r.pts.length;i+=15){
+          const raised=r.tops[i]>0.57;
+          if(!raised && r.tops[i]>0.02) continue;
+          const p=r.xy(i,r.edge(i,-1)+(raised?0.165:-1.9)), n=r.xy(i,1);
+          if(!raised && !AUS.roads.clear(...p,0.35)) continue;
+          pole(...p,raised?r.tops[i]+0.82:0,Math.atan2(r.pts[i][1]-n[1],n[0]-r.pts[i][0]),1.12);
+        }
+      }
       let nPole = 0;
       for (const r of F.roads) {
+        if(freeway.members.has(r) || freeway.tails.has(r)) continue;
         if (['secondary', 'primary', 'trunk', 'tertiary', 'unclassified', 'secondary_link', 'trunk_link', 'tertiary_link'].indexOf(r.kind) < 0 || r.bridge || r.layer > 0) continue;
         if (!inZone(cent(r.p))) continue; const pts = kit.resample(r.p, 3), L = kit.length(pts);
         for (let d = 15; d < L - 8; d += 55) { const at = kit.at(pts, d), side = nPole++ % 2 ? 1 : -1, w = AUS.roads.width(r)/2+1.65; const p = [at.p[0] - at.dir[1] * side * w, at.p[1] + at.dir[0] * side * w]; if (!inZone(p) || inBuilding(p) || !AUS.roads.clear(...p,0.3)) continue; pole(...p, 0, Math.atan2(at.dir[0] * side, at.dir[1] * side), 1); }
       }
       /* lot lights: a twin pole every 38 m on the aisles */
-      for (const i of order) { const P = F.parking[i].p, b = P.reduce((q, p) => [Math.min(q[0], p[0]), Math.max(q[1], p[0]), Math.min(q[2], p[1]), Math.max(q[3], p[1])], [1e9, -1e9, 1e9, -1e9]); for (let x = b[0] + 10; x < b[1]; x += 40) for (let z = b[2] + 10; z < b[3]; z += 40) { const p = [x, z]; if (kit.inside(p, P) && !inBuilding(p) && !placed.has(Math.round(x / 2.2) + ',' + Math.round(z / 2.2)) && nPole < 1500) { nPole++; pole(x, z, 0, ((x * 7 + z * 3) | 0) % 2 ? 0 : PI, 1); } } }
+      for (const i of order) { const P = F.parking[i].p, b = P.reduce((q, p) => [Math.min(q[0], p[0]), Math.max(q[1], p[0]), Math.min(q[2], p[1]), Math.max(q[3], p[1])], [1e9, -1e9, 1e9, -1e9]); for (let x = b[0] + 10; x < b[1]; x += 40) for (let z = b[2] + 10; z < b[3]; z += 40) { const p = [x, z]; if (kit.inside(p, P) && !inBuilding(p) && !nearRoad(p,0.8) && !placed.has(Math.round(x / 2.2) + ',' + Math.round(z / 2.2)) && nPole < 1500) { nPole++; pole(x, z, 0, ((x * 7 + z * 3) | 0) % 2 ? 0 : PI, 1); } } }
       // The same continuous pavement crosses the join between the high
       // detail terminal and the wider field. Tile in world metres so that
       // the grain doesn't stretch where the road curves or widens.
-      const streets=AUS.roads.sections(F.roads);
       const asphalt=T(512,512,(g,w,h)=>{
         const noise=kit.rand(4917);
         const pixels=g.createImageData(w,h);
@@ -653,7 +811,8 @@
         g.putImageData(pixels,0,0);
       });
       M.street=mk(asphalt,{roughness:0.94,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-      for(const {pts,widths,xy} of streets) {
+      for(const {pts,widths,xy,pavement} of streets) {
+        if(pavement) cap('street',pavement,0.018,{uv:8});
         const v=(j,s)=>{const [x,z]=xy(j,widths[j]*s);return [x,0.018,z];};
         const uv=q=>[q[0]/8,q[2]/8];
         for(let j=1;j<pts.length;j++) {
@@ -667,6 +826,117 @@
       for (const [key,color] of [['edgeYellow',0xf7bd39],['lineWhite',0xfaf9f2]]) {
         M[key]=new THREE.MeshStandardMaterial({color,roughness:0.9,side:THREE.DoubleSide,
           polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
+      }
+      // Presidential Boulevard over Employee Avenue and Hotel Drive. Use the lane
+      // centres as the cars. Only the outside edges cross the merge.
+      for(const run of [...crossing.runs,...freeway.runs]){
+        const {pts,stations,tops,side,lanes,edge,xy}=run;
+        const half=lanes*3.55/2;
+        const vertex=(i,off,h=0)=>{
+          const [x,z]=xy(i,off);
+          return [x,tops[i]+h,z];
+        };
+        const main=crossing.runs.find(r=>r.lanes===3);
+        const spans=run.spans || (run.open?[run.open]:[]);
+        for(const [start,end] of spans){
+          for(const i of [start,end]){
+            const a=vertex(i,edge(i,1),-0.46), b=vertex(i,edge(i,-1),-0.46);
+            quad(Bt('panel',...pts[i]),a,b,[b[0],0,b[2]],[a[0],0,a[2]],0,0,5,3);
+          }
+          // Longitudinal girders span the lower road between the abutments.
+          const from=Math.ceil((edge(start,-1)+0.7)/2.7), to=Math.floor((edge(start,1)-0.7)/2.7);
+          for(let n=from;n<=to;n++){
+            const girder=(i,t,y)=>vertex(i,2.7*n+t,y);
+            const beam=Bt('concrete',...pts[start]);
+            for(const t of [-0.29,0.29])
+              quad(beam,girder(start,t,-0.46),girder(end,t,-0.46),
+                girder(end,t,-1.05),girder(start,t,-1.05),0,0,1,1);
+            quad(beam,girder(start,-0.29,-1.05),girder(end,-0.29,-1.05),
+              girder(end,0.29,-1.05),girder(start,0.29,-1.05),0,0,1,1);
+          }
+        }
+        for(let j=1;j<pts.length;j++){
+          const i=j-1, s=(stations[i]+stations[j])/2;
+          const open=spans.some(([start,end])=>i>=start && j<=end);
+          const concrete=Bt('concrete',...pts[i]);
+          const corners=(h=0)=>[vertex(i,edge(i,1),h),vertex(i,edge(i,-1),h),
+            vertex(j,edge(j,-1),h),vertex(j,edge(j,1),h)];
+          const [a,b,c,d]=corners(), surface=Bt('street',...pts[i]);
+          const uv=q=>[q[0]/8,q[2]/8];
+          tri(surface,a,b,c,uv(a),uv(b),uv(c));
+          tri(surface,a,c,d,uv(a),uv(c),uv(d));
+          if(open) quad(Bt('under',...pts[i]),...corners(-0.46).reverse(),0,0,2,2);
+          if(side && s>-44){
+            // Close the slot between the parapet ends and the merge.
+            const inside=(k,h)=>{
+              const m=main.pts.length-pts.length+k;
+              const [x,z]=main.xy(m,main.edge(m,side));
+              return [x,main.tops[m]+h,z];
+            };
+            const outside=(k,h)=>vertex(k,edge(k,-side),h);
+            quad(surface,inside(i,0),outside(i,0),outside(j,0),inside(j,0),0,0,1,1);
+            if(s<-42){
+              const a=inside(i,0), b=outside(i,0);
+              quad(concrete,a,b,[b[0],0,b[2]],[a[0],0,a[2]],0,0,1,1);
+            }
+            if(s<-30 && (pts.length-j)%2===0){
+              const p=inside(i,0.013), q=outside(j,0.013);
+              const shift=stations[j]-stations[i];
+              const r=inside(j,0.013).map((v,k)=>(v-p[k])*0.32/shift);
+              quad(Bt('lineWhite',...pts[i]),p,p.map((v,k)=>v+r[k]),q,q.map((v,k)=>v-r[k]),0,0,1,1);
+            }
+          }
+          for(const sign of [-1,1]){
+            const face=(k,inset=0,h=0)=>vertex(k,edge(k,sign)-inset*sign,h);
+            const outside=!run.mergeApproach || side===sign;
+            const base=k=>face(k,0,-tops[k]);
+            const lip=k=>face(k,0,-Math.min(tops[k],open?0.46:1.05));
+            if(Math.max(tops[i],tops[j])>0.018 && (outside || s<-44)){
+              quad(concrete,lip(i),lip(j),face(j),face(i),0,0,1,1);
+              if(!open && tops[i]+tops[j]>1.8){
+                const panel=Bt('panel',...pts[i]), u=stations[i]/4, v=stations[j]/4;
+                const h=Math.max(0,lip(i)[1]/1.8), H=Math.max(0,lip(j)[1]/1.8);
+                tri(panel,base(i),base(j),lip(j),[u,0],[v,0],[v,H]);
+                tri(panel,base(i),lip(j),lip(i),[u,0],[v,H],[u,h]);
+              }
+            }
+            // End the inside parapets before the painted merge. Taper
+            // both ends of each barrier into the shoulder.
+            const rail=k=>0.83*Math.max(0,Math.min(1,(tops[k]-0.02)/0.55,
+              outside?1:(-stations[k]-43)/8));
+            const h=rail(i), H=rail(j);
+            if(!h && !H) continue;
+            const e=face(i,0,h), f=face(j,0,H), g=face(j,0.33,H), q=face(i,0.33,h);
+            quad(concrete,face(i),face(j),f,e,0,0,1,1);
+            quad(concrete,e,f,g,q,0,0,1,1);
+            quad(concrete,q,g,face(j,0.33),face(i,0.33),0,0,1,1);
+          }
+          if(run.highway){
+            const line=(a,b,type)=>{
+              const v=(k,t,w)=>vertex(k,t+w,0.016);
+              quad(Bt(type,...pts[i]),v(i,a,0.1),v(i,a,-0.1),v(j,b,-0.1),v(j,b,0.1),0,0,1,1);
+            };
+            for(const sign of [-1,1]){
+              const offset=k=>edge(k,sign)-0.92*sign;
+              line(offset(i),offset(j),sign>0?'edgeYellow':'lineWhite');
+              if(i%3===0){
+                line(sign*1.775,sign*1.775,'lineWhite');
+                const aux=sign>0?run.inner:run.outer;
+                if(aux[i]>0.18) line(sign*half,sign*half,'lineWhite');
+              }
+            }
+            continue;
+          }
+          for(let n=0;n<=lanes;n++){
+            const off=half-n*3.55, outer=n===0 || n===lanes;
+            const internal=outer && run.mergeApproach && Math.sign(off)!==side;
+            if(!outer && i%5>=2) continue;
+            if(internal && s>-26) continue;
+            const batch=Bt(outer && n===0 && !internal?'edgeYellow':'lineWhite',...pts[i]);
+            const stripe=(k,sign)=>vertex(k,off+sign*0.085,0.01);
+            quad(batch,stripe(i,1),stripe(i,-1),stripe(j,-1),stripe(j,1),0,0,1,1);
+          }
+        }
       }
       for (const {yellow,corners} of roadPaint(F.roads,streets)) {
         const batch=Bt(yellow?'edgeYellow':'lineWhite',...corners[0]);
@@ -693,7 +963,7 @@
       }
       // White lane arrows approach the divide and the garage entrances.
       // Place the stem and head in each lane's tangent frame.
-      for (const [id,fromEnd] of [[1405,31],[1403,54],[238,44],[807,82],[1417,82],[805,22],[1428,55]]) {
+      for (const [id,fromEnd] of [[1405,31],[1403,54],[238,44],[807,82],[1417,82],[805,22],[1428,55],[399,44],[1400,30],[806,27],[294,78],[443,67],[983,64],[991,18],[1290,91],[995,41],[997,107],[1399,48],[1715,82],[858,46],[1104,46],[1779,41]]) {
         const run=streets.find(r=>r.road===F.roads[id]);
         if(!run) continue;
         const {pts,lanes}=run;
@@ -739,6 +1009,10 @@
       for (const [tx, tz, tr, cr, cg, cb] of TREES) {
         const p = [tx, tz]; if (!inZone(p) || inBuilding(p)) continue; if (hashT.has(Math.round(tx / 4) + ',' + Math.round(tz / 4))) continue;
         if (!AUS.roads.clear(tx,tz,tr/10)) continue;
+        if(tx<-290 && tz>-400 && tz<-190 && access.paths.some(r=>
+          r.pts.some(q=>kit.dist(q,p)<r.half+tr/10+1.35)))continue;
+        if(tz>-256 && tz<-80 && (access.crossings.some(c=>Math.abs(c.x-tx)<4+tr/10) ||
+          parking.blueWalks.some(x=>Math.abs(x-tx)<4+tr/10)))continue;
         placed3.push({ x: tx, z: tz, r: tr / 10, tint: `rgb(${Math.min(255, cr * 2.5) | 0},${Math.min(255, cg * 2.5) | 0},${Math.min(255, cb * 2.4) | 0})` });
       }
       const nTrees = placed3.length;

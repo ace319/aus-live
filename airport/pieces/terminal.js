@@ -1075,14 +1075,29 @@
       const upper = (L, u0) => { wall('apanel', 0, 0, L, 0, WING_H, END_H + 0.6, { u0 }); glazing('lens', 0, L, 13.2, 17.8, { rows: [15.5], z: 0.05, depth: 0.14, u0, v: [0.1, 0.9] }); piers(L, u0, 9.144, 'apanel', WING_H, END_H + 0.6, 0.8, 0.45); cap(L, END_H, 0.6); };
       along([[BX1, BZ0], [BX0, BZ0]], upper);
       along([[BX0, BZ1], [BX1, BZ1]], upper);
-      along([[BX1, BZ1], [BX1, -5.45]], plain(0, END_H + 0.6, END_H));
-      along([[BX1, -5.45], [BX1, BZ0]], plain(CON_H, END_H + 0.6, END_H));
+      // Gate 32 looks into the return between the low south wing and
+      // the higher hall. The clerestory used to float above a four-metre
+      // opening here. Carry its curtain wall around the east corner.
+      const corner=SWG.at(-1), sill=3.9, joinZ=zCS(BX1);
+      along([[BX1,BZ1],[BX1,joinZ]],upper);
+      along([[BX1,joinZ],[BX1,BZ0]],plain(CON_H,END_H+0.6,END_H));
+      const returnBay=(L,u0)=>{
+        wall('cmu',0,0,L,0,0,sill,{u0});
+        wall('conc',0,0,L,0,0,0.28,{off:0.05});
+        wall('apanel',0,0,L,0,sill,WING_H,{u0});
+        glazing('box',0.24,L-0.24,4.5,9.7,{rows:[5.7,7.2,8.7],z:0.05,depth:0.14,u0});
+        for(const y of [3.98,10.32]) prism('metal',[0,y,0.1],[L,y,0.1],0.22,0.15);
+        for(const x of [0.1,L-0.1]) prism('apanel',[x,sill,0.11],[x,WING_H,0.11],0.2,0.24,[0,0,1]);
+      };
+      along([corner,[corner[0],BZ1],[BX1,BZ1],[BX1,joinZ]],returnBay);
+      along([corner,[corner[0],BZ1]],plain(WING_H,WING_H+0.6,WING_H));
+      go(BX1); frame();
+      flat('conc',corner[0],BX1,BZ1,corner[1],0.04);
       along(NWG, lowFace(WING_H, 4.5, 9.7), 'wing');
       along([[-871.4, -42.6], [-871.4, BZ0]], lowFace(WING_H, 4.5, 9.7, 'cmu'), 'west');
       along([[-820.4, -33.3], [-820.4, -43.9]], plain(0, WING_H + 0.6, WING_H));
       along(SWG, lowFace(WING_H, 4.5, 9.7, 'cmu'), 'wing');
       along([[-869.5, BZ1], [-869.5, 11.3]], lowFace(WING_H, 4.5, 9.7, 'cmu'), 'west');
-      along([[-819.2, 10.0], [-819.2, BZ1]], plain(0, WING_H + 0.6, WING_H));
       go(-845); frame();
       // Dark leading beam and exposed rafters over the west curtain wall.
       box('dark',OVH-0.12,OVH+0.28,END_H-1.42,END_H+0.3,BZ0-0.1,BZ1+0.1,{bottom:true});

@@ -320,9 +320,14 @@
     const T = D.terminal[0];
     const nearLane = (p) => Math.min(...[22, 18, 19, 21, 20, 1, 2, 17].map((i) => { let m = 1e9; const q = TW[i].p; for (let k = 1; k < q.length; k++) m = Math.min(m, U.segDist(p, q[k - 1], q[k])); return m; }));
     const byStand = {};
-    for (const row of AUS.plan || []) { const pk = park.find((p) => p.gate === row.gate); if (pk) byStand[row.stand] = pk; }
+    // Snapshot flights may occupy stands left empty in Explore.
+    const eastLabels = {};
     const used = {};
-    for (const row of AUS.plan || []) used[row.gate] = 1;
+    for (const [ref,index] of Object.entries(AUS.gateStands)) {
+      eastLabels[index] = ref;
+      byStand[index] = park.find(p=>p.gate===ref);
+      used[ref] = 1;
+    }
     const REMOTE = { 21: [[130.0, 112.0], [131.4, 199.0]], 22: [[42.7, 114.6], [44.1, 200.5]], 23: [[-1.2, 116.2], [1.0, 203.5]], 24: [[-44.6, 117.0], [-42.5, 204.5]], 25: [[85.9, 114.0], [88.0, 198.5]] };
     const numberBox = (t) => ({ kind: 'num', t });
     D.stands.forEach((st, si) => {
@@ -342,6 +347,7 @@
         const a = pts[pts.length - 2], b = pts[pts.length - 1];
         dir = unit(sub(b, a)); stop = add(b, dir, remote ? -0.2 : -2.5);
         if (remote) label = 'R' + ({ 24: 1, 23: 2, 22: 3, 25: 4, 21: 5 })[si];
+        else if (eastLabels[si]) label = eastLabels[si];
         else {
           const g = D.gates.slice().sort((p, q) => U.dist(p.p, b) - U.dist(q.p, b))[0];
           let suffix = '';
@@ -455,8 +461,31 @@
     /* where the crossing joins it: stop bar and word */
     line([[sx(152) + 0.6, 152.2], [sx(152) + 4.8, 152.2]], 0.6, 'white', { wear: 0.35 });
     decal({ kind: 'word', t: 'STOP' }, 163.3, 157.2, 2.6, 3.6, [0, -1]);
-    /* lane dashes on the perimeter road outside the fence */
-    { const px = (z) => 188.6 + (z + 100) * 0.0237; line([[px(-196), -196], [px(248), 248]], 0.12, 'white', { wear: 0.5, dash: [3.05, 9.14] }); }
+    // Mark both sides of the service road across the five taxiways.
+    // Retain the aircraft centreline, with vehicle stop bars set back.
+    const service=env.field && AUS.roads.eastService(env.field.roads);
+    if(service){
+      const {pts,crossings}=service;
+      const atZ=z=>{
+        const i=pts.findIndex(p=>p[1]>=z);
+        if(i<=0) return pts[0];
+        const [x0,z0]=pts[i-1],[x1,z1]=pts[i];
+        return [x0+(x1-x0)*(z-z0)/(z1-z0),z];
+      };
+      const segment=(a,b)=>[atZ(a),...pts.filter(p=>p[1]>a && p[1]<b),atZ(b)];
+      let from=pts[0][1];
+      for(const z of crossings){
+        const a=z-19,b=z+19;
+        road(segment(from,a),6.5,{wear:0.24});
+        for(const side of [-1,1]){
+          zipper(U.offset(segment(a,b),side*3.25));
+          const p=atZ(z+side*22);
+          line([[p[0]+side*0.1,p[1]],[p[0]+side*3.25,p[1]]],0.54,'white',{wear:0.2});
+        }
+        from=b;
+      }
+      road(segment(from,pts.at(-1)[1]),6.5,{wear:0.24});
+    }
 
     if (env.field) planField(env.field);
 
@@ -500,7 +529,7 @@
         L.runs = runs;
         for (const r of runs) {
           if (L.kind === 'taxilane') bordered(r, 0.15, 'yellow', { wear: 0.38, b: 0.12 });
-          else bordered(r, 0.3, 'yellow', { wear: 0.28 + 0.2 * hash(L.i) });
+          else bordered(r, 0.3, 'yellow', { wear: 0.20 + 0.08 * hash(L.i) });
         }
       }
       stats.taxiways = lines.length;
@@ -567,8 +596,17 @@
         /* standing signs either side, facing the arriving aircraft */
         const lbl = s.L.ref || 'T';
         const face = [-d[0], -d[1]], sp = add(c, d, -3.5);
-        sign(...add(sp, n, w / 2 + 6.5), face, [['loc', lbl], ['man', name]], name.length > 4 ? 5.6 : 3.6);
-        sign(...add(sp, n, -(w / 2 + 6.5)), face, [['man', name], ['loc', lbl]], name.length > 4 ? 5.6 : 3.6);
+        const panelWidth=name.length>4?5.6:3.6;
+        for(const side of [1,-1]){
+          const panels=[['loc',lbl],['man',name]];
+          for(let off=w/2+10+panelWidth/2;off<=33;off+=2){
+            const q=add(sp,n,side*off);
+            if(runwayDist(q)<6 || onApron(q) || !AUS.roads.clear(...q,panelWidth/2+1)) continue;
+            if(nearSamples(q,34).some(r=>U.dist(r.p,q)<r.L.w/2+8+panelWidth/2)) continue;
+            sign(...q,face,side===1 ? panels : panels.reverse(),panelWidth);
+            break;
+          }
+        }
       }
       stats.holds = nHold;
 
@@ -594,9 +632,22 @@
           panels.push(['loc', L.ref]);
           for (const ref of R1.slice(0, 2)) panels.push(['dir', ref, '>']);
           const lens = panels.reduce((a, p) => a + p.slice(1).reduce((q, t) => q + (ARROWS[t] !== undefined ? 0.9 : t.length * 0.62 + 0.5), 0.5), 0);
-          const sp = add(e, dEnd, -22), pos = add(sp, leftOf(dEnd), L.w / 2 + 6.5);
-          if (inB(pos)) continue;
-          sign(pos[0], pos[1], [-dEnd[0], -dEnd[1]], panels, Math.max(2.6, Math.min(6.5, lens * 0.62)));
+          // A fixed offset can put the panel across a curved lead-in.
+          // Search the approach for a clear verge, including both ends.
+          const w=Math.max(2.6,Math.min(6.5,lens*0.62));
+          const normal=leftOf(dEnd);
+          let pos;
+          for(let back=22;back<=64 && !pos;back+=4){
+            const sp=add(e,dEnd,-back);
+            for(const side of [1,-1]){
+              const p=add(sp,normal,side*(L.w/2+10+w/2));
+              if(inB(p) || onApron(p) || runwayDist(p)<26 || !AUS.roads.clear(...p,w/2+1)) continue;
+              if(nearSamples(p,32).some(s=>U.dist(p,s.p)<s.L.w/2+8+w/2)) continue;
+              pos=p; break;
+            }
+          }
+          if(!pos) continue;
+          sign(pos[0], pos[1], [-dEnd[0], -dEnd[1]], panels, w);
           nSigns++;
         }
       }

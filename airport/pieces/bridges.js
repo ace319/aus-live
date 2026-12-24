@@ -67,7 +67,7 @@
   // and 0.6 m) to keep the cab within its turn limit on the stand lines.
   const SITES = {
     1: { rot: [-3.7, -58.0], link: [[-19.5, -57.9]], model: 'two', home: { cab: [21.7, -54.5], turn: 75, floor: 3.0 } },
-    2: { rot: [-6.0, -18.3], link: [[-19.0, -18.3]], model: 'two', home: { cab: [19.6, -17.9], turn: 80, floor: 3.3 } },
+    2: { rot: [-6.0, -18.3], link: [[-19.0, -18.3]], model: 'two', home: { cab: [9.0, -30.0], turn: 55, floor: 3.3 } },
     3: { rot: [-29.5, -68.1], link: [[-29.6, -61.5]], model: 'long', home: { cab: [3.7, -87.0], turn: 85, floor: 3.4 } },
     4: { rot: [-5.7, -7.0], link: [[-26.2, -6.9]], linkW: 2.6, model: 'std', home: { cab: [17.5, 12.05], turn: 50, floor: 4.1 } },
     5: { rot: [-59.8, -68.8], link: [[-61.0, -61.5]], model: 'long', home: { cab: [-37.4, -85.8], turn: 80, floor: 3.4 } },

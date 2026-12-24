@@ -1,4 +1,5 @@
 import { feedRoute } from './feeds.mjs';
+import commercial from '../airport/commercial.js';
 import flights from '../api/aus-flights.js';
 
 const json = (data, status, headers = {}) => Response.json(data, {
@@ -49,7 +50,7 @@ export function route(request, env) {
 export async function snapshot(kv, env, now = Date.now(), load = flights.board) {
   if (!env.FLIGHTAWARE_API_KEY || !limit(env)) return json({ error:'Live flight requests are paused.' }, 503);
   const cached = kv.get('snapshot');
-  if (cached && now < cached.until) return json(cached.data,cached.status);
+  if (cached && now < cached.until) return json(cached.status===200?commercial.filterBoard(cached.data):cached.data,cached.status);
   const budget = kv.get('budget');
   // Respect attempts recorded by the previous UTC calendar-day counter too.
   const until = budget?.until ?? (budget?.used ? Date.parse(budget.day+'T00:00:00Z')+2*DAY : 0);
@@ -59,6 +60,7 @@ export async function snapshot(kv, env, now = Date.now(), load = flights.board) 
   let data, status;
   try {
     data = await load(env.FLIGHTAWARE_API_KEY, AbortSignal.timeout(10000));
+    data=commercial.reconcile(data,cached?.status===200?cached.data:null);
     status = 200;
   } catch (err) {
     const timeout=err.name==='TimeoutError'||err.name==='AbortError';

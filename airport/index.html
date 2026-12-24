@@ -129,6 +129,7 @@
 <script src="pieces/landside.js"></script>
 <script src="pieces/horizon.js"></script>
 <script src="../plane/at-aus.js"></script>
+<script src="commercial.js"></script>
 <script src="flight-board.js"></script>
 <script src="traffic.js"></script>
 <script src="departures.js"></script>
@@ -326,14 +327,15 @@ await progress('aircraft');
 const kit = AUS.makeKit(THREE);
 AUS.fleet = lite ? null : AUS.makeFleet(THREE);
 const replaySchedule = Q.get('flights') === 'departures';
-const snapshot = replaySchedule || Q.get('flights') === 'snapshot' ? await AUS.flightBoard.read(replaySchedule) : null;
+const operations = location.hostname==='aus-preview.test' && Q.get('flights')==='operations';
+const snapshot = operations || replaySchedule || Q.get('flights') === 'snapshot' ? await AUS.flightBoard.read(replaySchedule,operations) : null;
 const initial=await attempt;
 const live=WITH_AIRCRAFT && (Q.get('flights')==='reports' || !!initial?.data);
 const fallback=!!initial && !live;
 const demo = !snapshot && !live;
 const localDate = new Intl.DateTimeFormat('sv-SE',{ timeZone:'America/Chicago' }).format(new Date());
 const season = Q.has('season') ? Q.get('season') === 'summer' : localDate>='2027-04-11' && localDate<='2027-10-29';
-const plan = live ? [] : snapshot ? [...snapshot.rows, ...AUS.plan.filter(row => !row.gate && ['b763f','c208','bizjet'].includes(row.type))] : AUS.plan.map(row => season && row.gate==='2'
+const plan = live ? [] : snapshot ? snapshot.rows : AUS.plan.map(row => season && row.gate==='2'
   ? AUS.gateOptions.find(opt=>opt.gate==='2' && opt.livery==='ba') : row);
 const { park, gates } = AUS.computePark(window.FLEET, window.Aircraft, plan);
 AUS.park = park; AUS.gates = gates;
@@ -342,7 +344,7 @@ const paintCache = new WeakMap();
 const fleet = new THREE.Group();
 fleet.name = 'aircraft';
 scene.add(fleet);
-const route = AUS.trafficRoute(AUS.field), movers = [], aircraft = [];   // aircraft: what the interface can point at
+const route = AUS.trafficRoute(AUS.field,snapshot?.north), movers = [], aircraft = [];   // aircraft: what the interface can point at
 const ops = AUS.operations(route);
 if (demo) for (const p of park) if (p.gate) p.flight=ops.flight(p);
 // IDs belong to a single flight leg. Gate numbers are only lookup aliases.
@@ -358,6 +360,13 @@ if (WITH_AIRCRAFT) {
     const plane = makeParked(p);
     fleet.add(plane.group);
     aircraft.push(plane);
+  }
+  if(snapshot?.taxi?.length){
+    for(const movement of AUS.flightBoard.movements(snapshot.taxi,route,ops)){
+      const stand=(movement.arrival||movement.departure).stand;
+      const plane={...makeParked(stand),...movement,parked:null,flight:stand.flight};
+      fleet.add(plane.group); aircraft.push(plane); movers.push(plane);
+    }
   }
   if (demo) {
     // Start partway through real gate routes on stands already left vacant.
@@ -499,7 +508,7 @@ const STILL = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let pending = 0, running = false, rotateHome = false, trafficTimer = 0, sharpenTimer = 0;
 const traffic = {
   vehicles: !software && Q.get('vehicles') !== '0',
-  playing: !STILL && !software && !Q.has('dev') && Q.get('traffic') !== '0',
+  playing: !STILL && (!software || operations) && !Q.has('dev') && Q.get('traffic') !== '0',
   toggle() {
     this.playing = !this.playing;
     last = performance.now();
@@ -517,6 +526,12 @@ const traffic = {
     requestDraw();
   },
   queued(gate) { return queue.some(job=>job.manual && job.gate===gate); },
+  plannedRoute(gate) {
+    const job=queue.find(j=>!j.arrival && j.gate===gate);
+    const stand=park.find(p=>p.gate===gate);
+    if(job && stand && stand.flight?.registration===job.flight?.registration)
+      return job.path ||= AUS.departures.route(stand,route);
+  },
   get active() { return outbound; },
   get next() { return queue[0]; },
   get clock() { return clock; },
@@ -807,12 +822,22 @@ function rebuildRamp(names) {
 // The saved board is immutable. Its optional replay starts shortly before
 // the first scheduled push and uses estimated gate-out times when available.
 let clock=0, outbound=null;
-const startAt = replaySchedule && snapshot.rows.length ? Math.max(Date.parse(snapshot.fetched),snapshot.rows[0].at-20000) : 0;
+const startAt = operations ? Date.parse(snapshot.fetched) : replaySchedule && snapshot.rows.length ? Math.max(Date.parse(snapshot.fetched),snapshot.rows[0].at-20000) : 0;
 const order=['18','9','24','15','29','7','25','30','22','12','14','32','35','37','34','6','5','3','2'];
 let queue = [];
 if (WITH_AIRCRAFT && demo) {
   // Start at the Southwest concourse, leaving both widebodies available.
   queue=order.filter(gate=>park.some(p=>p.gate===gate)).map((gate,i)=>({gate,due:85+i*185}));
+} else if (WITH_AIRCRAFT && operations) {
+  for (const job of snapshot.jobs||[]) {
+    if (!job.arrival) { enqueue(job); continue; }
+    const [stand]=AUS.computePark(window.FLEET,window.Aircraft,[job]).park;
+    if (!stand) continue;
+    const approach=route.events.touchdown;
+    const path=ops.arrival(stand,approach+Math.max(0,job.dock-job.land));
+    if(path) enqueue({...job,stand,path,due:Math.max(0,job.land-approach),
+      offset:Math.max(0,approach-Math.max(10,job.land))});
+  }
 } else if (WITH_AIRCRAFT && replaySchedule) {
   for (const p of park) {
     if (!p.flight?.out) continue;
@@ -828,15 +853,20 @@ function dispatch() {
   const index=queue.findIndex(j=>j.due<=clock+1e-6 && (traffic.auto || j.manual || j.arrival));
   if (index<0) return;
   const [job]=queue.splice(index,1);
-  const retry=()=>enqueue({...job,due:clock+10});
+  const retry=()=>{
+    if(!operations || clock-(job.firstDue??job.due)<1800)
+      enqueue({...job,firstDue:job.firstDue??job.due,offset:0,due:clock+10});
+  };
   if (job.arrival) {
     const {stand,path}=job;
-    if (gates.some(g=>g.ref===job.gate && g.parked)) return;
-    if (!ops.available(path,0,movers)) return retry();
+    if (gates.some(g=>g.ref===job.gate && g.parked) ||
+        movers.some(m=>m.arrival?.stand.gate===job.gate)) return operations ? retry() : undefined;
+    const t=job.offset||0;
+    if (!ops.available(path,t,movers)) return retry();
     const plane=makeParked(stand);
     plane.parked=null;
-    plane.flight=ops.flight(stand,true);
-    plane.arrival={path,t:0,stand};
+    plane.flight=job.flight||ops.flight(stand,true);
+    plane.arrival={path,t,stand};
     fleet.add(plane.group); aircraft.push(plane); movers.push(plane);
     positionTraffic(0);
     ui?.arrive(plane);
@@ -844,11 +874,12 @@ function dispatch() {
     return;
   }
   const plane=aircraft.find(a=>a.parked?.gate===job.gate);
-  if (!plane) return;
+  if (!plane) return operations ? retry() : undefined;
+  if (operations && plane.parked.flight?.registration!==job.flight.registration) return;
   const p=plane.parked, clearedPath=job.path || AUS.departures.route(p,route);
   if (!clearedPath) return;
   if (!ops.available(clearedPath,0,movers)) return retry();
-  plane.flight=p.flight;
+  plane.flight=job.flight||p.flight;
   const gate=gates.find(g=>g.ref===p.gate);
   const tug=AUS.departures.tug(THREE);
   tug.name='Pushback tug · Gate '+p.gate;
@@ -898,14 +929,15 @@ function advanceArrival(plane,dt) {
 function parkArrival(plane) {
   const p=plane.arrival.stand;
   plane.parked=p;
-  p.flight=ops.flight(p);
+  if(demo) p.flight=ops.flight(p);
+  else p.flight={...plane.flight,status:'Simulated arrival at gate'};
   park.push(p);
   plane.group.position.set(...p.pos);
   plane.group.rotation.set(0,p.rotY,0);
   ui?.parked(plane,p);
   delete plane.arrival; delete plane.flight;
   rebuildRamp(['vehicles']);
-  enqueue({gate:p.gate,due:clock+1400});
+  if(demo) enqueue({gate:p.gate,due:clock+1400});
   renderer.shadowMap.needsUpdate=true;
 }
 function advanceDeparture(plane,dt) {
@@ -962,7 +994,7 @@ function advanceClock(dt) {
 
 /* the visitor's interface: search, the aircraft card, the map, labels (ui.js) */
 let last = performance.now(), roadTime = 0;
-const hasPlayback = WITH_AIRCRAFT && (demo || live || (replaySchedule && queue.length > 0));
+const hasPlayback = WITH_AIRCRAFT && (demo || live || movers.length>0 || ((replaySchedule || operations) && queue.length > 0));
 let ui = null;
 if (!ortho) {
   try { ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, turnBy, tiltBy, home: () => home(), zoomBy, groundPoint, requestDraw, setRotateHome, curb: () => { controls.autoRotate=false; show('curb',false); }, lite, software, live, fallback, snapshot, switchGate, traffic: hasPlayback ? traffic : null, startAt, season, follow }); }
@@ -1126,7 +1158,7 @@ if (finishLandscape) {
   renderer.shadowMap.needsUpdate=true;
   requestDraw();
 }
-if(ui && !ortho && !Q.has('dev')) {
+if(ui && !operations && !ortho && !Q.has('dev')) {
   AUS.live.start({live,initial,kit,fleet,ui,weather,release:releaseGroup,
     build:({spec,livery})=>window.Aircraft.build(THREE,spec,livery,{
       detail:software?0.25:lite?0.32:0.5,merge:!software,retractable:true,software,paintCache

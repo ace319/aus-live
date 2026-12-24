@@ -45,9 +45,56 @@
       for (const [c, w] of mix) { r -= w; if (r <= 0) return c; }
       return mix[0][0];
     };
+    // One placement index for all pieces. Use bounds from both detail
+    // levels, including bumpers and mirrors, in the vehicle's own frame.
+    const footprints=new Map(), spaces=new Map();
+    function size(id) {
+      if(!footprints.has(id)){
+        const box=new THREE.Box3();
+        for(const level of [0,1]){
+          const mesh=K.geometry(id,level);
+          if(!mesh.boundingBox) mesh.computeBoundingBox();
+          box.union(mesh.boundingBox);
+        }
+        const {min,max}=box;
+        footprints.set(id,{l:Math.max(-min.x,max.x),w:Math.max(-min.z,max.z),h:max.y});
+      }
+      return footprints.get(id);
+    }
+    function overlaps(a,b) {
+      if(a.y+a.h<=b.y || b.y+b.h<=a.y) return false;
+      const x=b.x-a.x,z=b.z-a.z;
+      const c=Math.abs(a.c*b.c+a.s*b.s),s=Math.abs(a.c*b.s-b.c*a.s);
+      const separate=(p,q)=>Math.abs(x*p.c-z*p.s)>=p.l+c*q.l+s*q.w+0.18 ||
+        Math.abs(x*p.s+z*p.c)>=p.w+s*q.l+c*q.w+0.18;
+      return !separate(a,b) && !separate(b,a);
+    }
+    function reserve(car,stall){
+      const {x,y,z,ry}=car, i=Math.floor(x/10), j=Math.floor(z/10);
+      const key=(a,b)=>a*65536+b;
+      const p={x,y,z,c:Math.cos(ry),s:Math.sin(ry)};
+      // Keep the chosen paint. Try a compact in a short space before
+      // leaving it empty. Do not substitute an explicitly requested id.
+      for(const id of stall && car.id!=='sedan-compact' && designs.includes('sedan-compact') ?
+          [car.id,'sedan-compact'] : [car.id]){
+        Object.assign(p,size(id));
+        if(stall && (2*p.l>stall[0] || 2*p.w>stall[1])) continue;
+        let taken=false;
+        for(let a=i-1;a<=i+1&&!taken;a++)for(let b=j-1;b<=j+1;b++){
+          if(spaces.get(key(a,b))?.some(q=>overlaps(p,q))){taken=true;break;}
+        }
+        if(taken) continue;
+        if(!spaces.has(key(i,j))) spaces.set(key(i,j),[]);
+        spaces.get(key(i,j)).push(p);
+        car.id=id;
+        return true;
+      }
+      return false;
+    }
     const add = (x, y, z, ry, o = {}, moving) => {
       const id = pick(o.id || o.kind || 'car', o.rng), c = { id, x, y, z, ry, color: new THREE.Color(o.color || paint(id, o.rng)), moving: !!moving, high: -1, shown: !moving };
       if (o.shade) c.color.multiplyScalar(o.shade);
+      if(!moving && !reserve(c,o.id ? null : o.stall)) return -1;
       cars.push(c); return cars.length - 1;
     };
     let built = false, nextDetail = 0;
@@ -78,6 +125,7 @@
           D.slots = [];
           group.add(D.low, D.high);
         }
+        spaces.clear();
         built = true;
         AUS.fleetStats = fleet.stats();
       },

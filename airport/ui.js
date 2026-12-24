@@ -21,6 +21,7 @@
   const AUS = (window.AUS = window.AUS || {});
   const AIRLINES = {
     ...window.AUS_PASSENGER_AIRLINES,
+    skywest:{name:'SkyWest Airlines',color:'#173867',also:'SkyWest OO SKW'},
     primeair: { name: 'Prime Air', color: '#f29a1f', also: 'amazon cargo' },
     fedex: { name: 'FedEx Feeder', color: '#4d148c', also: 'fx cargo' },
     house: { name: 'Unbranded', color: '#8a8186', also: 'plain invented' },
@@ -67,13 +68,18 @@
     };
     const e = runway('18L/36R', 0.22), w = runway('18R/36L', 0.3);
     const list = [
-      { id: 'terminal', name: 'Barbara Jordan Terminal', sub: 'The main terminal', x: -373, z: 15, y: 30, r: 520, near: 260, far: 9000, view: home, also: 'gates concourse departures' },
+      { id: 'terminal', name: 'Barbara Jordan Terminal', sub: 'The main terminal', x: -373, z: 15, y: 30, r: 520, near: 260, far: 9000, view: home, also: 'gates concourse' },
+      { id: 'departures', name: 'Departures', sub: 'Upper level airline drop-off', x: -451, z: -69, y: 9, r: 75, near: 68, far: 730, view: { pos: [-468, 8.5, -79], at: [-444, 9, -65], fov: 45 }, also: 'ticketing check-in upper level dropoff drop off curb' },
+      { id: 'arrivals', name: 'Arrivals', sub: 'Lower level passenger pickup', x: -445, z: -71, y: 3, r: 75, near: 68, far: 730, view: { pos: [-494, 2.72, -78.9], at: [-453, 2, -69], fov: 47 }, also: 'baggage claim lower level pickup curb' },
       e && { id: 'runway-east', name: 'Runway 18L / 36R', sub: '9,000 ft', x: e[0], z: e[1], y: 4, r: 300, near: 160, far: 9000, view: viewOf(e[0], e[1] + 300, 1500), also: 'runway east 18l 36r' },
       w && { id: 'runway-west', name: 'Runway 18R / 36L', sub: '12,250 ft', x: w[0], z: w[1], y: 4, r: 300, near: 160, far: 9000, view: viewOf(w[0], w[1] + 300, 1600), also: 'runway west 18r 36l' },
       { id: 'tower', name: 'Control tower', sub: 'Air traffic control', x: -318, z: 642, y: 76, r: 180, near: 90, far: 7000, view: { pos: [-170, 55, 830], at: [-318, 40, 642] }, also: 'atc faa' },
       { id: 'fire', name: 'Fire rescue station', sub: 'Aircraft rescue and firefighting', x: -97, z: 604, y: 16, r: 110, near: 60, far: 2200, view: viewOf(-97, 604, 240), also: 'arff fire' },
       { id: 'cargo', name: 'Cargo', sub: 'Freighters and feeders', x: -790, z: -1610, y: 26, r: 450, near: 200, far: 8000, view: { pos: [-480, 150, -1230], at: [-840, 0, -1600] }, also: 'freight amazon fedex' },
       { id: 'private', name: 'Private aviation', sub: 'Signature, Atlantic and Million Air', x: 40, z: 1950, y: 22, r: 500, near: 200, far: 8000, view: { pos: [430, 95, 2260], at: [60, 0, 1950] }, also: 'fbo business jets general aviation' },
+      { id: 'walkway', name: 'Departures walkway', sub: 'Red Garage · Level 3', x: -482, z: -99, y: 8, r: 40, near: 60, far: 390, view: { pos: [-481.75, 8.3, -127], at: [-481.7, 7.65, -62], fov: 48 }, also: 'pedestrian bridge crosswalk garage to terminal' },
+      { id: 'red-garage', name: 'Red Garage', sub: 'Terminal parking', x: -430, z: -169, y: 14, r: 145, near: 120, far: 810, view: { pos: [-117, 31, -220], at: [-229, 1.8, -173], fov: 37 }, also: 'red parking ramp' },
+      { id: 'blue-garage', name: 'Blue Garage', sub: 'Parking entrance and exit', x: -578, z: -301, y: 25, r: 140, near: 110, far: 810, view: { pos: [-764, 20, -397], at: [-597, 2, -366], fov: 38 }, also: 'blue parking ramp' },
       { id: 'garages', name: 'Parking garages', sub: 'Red, Blue and Yellow', x: -560, z: -300, y: 46, r: 260, near: 120, far: 6000, view: { pos: [-260, 150, 360], at: [-480, 0, -280] }, also: 'parking car garage' },
       { id: 'hilton', name: 'Hilton Austin Airport', sub: 'Hotel', x: -134, z: -1048, y: 48, r: 160, near: 90, far: 4500, view: viewOf(-134, -1048, 420), also: 'hotel' },
     ];
@@ -96,13 +102,13 @@
       const box = new THREE.Box3().setFromObject(a.group);
       const center = box.getCenter(new THREE.Vector3());
       const r = a.group.rotation.y, dir = [Math.cos(r), -Math.sin(r)];   // the way the nose points, in x and z
-      const airline = (a.operator && {name:a.operator,color:'#3b6686',also:''}) || AIRLINES[a.carrier || a.livery] || { name: (a.spec.liveries[a.livery] || {}).label || a.livery, color: '#8a8186', also: '' };
+      const airline = (flight?.operatorName && {name:flight.operatorName,color:AIRLINES[a.livery]?.color||'#173867',also:AIRLINES[a.livery]?.name||''}) || (a.operator && {name:a.operator,color:'#3b6686',also:''}) || AIRLINES[a.carrier || a.livery] || { name: (a.spec.liveries[a.livery] || {}).label || a.livery, color: '#8a8186', also: '' };
       const short = a.spec.name.replace(/^(Boeing|Airbus|Embraer|Bombardier|Cessna|Gulfstream) /, '');
       return {
         id, kind, where, whereLong, gate: p && p.gate ? String(p.gate) : null, type: a.type, spec: a.spec, livery: a.livery, airline, short,
         group: a.group, box, center, dir, height: box.max.y - box.min.y, dims: a.dims,
         motion: p ? null : a, previousTime: a.pose?.t, flight,
-        hay: normalize(`${airline.name} ${airline.also} ${a.spec.name} ${short} ${a.spec.family || ''} ${p ? where : flight?.live ? 'ads-b '+flight.row.type : 'simulated traffic'} ${kind} ${flight?.ident || ''} ${flight?.registration || ''} ${flight?.city || ''} ${flight?.from || ''} ${flight?.to || ''}`),
+        hay: normalize(`${airline.name} ${airline.also} ${a.spec.name} ${short} ${a.spec.family || ''} ${p ? where : flight?.live ? 'ads-b '+flight.row.type : 'simulated traffic'} ${kind} ${flight?.ident || ''} ${flight?.registration || ''} ${flight?.city || ''} ${flight?.from || ''} ${flight?.to || ''} ${flight?.next?.ident || ''} ${flight?.next?.to || ''}`),
       };
     });
   }
@@ -112,6 +118,10 @@
     const Q = new URLSearchParams(location.search);
     const {snapshot,live,fallback} = ctx;
     const schedule = snapshot?.replay;
+    const operations=snapshot?.operations;
+    const replayTime=operations && new Intl.DateTimeFormat('en-US',{
+      timeZone:'America/Chicago',hour:'numeric',minute:'2-digit',second:'2-digit'
+    });
     const departureURL = new URL(location.href);
     departureURL.search = '?flights=departures';
     const baNumber = it => !live && !snapshot && it.livery==='ba' ? (it.type==='b772' ? 'BA186' : 'BA190') : '';
@@ -120,6 +130,12 @@
     for (const key of ['scene','q','pick','hover','flights']) modeURL.searchParams.delete(key);
     modeURL.searchParams.set('flights',snapshot?'explore':'snapshot');
     const items = makeItems(THREE, ctx.aircraft);
+    const snapshotSummary=()=>{
+      const recorded=items.filter(i=>i.flight?.actualIn).length;
+      const estimated=items.filter(i=>i.flight?.inferred).length;
+      const taxi=items.filter(i=>i.flight?.taxi).length;
+      return [recorded+' gate arrivals',estimated && estimated+' estimated at gate',taxi && taxi+' simulated routes'].filter(Boolean).join(' · ');
+    };
     const byId = Object.fromEntries(items.map((it) => [it.id, it]));
     for (const it of items) if (it.gate) byId['gate-'+it.gate]=it;
     // A shared gate may change its aircraft only through an explicit action.
@@ -172,8 +188,8 @@
         <p>Changing the light reloads the airport.</p>
         <p>A model of Austin-Bergstrom International Airport, built entirely in code and measured from aerial photographs and map data.</p>
         ${traffic && !live && !snapshot ? '<label class="ui-motion"><input type="checkbox" data-auto checked> Automatic gate departures</label>' : ''}
-        <p>${live ? 'Select an aircraft in Activity or search for a callsign. Explore offers simulated flights and gate departures.' : schedule ? 'The saved FlightAware board sets the replay times. Simulated flights wait at their gate if another flight needs the same taxiway or runway.' : snapshot ? 'Passenger gates are inferred from actual gate events in one FlightAware snapshot. Aircraft without a matching type and airline are omitted. Cargo and private aircraft remain simulated.' : 'Search 19 airlines, including seasonal service. Simulated gates reflect typical use where known. The shared gate menu lets you change the parked aircraft. Flight numbers and routes in Explore are illustrative.'}</p>
-        ${snapshotTime && !schedule ? `<p><a href="${esc(departureURL.href)}">Replay saved FlightAware departures</a></p>` : ''}
+        <p>${live ? 'Select an aircraft in Activity or search for a callsign. Explore offers simulated flights and gate departures.' : operations ? 'This private replay uses the saved commercial board. Landing and takeoff directions follow the reported runway pair. Taxi paths, pushbacks and timing are estimated. Select a flight to see its gate and filed procedure. No live requests are made.' : schedule ? 'The saved FlightAware board sets the replay times. Simulated flights wait at their gate if another flight needs the same taxiway or runway.' : snapshot ? 'Only passenger airlines are shown. Recorded arrivals use gate-in events. Estimated gate positions use an assigned aircraft and gate with departure expected within 15 minutes. Taxi routes, takeoffs and docking are simulated from the saved flight statuses.' : 'Search 19 airlines, including seasonal service. Simulated gates reflect typical use where known. The shared gate menu lets you change the parked aircraft. Flight numbers and routes in Explore are illustrative.'}</p>
+        ${snapshotTime && !schedule && !operations ? `<p><a href="${esc(departureURL.href)}">Replay saved FlightAware departures</a></p>` : ''}
         ${!live && !snapshot ? '<p><a href="?season=summer&pick=gate-2">Summer preview · British Airways 777</a> · <a href="?flights=explore">Reset gates</a></p>' : ''}
         ${snapshotTime ? `<p>Private board · Contains AeroAPI data © FlightAware LLC ${new Date(snapshot.fetched).getUTCFullYear()}.</p>` : ''}
         <p>Airlines are ranked by <a href="https://austin.widen.net/view/pdf/y8hoqnhepd" target="_blank" rel="noopener">AUS passenger totals, Jan–Oct 2026</a>.</p>
@@ -188,15 +204,15 @@
             ${snapshot ? '<option value="snapshot">Gate snapshot</option><option value="departures">Schedule replay</option>' : ''}
           </select>
         </div>
-        <div class="ui-hint">${live ? 'Loading live positions…' : snapshot && !snapshotTime ? 'Board unavailable' : schedule ? 'Schedule replay · ' + esc(snapshotTime) : snapshot ? 'Search the recorded gate assignments' : gateHint()}</div>
+        <div class="ui-hint">${live ? 'Loading live positions…' : snapshot && !snapshotTime ? 'Board unavailable' : schedule ? 'Schedule replay · ' + esc(snapshotTime) : snapshot ? 'Search commercial flights and gates' : gateHint()}</div>
         <div class="ui-results frost" role="listbox"></div>
       </div>
       <a class="ui-advisory frost" role="status" hidden href="https://nasstatus.faa.gov/" target="_blank" rel="noopener"></a>
-      ${snapshot && !(schedule && traffic) ? `<div class="ui-snapshot frost"><div><b>${snapshotTime ? schedule ? 'FlightAware · Schedule replay' : 'FlightAware snapshot' : 'Snapshot unavailable'}</b><small>${snapshotTime ? esc(snapshotTime) + ' · ' + items.filter(i=>i.flight).length + ' gates shown' : esc(snapshot.reason||'No saved board was found.')}</small></div><a href="${esc(modeURL.href)}">Simulation</a></div>` : ''}
+      ${operations && snapshotTime ? `<div class="ui-snapshot frost"><div><b>Offline replay · <span data-replay-time></span></b><small>Simulated · ${snapshot.north?'36L arrivals · 36R departures':'18R arrivals · 18L departures'}</small></div><a href="${esc(location.href)}">Restart</a></div>` : snapshot && !(schedule && traffic) ? `<div class="ui-snapshot frost"><div><b>${snapshotTime ? schedule ? 'FlightAware · Schedule replay' : 'FlightAware snapshot' : 'Snapshot unavailable'}</b><small>${snapshotTime ? esc(snapshotTime) + (schedule ? '' : '<br>'+snapshotSummary()) : esc(snapshot.reason||'No saved board was found.')}</small></div><a href="${esc(modeURL.href)}">Simulation</a></div>` : ''}
       ${traffic ? `<div class="ui-feed">
         <button class="ui-feed-btn frost" aria-expanded="false" aria-controls="ui-feed-panel">${svg('feed')}<b>Activity</b><span class="n"></span></button>
         <div class="ui-feed-panel frost" id="ui-feed-panel" role="region" aria-label="Activity at the airport">
-          <div class="hd"><div><b>Activity</b><small>${live ? '<span data-reported>Loading positions…</span><span data-feed-credit></span>' : schedule ? 'Schedule replay · Austin time' : fallback ? 'Simulation · elapsed time<br><span data-next-live>Live positions unavailable</span>' : 'Simulation · elapsed time'}</small></div><button class="ui-x" aria-label="Close the activity feed">${svg('close')}</button></div>
+          <div class="hd"><div><b>Activity</b><small>${live ? '<span data-reported>Loading positions…</span><span data-feed-credit></span>' : schedule ? 'Schedule replay · Austin time' : operations ? 'Simulated routes · Austin time' : snapshot ? 'Simulated routes · elapsed time' : fallback ? 'Simulation · elapsed time<br><span data-next-live>Live positions unavailable</span>' : 'Simulation · elapsed time'}</small></div><button class="ui-x" aria-label="Close the activity feed">${svg('close')}</button></div>
           ${live ? '<p class="none" data-no-feed hidden>Aircraft reports are temporarily unavailable. <span data-offline-credit></span><button data-sample>View a recorded sample</button> or <a href="?flights=explore">open the simulation</a>.</p>' : ''}
           <div class="sec" data-moving>${live ? 'Reported near AUS' : 'Moving now'}</div><div class="now"></div>
           <div class="sec" ${live?'hidden':''}>Just happened</div><div class="log" ${live?'hidden':''}></div>
@@ -211,7 +227,7 @@
     document.body.appendChild(root);
     const $ = (s) => root.querySelector(s);
     const credits=document.getElementById('aircraft-sources');
-    if(credits){
+    if(credits && !operations){
       $('[data-source-list]').replaceWith(credits);
       credits.hidden=false;
       const offline=$('[data-offline-credit]');
@@ -221,7 +237,15 @@
       }
     }
     const mode=$('.ui-mode');
-    mode.value=fallback?'live':live?(Q.get('flights')==='reports'?'reports':'live'):schedule?'departures':snapshot?'snapshot':'explore';
+    if(operations){
+      mode.replaceChildren(new Option('Route replay','operations'));
+      mode.disabled=true;
+      root.classList.add('route-replay');
+      $('.ui-hint').textContent='Saved FlightAware board · '+snapshotTime;
+      for(const el of root.querySelectorAll('[data-metar],[data-faa]')) el.closest('p').hidden=true;
+      for(const el of root.querySelectorAll('.ui-about p')) if(el.textContent.startsWith('Auto checks')) el.hidden=true;
+    }
+    mode.value=operations?'operations':fallback?'live':live?(Q.get('flights')==='reports'?'reports':'live'):schedule?'departures':snapshot?'snapshot':'explore';
     mode.onchange=()=>{
       const url=new URL(location.href);
       for (const key of ['scene','q','pick','hover','flights','season']) url.searchParams.delete(key);
@@ -383,12 +407,36 @@
       }
     }
     const mapCtx = els.map.getContext('2d');
+    // A cached trace uses the very same taxi and runway curves as the model.
+    const traces=new WeakMap();
+    function drawRoute(g){
+      const moving=selected.motion?.arrival || selected.motion?.departure;
+      const path=moving?.path?.preview || moving?.path ||
+        (selected.flight?.next && traffic?.plannedRoute(selected.gate));
+      if(!path) return;
+      if(!traces.has(path)){
+        const trace=new Path2D();
+        for(let t=0;t<=Math.ceil(path.duration);t+=1){
+          const p=path.sample(Math.min(t,path.duration));
+          const [x,z]=toMap(p.x,p.z);
+          if(!t) trace.moveTo(x,z);
+          else trace.lineTo(x,z);
+        }
+        traces.set(path,trace);
+      }
+      g.save();
+      g.lineJoin=g.lineCap='round';
+      g.strokeStyle='#fffaf2'; g.lineWidth=4.5; g.stroke(traces.get(path));
+      g.strokeStyle='#00716c'; g.lineWidth=2.4; g.stroke(traces.get(path));
+      g.restore();
+    }
     function drawMap() {
       if (W <= 640 && selected) return;
       const g = mapCtx;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.drawImage(mapBase, 0, 0);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if(operations && selected) drawRoute(g);
       g.fillStyle = '#326592';
       for (const it of movingItems) {
         const [x,z] = toMap(it.center.x, it.center.z);
@@ -419,6 +467,16 @@
       const t = controls.target, away = camera.position.distanceTo(t);
       let name = 'Austin-Bergstrom', sub = 'International Airport';
       if (selected) { const i = selected.whereLong.indexOf(', '), j = selected.whereLong.indexOf(' · '), k = j > 0 ? j : i; name = k > 0 ? selected.whereLong.slice(0, k) : selected.where; sub = k > 0 ? selected.whereLong.slice(k + (j > 0 ? 3 : 2)).replace(/^./, (ch) => ch.toUpperCase()) : selected.airline.name; }
+      // The two curbs share a footprint. Resolve the level before looking
+      // for nearby gates or ranking places by their map coordinates.
+      else if (Math.abs(camera.position.x+482)<3 && camera.position.z<-85 && camera.position.z>-226 && camera.position.y<11 && camera.position.y>6) {
+        name='Departures walkway'; sub='Red Garage · Level 3';
+      }
+      else if (away < 180 && t.x>-582 && t.x<-273 && t.z>-87 && t.z<-49) {
+        const level=(camera.position.y<5.85 && t.y<5.85) ? 'arrivals' : 'departures';
+        const curb=places.find(pl=>pl.id===level);
+        name=curb.name; sub=curb.sub;
+      }
       else if (away < 520) {
         let best = null, bd = 75;
         for (const g of gates) { const d = Math.hypot(g.x - t.x, g.z - t.z); if (d < bd) { bd = d; best = g.ref; } }
@@ -427,7 +485,11 @@
       }
       if (name === 'Austin-Bergstrom') {
         let best = null, bd = Infinity;
-        for (const pl of places) { const d = Math.hypot(pl.x - t.x, pl.z - t.z) / pl.r; if (d < 1 && d < bd) { bd = d; best = pl; } }
+        for (const pl of places) {
+          if(pl.id==='arrivals' || pl.id==='departures') continue;
+          const d = Math.hypot(pl.x - t.x, pl.z - t.z) / pl.r;
+          if (d < 1 && d < bd) { bd = d; best = pl; }
+        }
         if (best) { name = best.name; sub = best.sub; }
       }
       if (els.capB.textContent !== name || els.capS.textContent !== sub) { els.capB.textContent = name; els.capS.textContent = sub; }
@@ -458,7 +520,7 @@
       const openGates = num && (gateOnly || !text.length) ? gates.filter((g) => g.ref === num && !items.some((it) => it.gate === g.ref)) : [];
       return { planes, spots, openGates, query, gateOnly, num };
     }
-    const planeRow = (it) => ({ html: `<span class="dot" style="background:${it.airline.color}"></span><span class="txt"><b>${it.flight ? esc(flightLabel(it)) + ' · ' : ''}${esc(it.spec.name)}</b><span>${esc(it.airline.name)}</span></span><span class="meta">${esc(it.where)}</span>`, go: () => select(it) });
+    const planeRow = (it) => ({ html: `<span class="dot" style="background:${it.airline.color}"></span><span class="txt"><b>${it.flight ? esc(flightLabel(it)) + ' · ' : ''}${esc(it.spec.name)}</b><span>${esc(it.airline.name)}</span></span><span class="meta">${it.flight?.inferred?'Estimated · ':it.flight?.taxi?'Simulated · ':''}${esc(it.where)}</span>`, go: () => select(it) });
     const placeRow = (pl) => ({ html: `<span class="ic">${svg('pin')}</span><span class="txt"><b>${esc(pl.name)}</b><span>${esc(pl.sub)}</span></span>`, go: () => goPlace(pl) });
     const gateRow = (g) => ({ html: `<span class="ic">${svg('pin')}</span><span class="txt"><b>Gate ${esc(g.ref)}</b><span>${g.ref === '13' ? 'Bus boarding · No jet bridge' : 'No aircraft shown at this gate'}</span></span>`, go: () => goGate(g) });
     function renderResults() {
@@ -489,7 +551,8 @@
         if (snapshot?.flights) {
           const {query, gateOnly, num}=m;
           const board=snapshot.flights.filter(f=>{
-            if (items.some(it=>it.flight?.ident===f.ident)) return false;
+            if (items.some(it=>it.flight?.ident===f.ident && (!operations ||
+              (it.flight.from||'')===(f.from||'') && (it.flight.to||'')===(f.to||'')))) return false;
             const hay=normalize([f.ident, f.operator, f.type, f.city, f.from, f.to, f.registration, 'gate '+f.gate].join(' '));
             return gateOnly ? f.gate===num : query.split(/\s+/).every(w=>hay.includes(w));
           });
@@ -531,7 +594,7 @@
     function leaveSearch() { els.input.blur(); openSearch(false); }
 
     /* ---------- going places ---------- */
-    function goPlace(pl) { leaveSearch(); deselect(); noteMoved(); fly(pl.view); }
+    function goPlace(pl) { leaveSearch(); deselect(); noteMoved(); fly(pl.view, { snap: pl.id === 'arrivals' || pl.id === 'departures' || pl.id === 'walkway' }); }
     function goGate(g) {
       leaveSearch(); deselect(); noteMoved();
       // Approach each vacant bridge from the apron side of the building.
@@ -560,6 +623,7 @@
       return { pos: [c.x + (r[0] * 1.75 + d[0] * 0.7) * L, 0.6 * L + 8, c.z + (r[1] * 1.75 + d[1] * 0.7) * L], at: [c.x, it.height * 0.3, c.z] };
     }
     function atAustin(it) {
+      if (snapshot) return null;
       if (it.livery==='ba') return it.type==='b772' ? 'London Heathrow · Seasonal service' : 'London Heathrow';
       const v = (window.FLEET_AT_AUS || {})[it.type];
       if (!v) return null;
@@ -571,7 +635,8 @@
       const len = it.spec.length, span = it.dims.span, at = live ? null : atAustin(it);
       const dispatchable = !snapshot && it.gate && traffic;
       const leaving = it.motion?.departure, incoming=it.motion?.arrival;
-      const source=it.flight?.simulated ? 'Simulated' : schedule ? 'Simulated replay' : 'Recorded';
+      const source=it.flight?.taxi ? 'Simulated route' : it.flight?.simulated ? 'Simulated' : schedule ? 'Simulated replay' : 'Recorded';
+      const flightPlan=it.gate && it.flight?.next ? it.flight.next : it.flight;
       const options = alternatives.filter(o => o.gate === it.gate);
       const estimate = it.gate === '34' ? ' · Estimated gate' : '';
       els.card.innerHTML = `
@@ -584,10 +649,15 @@
             ? `<b><i></i>${esc(it.flight.ident)}</b><p data-telemetry></p><p data-observation></p><p>Gate unconfirmed</p><p data-card-credit></p>`
             : it.motion
             ? `<b><i></i>${esc(flightLabel(it))}</b><p>${source} · Gate ${esc((incoming||leaving).stand.gate)}</p><p data-telemetry></p>`
-            : it.flight ? `<b><i></i>${esc(flightLabel(it))}</b><p>${it.flight.simulated ? 'Simulated departure'+estimate : it.flight.out ? 'Replay · '+esc(localTime(it.flight.out)) : 'Gate arrival · '+esc(localTime(it.flight.actualIn))}</p>`
+            : it.flight ? `<b><i></i>${esc(flightLabel(it))}</b><p>${it.flight.taxi ? 'Simulated docking' : it.flight.inferred ? 'Estimated gate position · Departure '+esc(localTime(it.flight.out)) : it.flight.simulated ? 'Simulated departure'+estimate : it.flight.out ? 'Replay · '+esc(localTime(it.flight.out)) : 'Gate arrival · '+esc(localTime(it.flight.actualIn))}</p>`
             : '<b><i></i>Simulated placement</b>'}
-            ${it.flight?.status ? `<p>${esc(it.flight.status)}</p>` : ''}
-            ${it.flight?.scheduled && it.flight?.estimated ? `<p>Scheduled ${esc(localTime(it.flight.scheduled))}<br>Estimated ${esc(localTime(it.flight.estimated))}</p>` : ''}
+            ${it.flight?.runway ? `<p>${it.flight.from?'Arrival':'Departure'} · Runway ${esc(it.flight.runway)}</p>` : ''}
+            ${it.flight?.next ? `<p>Next · ${esc(it.flight.next.ident)} to ${esc(it.flight.next.to)}<br>Gate out · ${esc(localTime(it.flight.next.out))}</p>` : ''}
+            ${operations && flightPlan?.filed ? `<details class="ui-filed"><summary>Filed route · ${esc(flightPlan.from?flightPlan.filed.split(/\s+/).at(-1):flightPlan.filed.split(/\s+/)[0])}</summary><p>${esc(flightPlan.filed)}</p></details>` : ''}
+            ${it.flight?.status && !(operations && it.flight.taxi) ? `<p>${esc(it.flight.status)}</p>` : ''}
+            ${operations && it.flight?.actualOut ? `<p>Left gate · ${esc(localTime(it.flight.actualOut))}</p>`
+              : operations && it.flight?.estimated && !it.flight.actualIn ? `<p>Estimated gate ${it.flight.from?'arrival':'departure'}<br>${esc(localTime(it.flight.estimated))}</p>`
+              : !operations && it.flight?.scheduled && it.flight?.estimated ? `<p>Scheduled ${esc(localTime(it.flight.scheduled))}<br>Estimated ${esc(localTime(it.flight.estimated))}</p>` : ''}
           </div>
           ${options.length ? `<label class="gate-options">Change airline
             <select>${options.map(o => `<option value="${o.livery}" ${o.livery === it.livery ? 'selected' : ''}>${esc(o.airline.name)}</option>`).join('')}</select>
@@ -718,7 +788,7 @@
       function record(it) {
         if(live) return;
         const e = describe(it), sec = Math.floor(traffic.clock);
-        e.time = schedule ? clock.format(ctx.startAt + sec * 1000)
+        e.time = schedule || operations ? clock.format(ctx.startAt + sec * 1000)
           : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
         events.unshift(e);
         if (events.length > 14) events.pop();
@@ -744,7 +814,9 @@
         for (const el of [...toasts.children]) if (!byId[el.dataset.plane]) el.remove();
         if (!open) return;
         const focusId = nowEl.contains(document.activeElement) && document.activeElement.dataset.plane;
-        fill(nowEl, movingItems.map(it => row(describe(it))), live?'No reported airline positions.':'No aircraft moving right now.');
+        const priority=it=>/^(Takeoff|Landing|Pushback|Final|Climbing)/.test(it.where)?0:/^(Holding|Lining|Retracting|Connecting|Cleared)/.test(it.where)?1:2;
+        const visible=operations?[...movingItems].sort((a,b)=>priority(a)-priority(b)):movingItems;
+        fill(nowEl, visible.map(it => row(describe(it))), live?'No reported airline positions.':'No aircraft moving right now.');
         if (focusId) [...nowEl.children].find(el => el.dataset.plane === focusId)?.focus({preventScroll:true});
         fill(log, events.map(e => row(e)), 'Pushbacks, takeoffs and landings will appear here.');
       }
@@ -824,6 +896,7 @@
     function depart(plane,p) {
       const it = byId['gate-'+p.gate];
       delete byId['gate-'+p.gate];
+      delete byId[it.id];
       Object.assign(it,makeItems(THREE,[plane])[0]);
       byId[it.id]=it;
       movingItems.push(it);
@@ -859,7 +932,7 @@
       feed?.render();
       if (selected===it) select(it,{snap:true});
       if (hovered===it) setHover(null);
-      $('.ui-hint').textContent=gateHint();
+      if(!snapshot) $('.ui-hint').textContent=gateHint();
       if (els.search.classList.contains('open')) renderResults();
     }
     function retire(plane) {
@@ -878,7 +951,13 @@
       track();
       feed?.render();
     }
+    const replayLabel=$('[data-replay-time]');
+    let replaySecond=-1;
     function playback(){
+      if(replayLabel && traffic && Math.floor(traffic.clock)!==replaySecond){
+        replaySecond=Math.floor(traffic.clock);
+        replayLabel.textContent=!traffic.playing && !traffic.next && !movingItems.length?'Finished':replayTime.format(ctx.startAt+1000*replaySecond)+' CT';
+      }
       if(!traffic || live) return;
       const go=els.card.querySelector('[data-depart]');
       if(go && selected?.gate){
@@ -970,9 +1049,9 @@
       leaveSearch(); deselect(); noteMoved();
       const steps=[
         ['.ui-field','Find a flight','Search by airline, gate, flight number or city. Select a result to follow the plane. Drag the scene to orbit and scroll or pinch to zoom.'],
-        ['.ui-mode','Choose a data source','Auto shows reported positions when available and switches to labeled simulation during outages. Explore always runs the simulation. ADS-B only keeps the position view open.'],
+        operations?['.ui-mode','Replay the saved board','Times are in Austin local time. The model uses the saved gate events and simulates movement between them. Restart returns to the first frame.']:['.ui-mode','Choose a data source','Auto shows reported positions when available and switches to labeled simulation during outages. Explore always runs the simulation. ADS-B only keeps the position view open.'],
         ['.ui-feed','Watch the airport','Select an active flight to follow it. Older entries stay in the log after the plane leaves.'],
-        ['.ui-search','Find an aircraft',live ? 'Search by callsign or airline to see an observed position.' : 'In Explore, select a parked passenger plane and choose Depart Gate.'],
+        ['.ui-search','Find an aircraft',operations ? 'Look up a flight number or gate. When you select a moving aircraft, the green line on the map shows its route through the airport.' : live ? 'Search by callsign or airline to see an observed position.' : 'In Explore, select a parked passenger plane and choose Depart Gate.'],
         ['.ui-map .frame','Jump across the field','The orange wedge shows your view. Blue dots show tracked aircraft. Select a point to move the camera there.'],
         ['.ui-compass','Get your bearings','Drag the compass to turn or tilt. Tap to face north. The home button takes you back to the terminal.']
       ].filter(([sel])=>$(sel));

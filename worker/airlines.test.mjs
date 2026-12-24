@@ -6,6 +6,7 @@ for (const file of ['airport/data','airport/field','airport/kit','airport/traffi
 for (const type of ['b737','a320','a220','e175','crj','b767','widebody','bizjet','c208','aus-airlines']) {
   await import('../plane/types/'+type+'.js');
 }
+await import('../airport/commercial.js');
 await import('../airport/flight-board.js');
 await import('../airport/pieces/bridges.js');
 const { AUS, FLEET, Aircraft, AUS_PASSENGER_AIRLINES: carriers } = window;
@@ -198,4 +199,99 @@ test('conflicting carriers never send a Southwest flight to an American model',(
   assert.deepEqual(AUS.flightBoard.departures({...board([]),scheduledDepartures:[outbound]}),[]);
   const [matched]=assignments(board([{...arrival,ident:'SWA123',operator:'WN'}]));
   assert.equal(matched.livery,'southwest');
+});
+
+test('commercial snapshot excludes private callsigns, GA and unsupported operators before search',async t=>{
+  const data=board([arrival,{...arrival,operation:'General_Aviation',ident:'WN321'},
+    {...arrival,operator:'LXJ',ident:'LXJ100',type:'E55P'},
+    {...arrival,operator:null,ident:'N123AB'},{...arrival,operator:'WN',ident:'WN200',type:'C208'}]);
+  t.mock.method(globalThis,'fetch',async()=>Response.json(data));
+  const snapshot=await AUS.flightBoard.read();
+  assert.deepEqual(snapshot.flights.map(f=>f.ident),['WN123']);
+  assert.equal(snapshot.rows.length,1);
+});
+test('regional operators keep their identities and the A321neo uses United paint',()=>{
+  for(const [operator,type,expected,livery] of [['UA','A21N','a21n','united'],['OO','E75L','e175','skywest'],['OH','CRJ9','crj9','american'],['MQ','E170','e170','american']]){
+    const [row]=assignments(board([{...arrival,operator,ident:operator+'123',type}]));
+    assert.deepEqual([row.type,row.livery,row.flight.ident],[expected,livery,operator+'123']);
+    assert.ok(FLEET[row.type].liveries[row.livery]);
+  }
+});
+test('departures need a free stand, tail and imminent estimate and never override a recorded occupant',()=>{
+  const out={from:'AUS',to:'DAL',type:'B738',operator:'WN',ident:'WN455',registration:'N455',status:'Scheduled',gateOut:'14',
+    scheduledOut:'2026-10-14T12:20Z',estimatedOut:'2026-10-14T12:21Z'};
+  const infer=patch=>AUS.flightBoard.scene({...board([arrival]),scheduledDepartures:[{...out,...patch}]}).rows.filter(r=>r.flight.inferred);
+  assert.equal(infer({}).length,1);
+  for(const patch of [{estimatedOut:null},{estimatedOut:'2026-10-14T12:30Z'},{registration:null},{registration:'N123'},
+    {gateOut:'6'},{cancelled:true},{actualOut:'2026-10-14T12:08Z'},{status:'En Route'}]){
+    assert.deepEqual(infer(patch),[]);
+  }
+});
+test('only recorded events survive across nearby boards, and gate-out clears a prior arrival',async()=>{
+  const {reconcile}=await import('../airport/commercial.js').then(m=>m.default);
+  const prior=board([arrival]), next={...board([]),fetched:'2026-10-14T12:20Z'};
+  assert.equal(assignments(reconcile(next,prior)).length,1);
+  assert.deepEqual(assignments(reconcile({...next,departures:[{ident:'WN201',gateOut:'6',actualOut:'2026-10-14T12:16Z'}]},prior)),[]);
+  assert.deepEqual(reconcile({...next,fetched:'2026-10-15T12:20Z'},prior).arrivals,[]);
+});
+test('taxi routes start on the ground with unique flights, safe spacing and no premature gate occupancy',async()=>{
+  await import('../airport/operations.js');
+  const arrivals=['8','25'].map((gateIn,i)=>({...arrival,gateIn,ident:'WN1'+i,registration:'N1'+i,status:'Landed / Taxiing',actualIn:null}));
+  const scheduledDepartures=['32','26','17','36'].map((gateOut,i)=>({gateOut,from:'AUS',to:'DAL',type:'B738',operator:'WN',ident:'WN2'+i,registration:'N2'+i,status:'Taxiing / Left Gate',actualOut:'2026-10-14T12:0'+i+'Z'}));
+  const {rows,taxi}=AUS.flightBoard.scene({...board(arrivals),scheduledDepartures});
+  assert.equal(rows.length,0);
+  assert.equal(taxi.length,6);
+  const route=AUS.trafficRoute(AUS.field),ops=AUS.operations(route);
+  const active=AUS.flightBoard.movements(taxi,route,ops);
+  assert.equal(active.length,6);
+  for(const [i,m] of active.entries()){
+    const d=m.arrival||m.departure;
+    assert.equal(d.path.sample(d.t).height,0);
+    assert.ok(ops.available(d.path,d.t,active.slice(0,i)));
+  }
+});
+
+test('Gates 2 and 4 keep separate tunnels and cabs when vacant or docked', () => {
+  const [copa]=assignments(board([{...arrival,gateIn:'4',type:'B737',operator:'CM',ident:'CM715'}]));
+  assert.equal(copa.stand,8);
+  for(const two of [null,...AUS.gateOptions.filter(r=>r.gate==='2')]){
+    for(const four of [null,copa,{gate:'4',type:'a321',livery:'american'}]){
+      const {gates,park}=AUS.computePark(FLEET,Aircraft,[two,four].filter(Boolean));
+      const plan=AUS.pieces.bridges.plan(gates);
+      for(const [gate,other] of [['2','4'],['4','2']]){
+        const b=plan.find(v=>v.ref===gate),neighbor=plan.find(v=>v.ref===other);
+        const own=park.find(p=>p.gate===gate),adjacent=park.find(p=>p.gate===other);
+        assert.deepEqual(b.warnings,[]);
+        assert.equal(b.docked,!!own);
+        if(own) assert.deepEqual(b.ac.nose,own.nose);
+        // Sample the whole telescoping tunnel. Allow for the canopy at
+        // the cab end, and for the neighboring fuselage along its axis.
+        for(let i=0;i<=40;i++){
+          const point=b.R.map((v,k)=>v+(b.C[k]-v)*i/40);
+          assert.ok(AUS.util.segDist(point,neighbor.R,neighbor.C)>7);
+          if(adjacent){
+            const tail=adjacent.nose.map((v,k)=>v-adjacent.dir[k]*adjacent.length);
+            assert.ok(AUS.util.segDist(point,adjacent.nose,tail)>8);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('Gate 4 taxi, parking and pushback share the southeast painted line',async()=>{
+  await import('../airport/operations.js');
+  const runway=AUS.trafficRoute(AUS.field),ops=AUS.operations(runway);
+  for(const type of ['b737','b738','b38m','a320','a21n','e175','crj9']){
+    const {park:[p],gates}=AUS.computePark(FLEET,Aircraft,[{gate:'4',type}]);
+    const departure=AUS.departures.route(p,runway),arrival=ops.arrival(p);
+    assert.ok(departure && arrival,type);
+    const [start,end]=AUS.data.stands[8].p;
+    assert.ok(AUS.util.segDist(end,p.nose,departure.crossing)<0.1);
+    assert.ok(AUS.util.dist(departure.crossing,start)<4);
+    const dock=arrival.sample(arrival.duration);
+    assert.ok(Math.hypot(dock.x-p.pos[0],dock.z-p.pos[2])<0.01);
+    assert.ok(Math.cos(dock.yaw-p.rotY)>0.999);
+    assert.deepEqual(AUS.pieces.bridges.plan(gates).find(b=>b.ref==='4').warnings,[]);
+  }
 });

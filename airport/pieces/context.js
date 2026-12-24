@@ -48,7 +48,95 @@
       tops.push(0.015 + (height-0.015)*rise);
       widths.push(garage ? 5.5 + 3.7 * Math.min(1,(length-s)/40) : 8.3 + 10.7 * Math.min(1,s/105,(length-s)/95));
     });
+    // Raise the two zebra crossings flush with the sidewalk. The same
+    // samples drive the pavement, painted markings and vehicle suspension.
+    if(!garage) for(const i of parking.crossings)for(let j=i-1;j<=i+1;j++)tops[j]=6;
     return {pts,widths,tops};
+  }
+  // Use the mapped garage footprints and one-way road vertices. Elevations
+  // between the curb, garage decks and street approaches are approximate.
+  const parking={
+    red:3.2, blue:3.7,
+    crossings:[94,130], // centre stations on the resampled departures deck
+    blueWalks:[-562,-482],
+    blueDoors:[-713.7,-655.4,-606,-556.8,-508.6,-461.6],
+    drives:[1869,1870,398,1427,2722,755,235,294,1709,1685,1710,1686,1687,1688,229,1691,1692,1693,1694,1695,1696,1697,1698],
+    lot:[[-259,-219],[-236,-219],[-213,-207],[-195,-197],[-193,-185],[-217,-154],[-227,-153],[-241,-164],[-238,-178],[-259,-182]],
+  };
+  function parkingPlan(u,roads){
+    const redFront=x=>-111.4-(x+464.6)*0.0165;
+    const redBack=x=>-224.8-(x+437.2)*0.016;
+    const blueFront=x=>-247.6-(x+579.6)*0.019;
+    const deck=roadProfile(u,false);
+    const crossings=parking.crossings.map(i=>{
+      const [x,z]=deck.pts[i];
+      return {i,x,z,from:redFront(x)-0.5,to:z-9.45};
+    });
+    // Keep the pedestrian routes and garage thresholds open on each floor.
+    function passage(key,[x,z],margin=0){
+      const close=(a,b)=>Math.abs(a-b)<3.25+margin;
+      if(key==='West')return (x>-363-margin && x<-333+margin && close(z,-364)) || (x< -406+margin && close(z,-370.7)) ||
+        (z< -351+margin && (close(x,-356) || close(x,-339)));
+      if(key==='Red'){
+        return (z<-211+margin && z>-224-margin && x<-317+margin) ||
+          (x<-569+margin && close(z,-215)) ||
+          (z<-206+margin && close(x,-318.3)) ||
+          crossings.some(c=>close(c.x,x)) || parking.blueWalks.some(a=>close(a,x));
+      }
+      return key==='Blue' && ((z<-338+margin && (parking.blueDoors.some(a=>close(a,x)) || close(-503.9,x))) ||
+        (z>-272-margin && parking.blueWalks.some(a=>close(a,x))));
+    }
+    const paths=[];
+    function drive(name,parts,rise=()=>0,half=3.15){
+      const full=parts.flatMap(id=>typeof id==='number'?roads[id].p:[id]);
+      const pts=u.resample(u.fillet(full.filter((p,i)=>!i || u.dist(p,full[i-1])>0.05),5,1),1.5)
+        .filter((p,i,arr)=>!i||u.dist(p,arr[i-1])>0.01);
+      const length=u.length(pts);
+      let d=0;
+      const tops=pts.map((p,i)=>{
+        if(i) d+=u.dist(pts[i-1],p);
+        return (name.endsWith('aisle')?0.033:0.038)+rise(d,length,p);
+      });
+      paths.push({name,pts,tops,half});
+    }
+    const {red,blue}=parking;
+    // The mapped fork and merge share a single node with the lower road.
+    // Pick up the outside lane at the diverge and follow the slip road
+    // into the left edge of the outbound carriageway.
+    const fork=u.offset(roads[398].p,5.4);
+
+    drive('Red entry',[fork[0],fork[1],[-722,-232],roads[398].p.at(-1),1427,2722],(d,L)=>red*smooth((d-L+41)/41));
+    drive('Red aisle',[755],()=>red);
+    drive('Red exit',[235,...AUS.roads.path(roads[294],roads)],d=>red*(1-smooth((d-4)/53)));
+    const outbound=paths.at(-1);
+    outbound.flat=outbound.pts.findIndex(p=>p[0]>=-180);
+    drive('Blue entry',[roads[1542].p.at(-2),1709,1685,1710,[-461.6,-344]]);
+    drive('Blue exit',[[-503.9,-345],1686,1687,...roads[1688].p.slice(3),229],
+      (d,L)=>blue*smooth((L-d-111)/55));
+    // The short raised rental return reaches the west wall above grade.
+    drive('Rental return',[roads[1244].p[0],[-466,-377.7],[-450,-376],[-435,-370.7],
+      [-425,-370.7],[-411,-370.7]],d=>3.8*smooth((d-8)/83),2.6);
+    for(const id of [1694,1695,1696,1697,1698])drive('Entry aisle',[id,[roads[id].p.at(-1)[0],-344]],undefined,2.8);
+    for(const id of [1688,1691,1692,1693]){
+      const [x,z]=roads[id].p[0];
+      drive('Exit aisle',[[x,-344],[x,z],...(id===1688?roads[id].p.slice(1,3):roads[id].p.slice(1))],()=>blue,2.8);
+    }
+    // Two double-loaded banks flanking the mapped V-shaped aisle.
+    const stalls=[];
+    const row=(a,b,n,side)=>{
+      const yaw=Math.atan2(b[1]-a[1],b[0]-a[0]),c=Math.cos(yaw),s=Math.sin(yaw);
+      const at=(d,t)=>[a[0]+c*d-s*t*side,a[1]+s*d+c*t*side];
+      for(let k=0;k<n;k++){
+        const d=1.5+3*k;
+        stalls.push({p:at(d,6.55),yaw,side,quad:[at(d-1.5,3.6),at(d+1.5,3.6),at(d+1.5,9.5),at(d-1.5,9.5)]});
+      }
+    };
+    for(const sign of [-1,1]){
+      row([-241,-208],[-215,-195],9,sign);
+      row([-205,-188],[-225,-164],9,sign);
+    }
+    row([-249,-204],[-249,-188],6,1);
+    return {paths,stalls,passage,crossings,redFront,redBack,blueFront};
   }
   // Bridge-tagged links on the public garage drives disappear from the
   // ground layer. Only join roads with a surface approach at both ends,
@@ -73,6 +161,111 @@
     }
     return cars;
   }
+  // Ground-level Presidential Boulevard. Both lanes pass between the
+  // paired columns through the two openings in the outside pier row.
+  const lowerRoads=[1428,1402,1400,1743,1417];
+  function arrivalProfile(kit,roads){
+    const deck=roadProfile(kit,false), piers=[];
+    let step=0;
+    for(let i=1;i<deck.pts.length;i++){
+      step+=kit.dist(deck.pts[i-1],deck.pts[i]);
+      if(step<22 || deck.tops[i]<4.2) continue;
+      // Keep the last median column upstream of the two merging roads.
+      const x=deck.pts[i][0];
+      piers.push(x> -258 && x< -253 ? i-3 : i); step=0;
+    }
+    const stops=piers.filter(i=>deck.pts[i][0]>-580 && deck.pts[i][0]<-290);
+    const centre=[
+      ...roads[1428].p,...roads[1402].p.slice(1),
+      [-619,-102],[-607,-94],[-595,-82],[-583,-75],[-569,-72.3],
+      ...deck.pts.filter(p=>p[0]>-566 && p[0]<-310),
+      [-299,-79],[-284,-82],[-271,-86],[-258,-94],
+      [-244,-112],[-228,-128],[-218,-139],...roads[1743].p,...AUS.roads.path(roads[1417],roads).slice(1)
+    ];
+    const pts=kit.resample(kit.fillet(centre,14,1),1.5);
+    const offsets=kit.offset(pts,1);
+    const xy=(i,off)=>pts[i].map((v,k)=>v+(offsets[i][k]-v)*off);
+    // Last pickup bay. Beyond here the ground lanes curve away from the deck.
+    const exitStart=deck.pts.findIndex(p=>p[0]>=-302);
+    const edge=kit.offset(deck.pts,1);
+    const curb=(i,off)=>deck.pts[i].map((v,j)=>v+(edge[i][j]-v)*off);
+    // Close the far left pickup lane before the median support.
+    const inset=x=>2.8*smooth((x+324)/22)*(1-smooth((x+302)/20));
+    const first=deck.pts.findIndex(p=>p[0]>=-582);
+    const pavement=deck.pts.slice(first,exitStart+1).map((_,j)=>curb(first+j,-deck.widths[first+j]/2));
+    pavement.push(curb(exitStart,deck.widths[exitStart]/2-inset(deck.pts[exitStart][0])),
+      [-323,-87],[-560,-85],[-592,-93],[-615,-103]);
+    return {deck,piers,stops,pts,xy,exitStart,curb,inset,pavement};
+  }
+
+  // Shift the ramp supports inboard where the lower road passes close
+  // to the fascia, keeping the existing cross beams continuous.
+  function outerPier(x,width){
+    if(x> -310 && x< -290) return 7.85;
+    if(x>=-290 && x< -250) return 9.2;
+    return width/2+(x< -638 ? -3.8 : x> -245 ? -5.4 : 0.8);
+  }
+
+  function arrivalTraffic(kit,roads,lane){
+    const {pts,xy,deck,stops}=arrivalProfile(kit,roads);
+    const width=x=>1.78+0.6*smooth((x+585)/28)*smooth((-289-x)/30);
+    const points=(dir,pull=()=>0)=>pts.map(([x],i)=>[...xy(i,width(x)*dir-pull(i)),0.038]);
+    const thru=lane(points(1),7.2,18);
+    thru.arrival='through';
+    const zones=[5,2,9,4,7,1,6,10,3,8];
+    return [thru,...curbTraffic(lane,pull=>points(-1,pull),stops.map(i=>deck.pts[i][0]),zones,'arrival')];
+  }
+
+  // Approximate ticket-counter groups, west to east, fitted to the bays
+  // between the columns of the four existing terminal canopies.
+  const dropoffs=[
+    {x:-528.05,edge:-63.3,names:['Alaska','Frontier','Allegiant']},
+    {x:-500.25,edge:-63.3,names:['United']},
+    {x:-467.5,edge:-64,names:['JetBlue','Lufthansa','Viva','Cayman Airways']},
+    {x:-450.7,edge:-64,names:['American']},
+    {x:-406.6,edge:-65.3,names:['Southwest']},
+    {x:-389.7,edge:-65.3,names:['British Airways','Air Canada','KLM','WestJet']},
+    {x:-357.3,edge:-66.8,names:['Delta']},
+    {x:-329.6,edge:-66.8,names:['Aeromexico','Copa','Porter','Sun Country']}
+  ];
+  const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+
+  // Each curb has a separate approach lane. Pairs pull up in sequence,
+  // leaving room for luggage. Merge into the same lane after a short stop.
+  function curbTraffic(lane,points,targets,zones,level){
+    const speed=5.8, brake=3, wait=level==='arrival' ? 9 : 8;
+    const base=points(()=>0), approach=lane(base,speed,1), result=[];
+    const period=approach.length/speed+brake+wait;
+    const stations=targets.map(x=>{
+      const i=base.findIndex(p=>p[0]>=x);
+      const t=(x-base[i-1][0])/(base[i][0]-base[i-1][0]);
+      return approach.distances[i-1]*(1-t)+approach.distances[i]*t;
+    });
+    for(const [group,zone] of zones.entries()){
+      for(const offset of [-6,6]){
+        const stop=stations[zone]+offset;
+        const path=points(i=>4.7*smooth(1-Math.abs(approach.distances[i]-stop)/29));
+        const moving=lane(path,speed,1);
+        // Measure the stop on the longer, curved path. Keep the total
+        // time equal for all groups so they never catch the group ahead.
+        const extra=moving.length-approach.length;
+        const v=moving.length/(period-brake-wait);
+        const goal=stop+extra/2, slow=goal/v-brake/2;
+        const distance=t=>{
+          const u=t-slow;
+          if(u<0) return t*v;
+          if(u<brake) return goal-v*(brake-u)**2/(2*brake);
+          if(u<brake+wait) return goal;
+          if(u<2*brake+wait) return goal+v*(u-brake-wait)**2/(2*brake);
+          return v*(t-brake-wait);
+        };
+        Object.assign(moving,{[level]:level==='arrival'?'pickup':'dropoff',zone,period,distance,goal,
+          start:((stations[zones[0]]+offset)/speed+brake/2+wait/2+group*period/zones.length)%period});
+        result.push(moving);
+      }
+    }
+    return result;
+  }
   // Sample the actual road cross sections. Travel is measured along each lane
   // so both the wheels and pitch follow the changing height of the ramps.
   function terminalTraffic(kit, roads) {
@@ -90,14 +283,14 @@
         const t=(d-distances[lo])/span, dx=b[0]-a[0], dz=b[1]-a[1], dy=b[2]-a[2];
         return [a[0]+dx*t,a[2]+dy*t,a[1]+dz*t,-Math.atan2(dz,dx),Math.atan2(dy,span)];
       }
-      return {length, speed, count, pose};
+      return {length, speed, count, pose, distances};
     }
     const deck = roadProfile(kit,false), garage = roadProfile(kit,true);
     const normal = kit.offset(deck.pts,1);
-    const lanes = [1,-1].map(sign => {
+    const upper = (sign,pull=()=>0) => {
       const points = deck.pts.map(([x,z],i) => {
-        // Two through lanes widen out from the divider, leaving the curb lane free.
-        const offset=sign*(1.775+0.6*Math.max(0,(deck.widths[i]-8.3)/10.7));
+        // Through traffic stays left. Only stopping cars enter the curb lane.
+        const offset=sign*(1.775+0.6*Math.max(0,(deck.widths[i]-8.3)/10.7))-pull(i);
         return [x+(normal[i][0]-x)*offset,z+(normal[i][1]-z)*offset,deck.tops[i]];
       });
       const exit=roads[807].p;
@@ -106,21 +299,44 @@
         const tail=kit.offset(kit.fillet(exit.slice(seam),14,2),sign*1.775);
         for (const [x,z] of tail.slice(1)) points.push([x,z,0.015]);
       }
-      return lane(points, sign>0 ? 8.6 : 6.2, sign>0 ? 16 : 20);
-    });
+      return points;
+    };
+    const through=lane(upper(1),8.6,16);
+    through.departure='through';
+    const lanes=[through,...curbTraffic(lane,pull=>upper(-1,pull),
+      dropoffs.map(s=>s.x),[3,0,6,2,5,1,7,4],'departure')];
     lanes.push(lane(garage.pts.map(([x,z],i)=>[x,z,garage.tops[i]]),7,6));
     for (const car of exitCars(roads)) {
-      if (car.index===807) continue; // already joined to the upper deck
+      if (car.index===807 || car.index===1417) continue; // joined to the terminal roads
       const pts=kit.offset(AUS.roads.path(roads[car.index],roads),car.offset);
       const route=lane(pts.map(([x,z])=>[x,z,0.015]),car.index===1417 ? 8 : 5,1);
       route.start=car.station;
       lanes.push(route);
     }
+    lanes.push(...arrivalTraffic(kit,roads,lane));
+    const parkingPaths=parkingPlan(kit,roads).paths;
+    for(const name of ['Red','Blue entry','Blue exit']){
+      const points=[];
+      for(const path of parkingPaths.filter(p=>p.name.startsWith(name))){
+        path.pts.forEach(([x,z],i)=>{
+          if(!i && points.length) return;
+          points.push([x,z,path.tops[i]]);
+        });
+      }
+      const route=lane(points,5.3,name==='Red'?8:4);
+      route.garage=name;
+      lanes.push(route);
+    }
+    for(const points of AUS.roads.highway(roads).traffic)
+      lanes.push(lane(points,24,Math.round(kit.length(points)/175)));
+    // Keep wheels on the raised boulevard, including the two entry lanes.
+    for(const points of AUS.roads.boulevardCrossings(roads).traffic)
+      lanes.push(lane(points,12,Math.max(3,Math.round(kit.length(points)/115))));
     return lanes;
   }
   AUS.pieces.context = {
-    exitCars, terminalTraffic,
-    roadProfile, garageLinks,
+    exitCars, terminalTraffic, dropoffs, lowerRoads, arrivalProfile, outerPier,
+    roadProfile, garageLinks, parking, parkingPlan,
     isTerminalBridge: r => (r.bridge || r.layer > 0) && (r.name === 'Presidential Boulevard' || r.kind === 'secondary_link')
       && r.p.every(([x,z]) => x > -660 && x < -200 && z > -110 && z < -60),
     onDeck(p, clearance = 0) {
@@ -444,7 +660,16 @@
       footprints.push(garage);
       {
         const sg = Math.sign(area2(garage)) || 1;
-        walls(B.facade, garage, 0, GH, 9, GH / 6);
+        // Leave both mapped ground lanes open under the rental decks.
+        const level=GH/6;
+        walls(B.facade,garage,level,GH,9,level);
+        walls(B.facade,[[-207.5,-377],...garage.slice(6),...garage.slice(0,3),[-225.7,-367]],
+          0,level,9,level,{closed:false});
+        walls(B.facade,[[-218.4,-367],garage[3],garage[4],[-215,-377]],0,level,9,level,{closed:false});
+        const lobby=[[-226,-367],[-226,-355],[-205,-355],[-205,-377]];
+        walls(tint(B.concrete,'#665f56'),lobby,0,level,4,level,{closed:false,both:true});
+        cap(tint(B.asphalt,'#83888b'),lobby,0.012,6);
+        cap(B.concrete,lobby,level,4,{down:true});
         tint(B.concrete, '#e9e4da');
         thickWall(B.concrete, kit.offset(garage, -0.17 * sg, true), GH - 0.02, GH + GP, 0.3, 3, { closed: true });
         thickWall(B.concrete, kit.offset(well, 0.2 * (Math.sign(area2(well)) || 1), true), GH - 3.2, GH + GP, 0.3, 3, { closed: true });
@@ -463,7 +688,16 @@
         // the helical ramp at the north side: the photo shows the ramp ring, an open core and fins around the core
         const hx = -242.75, hz = -383.75, HR = 13.1, hr = 6.9;
         footprints.push(Array.from({ length: 16 }, (_, k) => [hx + Math.cos(k * PI / 8) * HR, hz + Math.sin(k * PI / 8) * HR]));
-        cyl(B.facade, hx, 0, hz, HR, HR, GH, 40, { tu: (2 * PI * HR) / 9, tv: GH / 6 });
+        // The outbound flyover leaves the third ramp turn through an
+        // opening in the drum. Keep the other five levels continuous.
+        const ring=Array.from({length:35},(_,i)=>{
+          const a=(i+3)*PI/20;
+          return [hx+Math.cos(a)*HR,hz+Math.sin(a)*HR];
+        });
+        for(const [base,height] of [[0,9],[12.6,GH-12.6]])
+          cyl(B.facade,hx,base,hz,HR,HR,height,40,{tu:2*PI*HR/9,tv:level});
+        walls(B.facade,ring,9,12.6,9,level,{closed:false});
+        cap(tint(B.asphalt,'#7d8184'),[[-235,-389],[-227,-389],[-227,-379],[-235,-379]],9,6);
         tint(B.concrete, '#e9e4da');
         cyl(B.concrete, hx, GH, hz, HR, HR, GP, 40, { tu: 3, tv: 3 }); cyl(B.concrete, hx, GH, hz, HR - 0.3, HR - 0.3, GP, 40, { tu: 3, tv: 3, inside: true }); disc(B.concrete, hx, GH + GP, hz, HR - 0.3, HR, 40, 3);
         cyl(B.concrete, hx, GH - 0.3, hz, hr + 0.3, hr + 0.3, GP + 0.3, 32, { tu: 3, tv: 3 }); disc(B.concrete, hx, GH + GP, hz, hr, hr + 0.3, 32, 3);
@@ -472,30 +706,11 @@
         for (let k = 0; k < 12; k++) { const a = (k / 12) * 2 * PI; box(B.concrete, hx + Math.cos(a) * (hr - 0.8), GH + 0.2, hz + Math.sin(a) * (hr - 0.8), 1.9, 1.0, 0.4, -a, 3); }
       }
 
-      /* ================================================================== the east strip of the older garage
-         Three open levels of precast panels under a roof deck with steel shade canopies (ref/context/AUSGarage.jpg).
-         Canopies: 5 m shadows at their north ends. Deck height assumed at three levels of 3.4 m. */
-      const RH = 10.2;
-      {
-        const red = rectPts(-300, -226, -273, -126);
-        footprints.push(red);
-        walls(B.facade, red, 0, RH, 9, RH / 3);
-        tint(B.concrete, '#e3ded3'); thickWall(B.concrete, kit.offset(red, -0.17 * (Math.sign(area2(red)) || 1), true), RH - 0.02, RH + GP, 0.3, 3, { closed: true });
-        tint(B.concrete, '#d6d1c6'); cap(B.concrete, red, RH, 6);
-        for (const [x0, x1, z0, z1] of [[-299.6, -291, -219, -134], [-280.6, -275, -220, -134]]) {
-          const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-          tint(B.seam, '#9a9d9f'); gable(B.seam, cx, cz, z1 - z0, x1 - x0, RH + 4.3, RH + 5.2, PI / 2);
-          tint(B.metal, '#4a5057');
-          for (let z = z0 + 2; z <= z1 - 1; z += 9.2) { tube(B.metal, [cx, RH, z], [cx, RH + 5.1, z], 0.16, 6); tube(B.metal, [x0 + 0.3, RH + 4.25, z], [cx, RH + 5.1, z], 0.07, 4); tube(B.metal, [x1 - 0.3, RH + 4.25, z], [cx, RH + 5.1, z], 0.07, 4); }
-          tube(B.metal, [cx, RH + 5.1, z0], [cx, RH + 5.1, z1], 0.09, 5);
-        }
-        // the covered link south of it (7 m shadow) and a low canopy at its corner
-        tint(B.concrete, '#d9d3c6'); box(B.concrete, -295.5, 0, -116.8, 9, 6.6, 8.5, 0, 3, { top: false });
-        tint(B.seam, '#a4a7a9'); gable(B.seam, -295.5, -116.8, 9, 8.9, 6.6, 7.2, 0, tint(B.paint, '#d9d3c6'));
-        tint(B.seam, '#9fa6ad'); box(B.seam, -282.5, 4.6, -128.8, 15, 0.25, 4.6, 0, 1.8, { bottom: true });
-        tint(B.metal, '#4a5057'); for (const x of [-289, -276]) for (const z of [-130.6, -127]) tube(B.metal, [x, 0, z], [x, 4.6, z], 0.1, 5);
-        footprints.push(rectPts(-300, -121.2, -291, -112.4));
-      }
+      // The full Red Garage, including the part east of the detail seam,
+      // is built by landside.js. Keep the old slice and parked cars out.
+      const redGarage=ctx.field.buildings.find(b=>b.name?.endsWith('Red Garage')).p;
+      const access=parkingPlan(kit,ctx.field.roads);
+      footprints.push(redGarage,parking.lot);
 
       /* ================================================================== the covered walkway between the garages
          Outline from data.buildings (kind roof), which the photo confirms. Height assumed 4.6 m. */
@@ -645,8 +860,269 @@
       }
 
       /* ================================================================== the elevated roadways */
+      // One texture atlas and one batch for all lettered pickup bays,
+      // baggage claim markers and overhead driver directions.
+      function dressCurbs(profile){
+        const {deck,stops}=profile;
+        const navy='#093251', aqua='#36c7be', white='#fffdf4', charcoal='#313d46';
+        const atlas=kit.canvasTexture(1024,1024,g=>{
+          g.fillStyle=navy; g.fillRect(0,0,1024,1024);
+          const text=(value,x,y,size,color=white)=>{
+            g.font='bold '+size+'px Arial, sans-serif';g.textAlign='center';
+            g.textBaseline='middle';g.fillStyle=color;g.fillText(value,x,y);
+          };
+          for(let i=0;i<12;i++){
+            const x=i%4*256,y=Math.floor(i/4)*256;
+            g.fillStyle=aqua;g.fillRect(x+6,y+6,244,14);
+            text('PICKUP',x+128,y+54,32,aqua);
+            text(String.fromCharCode(65+i),x+128,y+161,179);
+          }
+          g.fillStyle=aqua;g.fillRect(5,772,1014,9);
+          text('Arrivals',264,843,112);
+          text('Passenger pickup',711,842,46);
+          text('→',963,838,83,aqua);
+          text('Baggage claim',286,967,63);
+          text('Airport exit',754,967,64);
+          text('↑',963,957,84,aqua);
+          g.strokeStyle=white;g.lineWidth=7;
+          g.strokeRect(25,945,65,42); g.strokeRect(46,931,24,13);
+          g.fillStyle=aqua;g.fillRect(505,912,8,103);
+        });
+        const signs=bucket(new THREE.MeshBasicMaterial({map:atlas,toneMapped:false}),{cast:false,receive:false});
+        const panel=(x,y,z,dx,dz,h,u,v,w,ht,batch=signs)=>{
+          const l=(u+4)/1024,r=(u+w-4)/1024,top=1-(v+4)/1024,btm=1-(v+ht-4)/1024;
+          quad(batch,[x-dx/2,y,z-dz/2],[x+dx/2,y,z+dz/2],[x+dx/2,y+h,z+dz/2],[x-dx/2,y+h,z-dz/2],
+            [-dz,0,dx],[[l,btm],[r,btm],[r,top],[l,top]]);
+        };
+        const edge=kit.offset(deck.pts,-9.5);
+        const slab=(x,y,z,w,h,d,color,ry=0)=>box(tint(B.paint,color),x,y,z,w,h,d,ry,1,{bottom:true});
+        const bar=(x,y,z,r,h,color)=>cyl(tint(B.paint,color),x,y,z,r,r,h,9,{top:true});
+        // Waiting passengers with roller bags. Batch the silhouettes into
+        // the existing paint mesh, keeping the boarding strip clear.
+        const rng=kit.rand(387);
+        const passenger=(x,z,floor=0.15)=>{
+          const color=palette=>palette[Math.floor(rng()*palette.length)];
+          const skin=color(['#794632','#db9c70','#ad6649','#efc299','#814936']);
+          const hair=color(['#332c2b','#241e1e','#634430','#c6a273']);
+          const coat=color(['#174d66','#ab4f36','#ab7d46','#2f4a3b','#865569','#4c6383','#eee4c4']);
+          const pants=color(['#2d3540','#2e465b','#5e5548']), h=0.92+rng()*0.16;
+          const pos=(dx,y,dz)=>[x+dx*h,floor+y*h,z+dz*h];
+          const limb=(a,b,r,s,color)=>tube(tint(B.paint,color),pos(...a),pos(...b),r*h,7,s*h);
+          for(const side of [-1,1]){
+            const d=side*0.105, stride=side*0.07;
+            slab(x+d*h,floor,z+stride-0.06,0.125*h,0.11,0.26*h,charcoal);
+            limb([d,0.08,stride],[d,0.49,stride/2],0.065,0.082,pants);
+            limb([d,0.49,stride/2],[side*0.09,0.93,0],0.082,0.105,pants);
+            limb([side*0.17,1.38,0],[side*0.25,1.1,-0.02],0.083,0.061,coat);
+            limb([side*0.25,1.1,-0.02],[side*0.26,0.86,-0.1],0.061,0.045,coat);
+            limb([side*0.26,0.86,-0.1],[side*0.26,0.75,-0.12],0.048,0.036,skin);
+          }
+          limb([0,0.85,0],[0,1.36,0],0.185,0.206,coat);
+          limb([0,1.36,0],[0,1.45,0],0.206,0.075,coat);
+          limb([0,1.44,0],[0,1.53,0],0.064,0.068,skin);
+          limb([0,1.50,-0.02],[0,1.67,-0.02],0.076,0.115,skin);
+          limb([0,1.65,-0.01],[0,1.74,0],0.118,0.089,hair);
+          limb([0,1.74,0],[0,1.77,0],0.089,0.001,hair);
+          const bx=x+0.48, bz=z-0.12;
+          if(rng()<0.72) {
+            slab(bx,floor+0.05,bz,0.36,0.53,0.26,color(['#bb7543','#9f3034','#335864','#30363a']));
+            for(const dx of [-0.115,0.115]){
+              bar(bx+dx,floor,bz,0.039,0.065,charcoal);
+              bar(bx+dx,floor+0.58,bz,0.012,0.34,'#a1a4aa');
+            }
+            slab(bx,floor+0.91,bz,0.27,0.04,0.038,charcoal);
+          }
+        };
+        for(const {x,from,to} of access.crossings){
+          passenger(x+1.9,from+9,6.31);
+          passenger(x-2.29,to-4,6.1);
+          passenger(x+1.85,to+1.4,6);
+        }
+        const start=stops[0]-4,end=stops.at(-1)+3;
+        const line=(off,y,h,w,color)=>{
+          const rail=kit.offset(deck.pts,off);
+          let first=start;
+          if(y>=5.8) for(const i of parking.crossings){
+            thickWall(tint(B.paint,color),rail.slice(first,i),y,y+h,w,1);
+            first=i+1;
+          }
+          thickWall(tint(B.paint,color),rail.slice(first,end+1),y,y+h,w,1);
+        };
+        line(-9.46,0.025,0.138,0.16,'#ffb727');
+        line(-10.03,0.15,0.009,0.48,'#e4b556');
+        // Paired suspended LED runs, cable conduits and joint lines.
+        for(const off of [-13,-6.6,0,6.6]){
+          line(off,4.39,0.16,0.24,charcoal);
+          line(off+0.42,4.46,0.085,0.065,'#89949a');
+        }
+        for(let i=start;i<end;i+=2){
+          const [x,z]=deck.pts[i],q=deck.pts[i+1], ry=-Math.atan2(q[1]-z,q[0]-x);
+          for(const off of [-13,-6.6,0,6.6]){
+            const cx=x+3*Math.cos(ry)-off*Math.sin(ry),cz=z-3*Math.sin(ry)-off*Math.cos(ry);
+            box(B.lamp,cx,4.35,cz,3.7,0.055,0.19,ry,1,{bottom:true});
+          }
+          slab(x,4.51,z+2,0.045,0.04,23,'#726f67',ry);
+        }
+        for(const [j,i] of stops.entries()){
+          const [cx,cz]=deck.pts[i], [x,z]=edge[i], xc=x+0.022, zc=z+1;
+          const u=j%4*256,v=Math.floor(j/4)*256;
+          // Letter the column on every approach.
+          slab(xc,0.15,zc,1.36,0.58,1.36,charcoal);
+          slab(xc,1.65,zc,1.38,1.47,1.38,navy);
+          slab(xc,1.55,zc,1.39,0.1,1.39,aqua);
+          panel(xc,1.69,zc-0.696,-1.37,0,1.39,u,v,256,256);
+          panel(xc-0.696,1.69,zc,0,1.37,1.39,u,v,256,256);
+          panel(xc+0.696,1.69,zc,0,-1.37,1.39,u,v,256,256);
+          panel(xc,1.69,zc+0.696,1.37,0,1.39,u,v,256,256);
+          // Leave the drop kerbs and boarding gaps between bollards clear.
+          for(const dx of [-9,-5,-2,2,5,9]){
+            const X=x+dx,Z=z+0.89-dx*0.022;
+            bar(X,0.15,Z,0.115,0.93,'#63757e');
+            bar(X,0.87,Z,0.12,0.11,'#ffe17c');
+            bar(X,1.08,Z,0.116,0.04,charcoal);
+          }
+          if(j%3===1){
+            const xx=cx-6;
+            for(const dz of [-2.6,2.6]) bar(xx,3.74,cz+dz,0.04,0.82,charcoal);
+            slab(xx,2.94,cz,0.16,0.87,6.8,charcoal);
+            panel(xx-0.085,2.96,cz,0,6.75,0.83,0,768,1024,128);
+            slab(xx,2.94,cz-5.9,0.16,0.87,3.4,charcoal);
+            bar(xx,3.74,cz-5.9,0.04,0.82,charcoal);
+            panel(xx-0.085,2.96,cz-5.9,0,3.35,0.83,512,896,512,128);
+          }
+          if(j===11) continue;
+          // Luggage benches, waste bins and wayfinding along the sidewalk.
+          const bx=x+7,bz=z+4.3;
+          passenger(x+3.25+rng(),z+1.98+rng()*0.68);
+          if(j%3!==0) passenger(x+11+rng()*2,z+2.55);
+          if(j%2) passenger(x+16,z+3.25);
+          for(const dx of [-1,1]) slab(bx+dx,0.15,bz,0.11,0.46,0.54,charcoal);
+          for(let k=0;k<4;k++) slab(bx,0.59,bz-0.26+k*0.15,2.65,0.07,0.13,'#bd8761');
+          for(const dx of [-1.24,0,1.24]) slab(bx+dx,0.53,bz+0.3,0.06,0.65,0.06,charcoal);
+          for(let k=0;k<3;k++) slab(bx,0.77+k*0.14,bz+0.29,2.65,0.11,0.06,'#bb8356');
+          bar(bx+2.3,0.15,bz,0.32,0.88,'#425159');
+          bar(bx+2.3,1.03,bz,0.345,0.11,'#1f2a31');
+          if(j%2===1 && j<10){
+            slab(bx,3.08,bz+3,3.44,0.87,0.14,navy);
+            for(const dx of [-1.32,1.32]) bar(bx+dx,3.95,bz+3,0.035,0.62,charcoal);
+            panel(bx,3.1,bz+2.925,-3.4,0,0.83,0,896,505,128);
+          }
+        }
+        // Like the AUS digital curb displays, put the airline above a black
+        // stopping restriction. One texture for all eight two-sided screens.
+        const displays=kit.canvasTexture(1024,1024,g=>{
+          const label=(s,x,y,size,c,max=475)=>{
+            g.fillStyle=c; g.textAlign='center'; g.textBaseline='middle';
+            g.font='bold '+size+'px Arial, sans-serif';
+            g.fillText(s,x,y,max);
+          };
+          const triangle=(color,x,y,r)=>{
+            g.fillStyle=color; g.beginPath(); g.moveTo(x,y-r);
+            g.lineTo(x+r,y+r); g.lineTo(x-r,y+r); g.fill();
+          };
+          for(const [j,{names}] of dropoffs.entries()){
+            g.save(); g.translate(j%2*512,Math.floor(j/2)*224); g.scale(1,0.875);
+            g.fillStyle='#090e16';g.fillRect(0,0,512,256);
+            const name=names[0], main=names.length===1;
+            const bg={United:'#0136a1',Southwest:'#304cb5',American:'#f6fafb',Delta:'#0c2246'};
+            g.fillStyle=main?bg[name]:navy; g.fillRect(8,8,496,172);
+            if(!main){
+              label(j<4?'WEST  TICKETING':'EAST  TICKETING',256,37,28,'#72eee4');
+              label(names.slice(0,2).join('   ·   '),256,91,42,white);
+              label(names.slice(2).join('   ·   '),256,142,42,white);
+            }else if(name==='Delta'){
+              triangle('#e41940',102,85,39); triangle(bg.Delta,102,139,26);
+              label('D E L T A',300,92,61,white);
+            }else if(name==='American'){
+              label(name,218,94,77,'#30455d');
+              for(const [k,c] of ['#1775ad','#cdd4db','#d12b34'].entries()){
+                g.fillStyle=c; g.beginPath();g.moveTo(397+k*18,37+k*36);
+                g.lineTo(432+k*18,37+k*36);g.lineTo(451+k*18,70+k*36);
+                g.lineTo(416+k*18,70+k*36);g.fill();
+              }
+            }else if(name==='Southwest'){
+              label(name,226,76,72,white,389);
+              for(const [k,c] of ['#ffc636','#ff8533','#e72a36'].entries()){
+                g.fillStyle=c;g.fillRect(434+k*5,52+k*14,44-k*10,13);
+              }
+              label('Curbside check-in',256,141,34,white);
+            }else{
+              label('UNITED',200,94,81,white);
+              g.strokeStyle=white;g.lineWidth=4;
+              for(const r of [18,46]){
+                g.beginPath();g.ellipse(421,93,r,46,0,0,2*PI);g.stroke();
+                g.beginPath();g.ellipse(421,93,46,r,0,0,2*PI);g.stroke();
+              }
+            }
+            label(j%2?'NO  STANDING':'NO  WAITING',256,220,43,white);
+            g.restore();
+          }
+          g.fillStyle=navy; g.fillRect(0,896,1024,128);
+          label('Departures',311,964,83,white,488);
+          label('Ticketing',779,964,68,white,340);
+          label('↑',971,954,76,aqua);
+          g.fillStyle=aqua;g.fillRect(580,918,6,84);
+        });
+        const screens=bucket(new THREE.MeshBasicMaterial({map:displays,toneMapped:false}),{cast:false,receive:false});
+        line(-9.46,5.855,0.16,0.15,'#ffc132');
+        line(-10,6.003,0.012,0.44,'#e4b556');
+        for(const [j,{x,edge:z}] of dropoffs.entries()){
+          const angle=0.94, sin=Math.sin(angle),cos=Math.cos(angle), center=z+0.16;
+          const frame='#171e25', steel='#83929a';
+          // Inside a canopy bay, rotate the screen toward approaching cars.
+          slab(x,8.82,center,4.24,2.16,0.21,frame,angle);
+          for(const side of [-1,1]){
+            const mount=x+side*1.42*cos;
+            slab(mount,11.51,z+1.04,0.16,0.16,4.52,steel);
+            bar(mount,10.94,center-side*1.42*sin,0.055,0.66,frame);
+            const dx=side*cos*4.14,dz=-side*sin*4.14;
+            panel(x+side*sin*0.111,8.87,center+side*cos*0.111,dx,dz,2.06,
+              j%2*512,Math.floor(j/2)*224,512,224,screens);
+          }
+          // Match the door portals to the slight angle of the north facade.
+          const dz=-49.5-(x+323.3)*5.2/209.6-1.15;
+          slab(x,6,dz+0.5,5.5,3.47,1.45,'#455862',0.025);
+          slab(x,6,dz-0.25,5.26,2.83,0.14,'#284251',0.025);
+          for(const dx of [-2.56,-1.3,0,1.3,2.56])
+            slab(x+dx,6,dz-0.35-dx*0.025,0.09,2.89,0.12,steel);
+          slab(x,7.13,dz-0.34,5.27,0.09,0.04,white,0.025);
+          slab(x,8.91,dz-0.48,5.65,0.62,0.86,navy,0.025);
+          slab(x,8.86,dz-0.48,5.66,0.055,0.87,aqua,0.025);
+          panel(x,8.93,dz-0.919,-5.53,0.138,0.58,0,896,1024,128,screens);
+          const passengerZ=z+4.65;
+          passenger(x-2.94,passengerZ,6);
+          passenger(x-1.92,passengerZ+0.25,6);
+          passenger(x+2.2,passengerZ+1.8,6);
+          if(j%2)passenger(x+3.45,passengerZ+1.3,6);
+          for(const dx of [-2.8,-1.5,1.5,2.8]){
+            bar(x+dx,6,z+1.06,0.12,0.96,steel);
+            bar(x+dx,6.78,z+1.06,0.125,0.085,'#ffe060');
+            bar(x+dx,6.96,z+1.06,0.124,0.055,charcoal);
+          }
+          // Check-in desks and a short queue under the main airline signs.
+          if(dropoffs[j].names.length===1){
+            const cz=z+7.45;
+            slab(x,6,cz,3.75,1.08,1.14,navy);
+            slab(x,7.08,cz,3.85,0.09,1.22,steel);
+            slab(x,6.88,cz-0.58,3.76,0.085,0.06,aqua);
+            for(const dx of [-1,1]){
+              bar(x+dx,7.16,cz,0.06,0.32,steel);
+              slab(x+dx,7.35,cz,0.58,0.38,0.09,frame);
+              for(const off of [0,2.1,4.2]){
+                bar(x+dx,6,cz-1-off,0.19,0.045,frame);
+                bar(x+dx,6,cz-1-off,0.035,0.94,steel);
+              }
+              slab(x+dx,6.85,cz-3.1,0.035,0.08,4.2,navy);
+            }
+            passenger(x+0.1,cz-1.55,6);
+            passenger(x-0.36,cz-3.4,6);
+          }
+        }
+      }
       const pierSpots = [];
-      const boulevard = roadProfile(kit,false);
+      const lower=arrivalProfile(kit,ctx.field.roads);
+      const boulevard=lower.deck;
+      dressCurbs(lower);
       /* a deck along a centerline: pts [x, z], width and top height per point. Returns its two edges */
       function viaduct(pts, widths, tops, o = {}) {
         const nrm = kit.offset(pts, 1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]), depth = o.depth || 1.3;
@@ -654,7 +1130,12 @@
         let run = 0;
         for (let i = 0; i < pts.length - 1; i++) {
           const j = i + 1, len = kit.dist(pts[i], pts[j]), v0 = run / 10, v1 = (run + len) / 10; run += len;
-          tint(B.asphalt, o.road || '#8e9091');
+          // Match the asphalt at the foot of the concrete ramp.
+          tint(B.asphalt,o.road || '#8e9091');
+          if(i>pts.length-17){
+            const t=smooth((i-pts.length+17)/14), dark=lin('#83868b');
+            B.asphalt.tint=B.asphalt.tint.map((v,j)=>v+t*(dark[j]-v));
+          }
           quad(B.asphalt, [Lp[i][0], tops[i], Lp[i][1]], [Rp[i][0], tops[i], Rp[i][1]], [Rp[j][0], tops[j], Rp[j][1]], [Lp[j][0], tops[j], Lp[j][1]], [0, 1, 0], [[0, v0], [widths[i] / 10, v0], [widths[j] / 10, v1], [0, v1]]);
           tint(B.concrete, '#b9b3a8');
           const a = Math.max(0, tops[i] - depth), c = Math.max(0, tops[j] - depth);
@@ -672,6 +1153,10 @@
           if (s < 0 && o.curb) {
             rail(0,o.curb[0]+1);
             rail(o.curb[1],pts.length);
+          } else if (o.curb) {
+            let start=0;
+            for(const i of parking.crossings){ rail(start,i); start=i+1; }
+            rail(start,pts.length);
           } else rail(0,pts.length);
         }
         return { L: Lp, R: Rp, nrm };
@@ -683,19 +1168,12 @@
         // the lower pickup lanes. Keep the beam above the arrivals canopy.
         const wide = w > 12, depth = wide ? 0.55 : 1.3;
         box(B.concrete, x, top-depth, z, wide ? w+3.8 : w*0.82, depth, 1.7, ry, 3, { bottom: true });
-        for (const k of wide ? [-w/2-1, w/2+0.8] : [0]) {
+        for (const k of wide ? [-w/2-1, outerPier(x,w)] : [0]) {
           cyl(B.concrete, x+across[0]*k, 0, z+across[1]*k, 0.65, 0.65, top-depth, 14, { tu: 3, tv: 3 });
         }
         pierSpots.push([x, z]);
       }
       {
-        for (const link of garageLinks(ctx.field.roads)) {
-          const path = kit.resample(kit.fillet(link.p,4,1),2);
-          // Low crowns approximate the unmapped vertical profiles.
-          const rise = Math.min(0.85,kit.length(path)*0.018);
-          const deck = viaduct(path,path.map(()=>5.6),path.map((p,i)=>0.015+rise*Math.sin(PI*i/(path.length-1))),{road:'#96948f'});
-          footprints.push(deck.L.concat(deck.R.slice().reverse()));
-        }
         for (const garageExit of [false,true]) {
           const {pts,widths,tops} = garageExit ? roadProfile(kit,true) : boulevard;
           const first = pts.findIndex(p=>p[0]>=-582), last = pts.findIndex(p=>p[0]>=-273);
@@ -717,9 +1195,16 @@
             cap(B.concrete,walk,4.55,3,{down:true});
             cap(B.concrete,walk,0.15,3);
             walls(B.concrete,walk,0,0.15,3,3);
-            // Paved lower curb between the arrivals doors and through lanes.
-            const arrivals = v.R.slice(first,last+1).concat([[-257,-100],[-284,-92],[-302,-90],[-560,-85],[-592,-93],[-615,-103]]);
-            tint(B.asphalt,'#c0bfba'); cap(B.asphalt,arrivals,0.024,10);
+            // Only the entry needs a filler strip. The exit is a marked
+            // street that merges into Presidential Boulevard at grade.
+            tint(B.asphalt,'#b0b0ae');
+            for(let k=0;k<lower.pts.length-1;k++){
+              const x=lower.pts[k][0];
+              if(x< -641 || x> -574) continue;
+              const w=4.15;
+              const corners=[lower.xy(k,w),lower.xy(k,-w),lower.xy(k+1,-w),lower.xy(k+1,w)];
+              quad(B.asphalt,...corners.map(([x,z])=>[x,0.028,z]),[0,1,0],corners.map(([x,z])=>[x/10,z/10]));
+            }
           }
           // Markings share the same cross sections as the pavement so that
           // lines follow the bends, the changing width and both inclines.
@@ -731,9 +1216,16 @@
               tint(B.paint,color);
               const u=0.075/widths[j], w=0.075/widths[i];
               const corners = [point(j,a-u),point(j,a+u),point(i,b+w),point(i,b-w)];
-              quad(B.paint,...corners,[0,1,0]);
-              if (!garageExit && i > first && i <= last) {
-                quad(B.paint,...corners.map(([x,y,z]) => [x,0.04,z]),[0,1,0]);
+              if(garageExit || !parking.crossings.some(k=>i===k || j===k))
+                quad(B.paint,...corners,[0,1,0]);
+              if (!garageExit && i > first && i <= lower.exitStart) {
+                const stripePoint=(k,t)=>{
+                  const off=(0.5-t)*widths[k]-(t<0.1 ? lower.inset(pts[k][0]) : 0);
+                  const [x,z]=lower.curb(k,off);
+                  return [x,0.04,z];
+                };
+                if(a!==0.25 || pts[i][0]<-321)
+                  quad(B.paint,stripePoint(j,a-u),stripePoint(j,a+u),stripePoint(i,b+w),stripePoint(i,b-w),[0,1,0]);
               }
             };
             stripe(0.65/widths[j],0.65/widths[i],'#f1c24e');
@@ -761,17 +1253,288 @@
               if (widths[i]>14) for (const t of [0.25,0.75]) stripe(t,t,'#f6f4e9');
             }
             spacing += kit.dist(pts[i],pts[j]);
-            if (spacing<22 || tops[i]<4.2) continue;
+            if (garageExit ? spacing<22 || tops[i]<4.2 : !lower.piers.includes(i)) continue;
             if (garageExit && pts[i][0]>-52 && pts[i][0]<-16) continue;
             const n = v.nrm[i], len = Math.hypot(...n);
             pier(...pts[i],tops[i]-1.3,[n[0]/len,n[1]/len],widths[i]);
             spacing = 0;
           }
         }
-        // the median barrier that carries on where the ramp has come down to grade
-        tint(B.concrete, '#cfcac0'); thickWall(B.concrete, [[-187.6, -164.6], [-170.2, -196.6]], 0, 0.82, 0.5, 3);
+
       }
 
+      // The small private surface lot east of Red was missing its asphalt.
+      // Use the same stall corners for the striping, wheel stops and cars.
+      function garageDetails(){
+        const steel='#6c7c83', cream='#ece9dc', yellow='#f2b534', white='#fffbed';
+        const slab=(x,y,z,w,h,d,color,ry=0)=>box(tint(B.paint,color),x,y,z,w,h,d,ry,1,{bottom:true});
+        const post=(x,y,z,r,h,color)=>cyl(tint(B.paint,color),x,y,z,r,r,h,8,{top:true});
+        const stroke=(a,b,y,width,color)=>slab((a[0]+b[0])/2,y,(a[1]+b[1])/2,kit.dist(a,b),0.008,width,color,-Math.atan2(b[1]-a[1],b[0]-a[0]));
+        const face=(a,b,c,d,color)=>quad(tint(B.paint,color),a,b,c,d,[0,1,0]);
+        const signs=kit.canvasTexture(1024,512,g=>{
+          const entries=[['P   RED GARAGE','#af2f30'],['P   BLUE GARAGE','#164b94'],
+            ['↑   Departures','#0c3954'],['↑   Terminal','#0c3954'],
+            ['Airport exit   ↑','#16654d'],['↑   Red Garage','#af2f30'],
+            ['↑   Blue Garage','#164b94'],['3    Short Term','#af2f30']];
+          for(const [i,[label,color]] of entries.entries()){
+            const x=i%2*512,z=Math.floor(i/2)*128;
+            g.fillStyle=color;g.fillRect(x,z,512,128);
+            g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
+            g.font='bold 58px Arial';g.fillText(label,x+256,z+66,466);
+          }
+        });
+        const art=bucket(new THREE.MeshBasicMaterial({map:signs,toneMapped:false}),{cast:false});
+        function panel(x,y,z,angle,id,w=4.4,frame=true){
+          const dx=w*Math.cos(angle)/2,dz=-w*Math.sin(angle)/2,h=w/4;
+          const X=x+0.111*Math.sin(angle),Z=z+0.111*Math.cos(angle);
+          const u=id%2*0.5,v=1-Math.floor(id/2)*0.25;
+          if(frame)slab(x,y-0.05,z,w+0.1,h+0.1,0.21,'#27323b',angle);
+          quad(art,[X-dx,y,Z-dz],[X+dx,y,Z+dz],[X+dx,y+h,Z+dz],[X-dx,y+h,Z-dz],
+            [-dz,0,dx],[[u+0.005,v-0.24],[u+0.495,v-0.24],[u+0.495,v-0.01],[u+0.005,v-0.01]]);
+        }
+        const signBridge=(x,z,angle,id,y,width)=>{
+          for(const s of [-1,1]) {
+            const a=x+Math.cos(angle)*s*width,b=z-Math.sin(angle)*s*width;
+            post(a,y,b,0.11,4.1,steel);
+            post(a,y,b,0.19,0.83,yellow);
+          }
+          slab(x,y+4.07,z,width*2+0.24,0.18,0.25,steel,angle);
+          panel(x,y+2.9,z,angle,id);
+        };
+
+        cap(tint(B.asphalt,'#888b8f'),parking.lot,0.038,9);
+        for(const [j,a] of parking.lot.entries()){
+          const b=parking.lot[(j+1)%parking.lot.length];
+          if(j===4){
+            // Keep just the width of the driveway open.
+            thickWall(tint(B.concrete,'#e1dccf'),[[-198.4,-178.03],b],0,0.18,0.28,3);
+            continue;
+          }
+          thickWall(tint(B.concrete,'#e1dccf'),[a,b],0,0.18,0.28,3);
+        }
+        const rng=kit.rand(1043);
+        for(const {p:[x,z],quad:q,yaw,side} of access.stalls){
+          for(const j of [0,2,3])stroke(q[j],q[(j+3)%4],0.054,0.105,white);
+          const [u,v]=[-Math.sin(yaw)*side,Math.cos(yaw)*side];
+          slab(x+u*2.27,0.055,z+v*2.27,1.76,0.13,0.19,cream,-yaw);
+          if(rng()<0.78 && AUS.fleet?.ready)
+            AUS.fleet.park(x,0.047,z,-yaw+(rng()<0.7?-side:side)*PI/2,{kind:'car',rng,stall:[5.4,2.4]});
+        }
+        // Curb islands separate the backs of opposing stalls and protect
+        // the turning heads. Keep planted beds away from the driving aisle.
+        for(const island of [
+          [[-236,-193],[-223,-187],[-231,-177],[-234,-180]],
+          [[-258,-217.8],[-246,-217.8],[-250,-212],[-258,-211]],
+          [[-240,-164],[-236,-170],[-225,-160],[-227,-155]]
+        ]){
+          cap(tint(B.paint,'#637348'),island,0.17,4);
+          thickWall(tint(B.concrete,'#ddd9cf'),island,0.04,0.22,0.29,3,{closed:true});
+        }
+        // End the two-way aisle at the shoulder, flaring both corners
+        // onto the outside lane. The stop bar is only on the exit half.
+        const mouth=(d,w)=>[-183.8-0.868*d+0.496*w,-177-0.496*d-0.868*w];
+        const turn=kit.fillet([[-249,-189],[-249,-207],[-241,-208],[-215,-195],[-204,-188.8],mouth(9,0)],5,1);
+        const branch=[[-204.2,-188.8],[-224.7,-164.8]];
+        for(const path of [turn,branch]){
+          const a=kit.offset(path,3.55),b=kit.offset(path,-3.55);
+          cap(tint(B.asphalt,'#85888a'),a.concat(b.reverse()),0.042,9);
+        }
+        const apron=[mouth(10,-3.55),mouth(8,-3.9),mouth(6.5,-4.8),mouth(5,-6.5),
+          mouth(4,6.5),mouth(5,4.8),mouth(6.5,3.9),mouth(10,3.55)];
+        cap(tint(B.asphalt,'#85888a'),apron,0.043,9);
+        stroke(mouth(17,0),mouth(7.7,0),0.059,0.14,yellow);
+        stroke(mouth(8.2,-0.15),mouth(8.2,-3.3),0.06,0.42,white);
+        for(const side of [-1,1]){
+          const point=(d,v)=>mouth(12.7+d*side,side*1.72+v);
+          stroke(point(-1.7,0),point(1.6,0),0.061,0.22,white);
+          for(const wing of [-1,1])stroke(point(0.35,0.61*wing),point(1.6,0),0.061,0.2,white);
+        }
+        for(const [x,z] of [[-258,-183],[-236,-218],[-220,-154]]){
+          post(x,0,z,0.16,7.2,steel);
+          post(x,0,z,0.29,0.9,cream);
+          slab(x,7.18,z,2,0.15,0.56,steel);
+          box(B.lamp,x,7.13,z,1.88,0.05,0.48,0,1,{bottom:true});
+        }
+
+        // All garage roads follow the source map, with the entry lanes
+        // tucked beneath the elevated exit along the north face of Blue.
+        for(const {pts,tops,half,name,flat=pts.length-1} of access.paths){
+          const left=kit.offset(pts,half);
+          const pos=(i,s,h=0)=>[pts[i][0]+(left[i][0]-pts[i][0])*s,tops[i]+h,pts[i][1]+(left[i][1]-pts[i][1])*s];
+          if(name==='Red entry'){
+            // Taper the extra width into the last 21 metres of the approach.
+            const edge=kit.offset(ctx.field.roads[1752].p,5.325);
+            const a=kit.at(edge,kit.length(edge)-21).p;
+            const planPoint=(i,s)=>{const [x,,z]=pos(i,s);return [x,z];};
+            const start=planPoint(0,1-0.53/half), end=planPoint(0,-1);
+            cap(tint(B.asphalt,'#888b8f'),[a,end,planPoint(0,1)],0.036,9);
+            stroke(a,start,0.047,0.14,yellow);
+            // Cover the old service-drive triangle and stripe the fork.
+            const main=ctx.field.roads[1428].p;
+            const shoulder=kit.offset(main,3.65);
+            const gore=[[-750,-268.1],...pts.slice(12,44).map((_,i)=>planPoint(i+12,-0.94)),
+              kit.at(shoulder,65).p,shoulder[1]];
+            cap(tint(B.asphalt,'#8b8f94'),gore,0.032,8);
+            for(let i=15;i<=39;i+=3){
+              const point=planPoint(i,-0.84),on=kit.at(shoulder,1.5*i);
+              stroke(point,on.p,0.052,0.36,white);
+            }
+          }
+          const lifted=name==='Rental return'||name==='Blue exit'||name==='Red entry'||name==='Red exit';
+          for(let i=1;i<pts.length;i++){
+            if(i>flat) break;
+            const j=i-1,[x,z]=pts[i];
+            const corners=[pos(j,1),pos(j,-1),pos(i,-1),pos(i,1)];
+            quad(tint(B.asphalt,'#82868b'),...corners,[0,1,0],corners.map(p=>[p[0]/9,p[2]/9]));
+            if(tops[i]>0.18 || tops[j]>0.18)
+              quad(tint(B.concrete,'#aba698'),...corners.map(([x,y,z])=>[x,y-0.38,z]),[0,-1,0]);
+            for(const s of [-1,1]){
+              const stripe=(k,t)=>pos(k,s*(1-t/half),0.012);
+              const mouth=(name==='Blue entry' && s<0 || name==='Blue exit' && s>0) &&
+                parking.blueDoors.some(X=>Math.abs(X-x)<3.8) && z>-369 && z<-360;
+              const junction=name==='Entry aisle' && i<=3 || name==='Exit aisle' && i>=pts.length-3;
+              const atFork=(name==='Red entry' && i<14 && s<0) || (name==='Blue entry' && i<4);
+              if(!mouth && !junction && !atFork)face(stripe(j,0.46),stripe(j,0.6),stripe(i,0.6),stripe(i,0.46),s===1?yellow:white);
+              if(!lifted || mouth || Math.max(tops[i],tops[j])<0.12)continue;
+              const roadEdge=(k,t,h)=>pos(k,s*(1-t/half),h);
+              const lo= k=>-Math.min(0.46,tops[k]);
+              const hi= k=>Math.min(0.78,tops[k]*1.7);
+              const wall=t=>[roadEdge(j,t,lo(j)),roadEdge(i,t,lo(i)),roadEdge(i,t,hi(i)),roadEdge(j,t,hi(j))];
+              const normal=pos(i,s).map((v,k)=>v-pos(i,0)[k]);
+              quad(tint(B.paint,'#c5beb2'),...wall(0),normal);
+              quad(B.paint,...wall(0.28),normal.map(n=>-n));
+              face(roadEdge(j,0,hi(j)),roadEdge(i,0,hi(i)),roadEdge(i,0.28,hi(i)),roadEdge(j,0.28,hi(j)),cream);
+            }
+          }
+          if(!name.endsWith('aisle')) for(let i=19;i<pts.length-7;i+=31){
+            const t=[i-2,i-1,i,i+1];
+            if(i+1>flat || Math.abs(tops[i-2]-tops[i+1])>0.01 ||
+              name.startsWith('Blue') && parking.blueDoors.some(x=>Math.abs(pts[i][0]-x)<7))continue;
+            const arrow=(n,a)=>pos(t[n],a/half,0.022);
+            face(arrow(0,-0.18),arrow(0,0.18),arrow(2,0.18),arrow(2,-0.18),white);
+            face(arrow(2,-0.86),arrow(2,0.86),arrow(3,0.01),arrow(3,-0.01),white);
+          }
+          if(name==='Rental return')for(let i=17;i<pts.length-10;i+=11){
+            const [x,z]=pts[i],h=tops[i]-0.38;
+            if(h>0.3) post(x,0,z,0.46,h,'#b3ada2');
+          }
+          if(name==='Blue exit')for(let i=29;i<pts.length;i+=12){
+            const [x,z]=pts[i];
+            if(x<-703 || x>-528 || z<-370 || parking.blueDoors.some(X=>Math.abs(x-X)<3.8))continue;
+            const [a,,b]=pos(i,1.27);
+            post(a,0,b,0.32,3.38,'#bab4aa');
+            slab(x,3.15,z,0.8,0.25,8.45,cream);
+          }
+        }
+        signBridge(-639,-214,-PI/2,0,0.03,3.72);
+        signBridge(-734,-362.5,-PI/2,1,0.03,3.7);
+        // Deep blue fins on the outside of the Blue ramp. Keep the
+        // underside open where drive lanes pass below the return bend.
+        const blueRamp=access.paths.find(path=>path.name==='Blue exit');
+        const away=kit.offset(blueRamp.pts,-blueRamp.half-0.07);
+        for(let i=1;i<away.length;i++){
+          const [x,z]=away[i],y=blueRamp.tops[i];
+          if(z>-373 || x>-654 || y<0.27)continue;
+          const [a,b]=away[i-1],angle=-Math.atan2(z-b,x-a);
+          slab(x,0,z,0.64,y+0.66,0.16,i%3===0?'#2374b1':'#18538f',angle);
+          slab(x,y+0.67,z,1.54,0.13,0.22,cream,angle);
+        }
+        // Portal frames, bollards and ceiling strips at the garage mouths.
+        const portals=[[-588.3,-214.9,-PI/2,parking.red,0],[-318.3,-227.6,PI,parking.red,4]];
+        for(const x of parking.blueDoors)
+          portals.push([x,-354.5-(x+713.7)*0.021,PI,0,1]);
+        for(const [x,z,angle,y,id] of portals){
+          const colour=id===1?'#164d8f':id===0?'#a33332':'#226257';
+          const dx=Math.cos(angle),dz=-Math.sin(angle);
+          for(const s of [-1,1]){
+            const X=x+dx*s*3.38,Z=z+dz*s*3.38;
+            slab(X,y,Z,0.5,3.18,0.74,colour,angle);
+            post(X+dz,y,Z-dx,0.14,0.91,yellow);
+            post(X+dz,y+0.64,Z-dx,0.145,0.11,steel);
+          }
+          slab(x,y+2.63,z,7.26,0.53,0.68,colour,angle);
+          slab(x,y+2.49,z,5.8,0.13,0.19,yellow,angle);
+          box(B.lamp,x,y+2.46,z,4.8,0.055,0.12,angle,1,{bottom:true});
+          panel(x-dz*0.4,y+2.57,z+dx*0.4,angle,id,3.5,false);
+        }
+        // A sequence of blue panels identifies the long north elevation.
+        for(const x of [-697,-637,-588,-538,-480]){
+          const z=-354.6-(x+713.7)*0.021;
+          for(let i=-6;i<=6;i++)
+            slab(x+0.51*i,1,z-0.011*i,0.3,17.5,0.32,i%3?'#19588c':'#327db3',0);
+          if(x===-697 || x===-480)panel(x,13.2,z-0.33,PI,1,9.1);
+        }
+        // Recessed light bands line the rental exit doors.
+        for(const [x,z] of [[-211.2,-377.3],[-222,-367.3]]){
+          slab(x,2.58,z,7.3,0.57,0.48,steel);
+          for(const sign of [-1,1])post(x+sign*3.02,0,z,0.15,0.95,yellow);
+          box(B.lamp,x,2.49,z,6,0.08,0.35,0,1,{bottom:true});
+        }
+        // Identify the garage from the bend in the outbound road.
+        panel(-272.02,3.37,-172,PI/2,0,9.8);
+        // Covered pedestrian bridges and through paths. Blue reaches Red
+        // at the back. Red reaches two raised crossings at the front.
+        function footway(x,z0,z1,y0,y1,bridge,roof,sign){
+          const n=Math.ceil((z1-z0)/5.4);
+          const Y=t=>y0+t*(y1-y0),Z=t=>z0+t*(z1-z0);
+          const at=(dx,t,h=0)=>[x+dx,Y(t)+h,Z(t)];
+          const strip=(a,b,h,c)=>face(at(a,0,h),at(b,0,h),at(b,1,h),at(a,1,h),c);
+          strip(-3,3,0.02,'#c9c6ba');
+          strip(-2.12,2.12,0.03,'#b9b7ac');
+          if(bridge)quad(tint(B.paint,steel),at(-3,0,-0.44),at(3,0,-0.44),at(3,1,-0.44),at(-3,1,-0.44),[0,-1,0]);
+          for(const s of [-1,1]){
+            strip(s*2.16,s*2.3,0.04,yellow);
+            if(bridge){
+              quad(tint(B.paint,cream),at(s*3,0,-0.44),at(s*3,1,-0.44),at(s*3,1,0.16),at(s*3,0,0.16),[s,0,0]);
+              for(const h of [0.38,0.74,1.1])tube(tint(B.paint,steel),at(s*2.87,0,h),at(s*2.87,1,h),0.055,6);
+              for(let k=0;k<=n*2;k++)post(x+s*2.87,Y(k/(2*n)),Z(k/(2*n)),0.06,1.13,steel);
+            }
+            if(roof){
+              const a=at(0,0,4.54),b=at(0,1,4.54),c=at(s*3.25,1,3.93),d=at(s*3.25,0,3.93);
+              quad(tint(B.seam,'#c3cbd0'),a,b,c,d,[0,1,0],[[0,0],[0,n*2],[1, n*2],[1,0]]);
+              quad(tint(B.paint,cream),a,b,c,d,[0,-1,0]);
+              tube(tint(B.paint,steel),d,c,0.12,6);
+            }
+          }
+          for(let k=0;k<n;k++){
+            const t=(k+0.5)/n,y=Y(t),z=Z(t);
+            if(roof){
+              for(const s of [-1,1]){
+                post(x+s*2.61,y,z,0.105,4.04,steel);
+                tube(tint(B.paint,steel),at(s*2.65,t,3.84),at(0,t,4.44),0.10,6);
+              }
+              slab(x,y+3.82,z,5.54,0.15,0.18,steel);
+              box(B.lamp,x,y+3.77,z,2,0.06,0.22,0,1,{bottom:true});
+            }
+          }
+          if(sign!=null){
+            for(const t of [0.12,0.88])for(const dx of [-1.74,1.74])post(x+dx,Y(t)+3.83,Z(t),0.04,0.37,steel);
+            for(const t of [0.12,0.88]){
+              panel(x,Y(t)+2.68,Z(t)-0.002,PI,sign,4.6);
+              // The two directions share the same housing.
+              panel(x,Y(t)+2.68,Z(t)+0.002,0,sign===2?5:6,4.6,false);
+            }
+          }
+        }
+        for(const x of parking.blueWalks){
+          footway(x,access.blueFront(x)-0.4,access.redBack(x)+0.4,2*parking.blue,2*parking.red,true,true,3);
+          if(x!==-482)footway(x,access.redBack(x)+0.4,-117,6.4,6.4,false,true,null);
+        }
+        slab(-469,6.404,-117,192,0.01,5.9,'#ccc9be');
+        for(const dz of [-2.3,2.3]) slab(-469,6.415,-117+dz,192,0.004,0.13,yellow);
+        for(const {x,z,from,to} of access.crossings){
+          footway(x,access.redBack(x)+0.3,from,6.4,6.4,false,true,null);
+          footway(x,from,to,6.4,6,true,true,2);
+          for(const s of [-1,1]){
+            slab(x+s*2.84,6.018,z,0.18,0.012,18.92,white);
+            for(const side of [-1,1])post(x+s*2.64,6,z+side*10.13,0.116,1.02,steel);
+          }
+          for(let k=-8;k<=8;k++)slab(x,6.018,z+k*1.1,5.3,0.012,0.56,white);
+          slab(x-6.9,5.864,z,0.46,0.01,17.6,white);
+          for(const side of [-1,1])slab(x,6.018,z+side*10.1,5.8,0.023,0.78,yellow);
+        }
+      }
+      garageDetails();
       /* ================================================================== blast fences, walls and the airfield fence */
       const posts = [], signsOnFence = [];
       function chainLink(line, o = {}) {            // 2.4 m chain-link on posts 3 m apart, three strands of barbed wire on outriggers
@@ -875,6 +1638,7 @@
         }
         const tall = [], bases = [], heads = [];
         for (const [x, z, h, face] of MASTS) {
+          if(!AUS.pieces.ground.clearForMast(ctx.field || AUS.field,x,z)) continue;
           const k = h > 16 ? 1 : 0.72, ry = PI - (face * PI) / 180;      // the head is modeled facing +z, which is south
           tall.push({ x, y: 0, z, sx: k, sy: h, sz: k }); bases.push({ x, y: 0, z, sx: k, sz: k });
           heads.push({ x, y: h + 0.25 * k, z, ry, sx: k, sy: k, sz: k });
@@ -965,10 +1729,19 @@
         const radii = shapes.map(AUS.roads.radius);
         for (const [x, z, R] of all) {
           const k = R < 2.7 ? 2 : r() < 0.5 ? 0 : 1, clear = k === 2 ? 0.15 : 1.6 + R * 0.22, hgt = (k === 2 ? 0.9 : 1.15) * R;
-          if (!AUS.roads.clear(x,z,R*1.04*radii[k])) continue;
+          const radius=R*1.04*radii[k];
+          if (!AUS.roads.clear(x,z,radius)) continue;
+          if(x<-155 && x>-295 && z<-102 && z>-255 &&
+            parking.lot.some((a,i)=>kit.segDist([x,z],a,parking.lot[(i+1)%parking.lot.length])<radius+1)) continue;
           lists[k].push({ x, y: clear, z, ry: r() * 6.28, sx: R * 1.04, sy: hgt / 0.92, sz: R * 1.04 });
           tones[k].push([0.78 + r() * 0.3, 0.84 + r() * 0.28, 0.72 + r() * 0.3]);
           if (k !== 2) trunks.push({ x, y: 0, z, ry: r() * 6.28, sx: R * 0.42, sy: clear + hgt * 0.42, sz: R * 0.42 });
+        }
+        // Reuse the airport foliage batches inside the four planted beds.
+        for(const [x,z] of [[-233,-189],[-230,-184],[-254,-215],[-236,-164]]){
+          lists[0].push({x,y:1.99,z,ry:r()*6,sx:1.8,sy:3.5,sz:1.8});
+          tones[0].push([0.87,1.04,0.72]);
+          trunks.push({x,y:0.16,z,sy:3.45,sx:1,sz:1});
         }
         shapes.forEach((g, k) => { if (!lists[k].length) return; const im = kit.instances(g, M.leaf, lists[k]); im.name="Roadside foliage"; tones[k].forEach((t, i) => im.setColorAt(i, new THREE.Color(t[0], t[1], t[2]))); group.add(im); });
         group.add(kit.instances(toGeometry(trunk), M.paint, trunks));
@@ -1010,7 +1783,8 @@
           van: car([[-2.9, 0.36], [2.66, 0.36], [2.86, 0.8], [2.76, 1.2], [2.3, 1.24], [-2.9, 1.24]], [[-2.88, 1.23], [2.3, 1.23], [1.84, 2.12], [-2.88, 2.12]], [null, glass, body, body], 1.0, 0.98, [1.7, -1.7], 0.38, (g) => { lights(g, 2.87, -2.91, 1.0, 0.86); g.tint = body; for (const s of [-1, 1]) quad(g, [-2.86, 1.24, s * 0.985], [1.2, 1.24, s * 0.985], [1.2, 2.1, s * 0.985], [-2.86, 2.1, s * 0.985], [0, 0, s]); }),
         };
         const darks = ['#0d0e10', '#17191c', '#1f2226', '#241d1a', '#121c27', '#2a2c2f'], r = kit.rand(8), lists = { sedan: [], suv: [], pickup: [], van: [] }, cols = { sedan: [], suv: [], pickup: [], van: [] };
-        const deck = (p) => (kit.inside(p, garage) ? GH : p[0] < -273 && p[1] > -226 && p[1] < -126 ? RH : 0);
+        const deck = (p) => (kit.inside(p, garage) ? GH : 0);
+        const parkPaint=kit.rand(4005);
         const place = (x, z, hdg, rgb, long) => {
           const lum = 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2], sat = Math.max(...rgb) - Math.min(...rgb), col = new THREE.Color();
           if (lum < 74 && sat < 40) col.set(darks[(r() * darks.length) | 0]);
@@ -1019,19 +1793,43 @@
           else col.setRGB(Math.min(1, (rgb[0] / 255) * 1.05), Math.min(1, (rgb[1] / 255) * 1.02), Math.min(1, rgb[2] / 255), THREE.SRGBColorSpace);
           const kind = long ? (lum > 150 ? 'van' : 'pickup') : r() < 0.46 ? 'sedan' : r() < 0.8 ? 'suv' : r() < 0.6 ? 'pickup' : 'sedan';
           lists[kind].push({ x, y: deck([x, z]), z, ry: PI / 2 - ((hdg + (r() < 0.5 ? 180 : 0)) * PI) / 180, sx: 0.96 + r() * 0.06, sy: 0.97 + r() * 0.06 });
-          cols[kind].push(col);
+          if(AUS.fleet?.ready){
+            const car=lists[kind].pop();
+            AUS.fleet.park(x,car.y,z,car.ry,{kind:long?'pickup':'car',color:col,rng:parkPaint,stall:[5.7,2.4]});
+          }else cols[kind].push(col);
         };
-        for (const c of CARS) place(c[0], c[1], c[2], [c[3], c[4], c[5]], c[6]);
+        // The aerial contains cars on grass and old access drives. Only
+        // retain positions on a current lot or the rental storage deck.
+        const lots=ctx.field.parking.map(l=>l.p).concat(ctx.data?.parking||[]);
+        for (const c of CARS) if((kit.inside(c,garage) ||
+          (c[1]>-393 && lots.some(r=>kit.inside(c,r)) && AUS.roads.clear(c[0],c[1],2.5))) &&
+          !kit.inside(c,redGarage) &&
+          !(c[0]>-273 && c[0]<-175 && c[1]>-227 && c[1]<-145)) place(c[0], c[1], c[2], [c[3], c[4], c[5]], c[6]);
         const traffic=[], rng=kit.rand(815), fleet=AUS.fleet?.ready ? AUS.fleet : null;
         for (const route of terminalTraffic(kit,ctx.field.roads)) {
           const spacing=route.length/route.count;
           for (let i=0;i<route.count;i++) {
             const d=route.start ?? (i+0.2+rng()*0.6)*spacing;
-            traffic.push({route,d,id:fleet?.moving({kind:'car',rng})});
+            traffic.push({route,d,id:fleet?.moving({kind:route.garage?'small':'car',rng})});
           }
         }
         // Light 3D reuses one of the parking lot meshes for all moving cars.
         const mesh=fleet ? null : kit.instances(shapes.sedan,M.car,traffic);
+        // Soft contact under cars on both levels, including in canopy shade.
+        // One instanced draw, independent of shadow quality.
+        const fade=kit.canvasTexture(64,32,g=>{
+          const shade=g.createRadialGradient(0,0,0.25,0,0,1);
+          shade.addColorStop(0,'rgba(10,13,20,0.65)');
+          shade.addColorStop(0.66,'rgba(10,13,20,0.43)');
+          shade.addColorStop(1,'rgba(10,13,20,0)');
+          g.translate(32,16); g.scale(32,16); g.fillStyle=shade; g.fillRect(-1,-1,2,2);
+        });
+        const contact=new THREE.InstancedMesh(new THREE.PlaneGeometry(6.6,2.95).rotateX(-PI/2),
+          new THREE.MeshBasicMaterial({map:fade,transparent:true,depthWrite:false}),
+          traffic.filter(car=>car.route.arrival || car.route.departure).length);
+        contact.name='Terminal traffic shadows';
+        contact.frustumCulled=false;
+        group.add(contact);
         const transform=new THREE.Object3D();
         if (mesh) {
           mesh.name='Terminal road traffic';
@@ -1040,10 +1838,17 @@
           group.add(mesh);
         }
         drive=dt=>{
+          let slot=0;
           for (let i=0;i<traffic.length;i++) {
             const car=traffic[i], {route}=car;
-            car.d=(car.d+route.speed*dt)%route.length;
-            const [x,y,z,yaw,pitch]=route.pose(car.d);
+            car.d=route.period ? (car.d+dt)%route.period : (car.d+route.speed*dt)%route.length;
+            const [x,y,z,yaw,pitch]=route.pose(route.distance ? route.distance(car.d) : car.d);
+            if(route.arrival || route.departure){
+              transform.position.set(x,route.arrival?0.046:y+0.024,z);
+              transform.rotation.set(0,yaw,pitch,'YZX');
+              transform.updateMatrix();
+              contact.setMatrixAt(slot++,transform.matrix);
+            }
             if (fleet) fleet.pose(car.id,x,y,z,yaw,pitch);
             else {
               transform.position.set(x,y,z);
@@ -1052,16 +1857,10 @@
               mesh.setMatrixAt(i,transform.matrix);
             }
           }
+          contact.instanceMatrix.needsUpdate=true;
           if (mesh) mesh.instanceMatrix.needsUpdate=true;
         };
         drive(0);
-        const {pts,tops} = boulevard;
-        for (const [x,offset,color] of [[-552,6.6,0xe1ddd8],[-519,6.6,0x303439],[-464,6.6,0xc6cbd2],[-452,6.6,0x464b53],[-395,6.6,0xeee8df],[-333,6.6,0x25282a]]) {
-          const i=pts.findIndex(p=>p[0]>=x), [px,pz]=pts[i], [nx,nz]=pts[i+1];
-          const angle=Math.atan2(nz-pz,nx-px);
-          lists.sedan.push({x:px-Math.sin(angle)*offset,y:tops[i],z:pz+Math.cos(angle)*offset,ry:-angle,rz:Math.atan2(tops[i+1]-tops[i],kit.dist(pts[i],pts[i+1]))});
-          cols.sedan.push(new THREE.Color(color));
-        }
         for (const k of Object.keys(shapes)) { if (!lists[k].length) continue; const im = kit.instances(shapes[k], M.car, lists[k]); cols[k].forEach((c, i) => im.setColorAt(i, c)); group.add(im); }
       }
 

@@ -48,10 +48,10 @@
     for (const p of points) {
       const next = AUS.zoneOf(...p);
       if (next === 'airside' || next === 'landside') {
-        if (zone === 'slice') run.push(prev);
+        if (zone === 'slice' || zone === 'outside') run.push(prev);
         run.push(p);
       } else {
-        if (next === 'slice' && run.length) run.push(p);
+        if ((next === 'slice' || next === 'outside') && run.length) run.push(p);
         if (run.length > 1) runs.push(run);
         run = [];
       }
@@ -62,8 +62,102 @@
     return runs;
   }
 
+  // Measured edges sometimes stop at a different survey boundary than
+  // the apron. Union the nominal pavement with the survey before tiling.
+  // The sub-metre overlap keeps a narrow join from vanishing in the raster.
+  function taxiSurfaces(field) {
+    const {offset}=AUS.util, core=[], shoulder=[];
+    for(const t of field.taxiways){
+      if(t.p.length<2) continue;
+      const half=(t.width || (t.kind==='taxilane'?15:23))/2;
+      // Include the last cross section of a dead end even after the
+      // coverage grid rounds it to the nearest cell.
+      const end=(a,b)=>{
+        const d=1.6/(AUS.util.dist(a,b)||1);
+        return a.map((v,i)=>v+(v-b[i])*d);
+      };
+      const line=t.p.slice();
+      line[0]=end(t.p[0],t.p[1]);
+      line[line.length-1]=end(t.p.at(-1),t.p.at(-2));
+      const strip=w=>offset(line,w).concat(offset(line,-w).reverse());
+      core.push(strip(half+(t.kind==='taxiway'?1:0.65)));
+      shoulder.push(strip(half+(t.kind==='taxiway'?5.8:2.4)));
+    }
+    // A and B enter the field at the south cut of the detailed apron.
+    // Match the photographed edges at z=250 and taper them tangentially
+    // into the surveyed centre lines before the first intersection.
+    for(const [id,cx,slab,paved] of [[84,330.3,22.9,27.6],[87,249.9,17.45,22.2]]){
+      const way=field.taxiways[id];
+      if(!way) continue;
+      const raw=way.p[0][1]>way.p.at(-1)[1] ? way.p.slice().reverse() : way.p;
+      const side=(sign,from,to)=>{
+        const out=[];
+        for(let z=248;z<=304;z+=2){
+          const i=raw.findIndex(p=>p[1]>=z);
+          if(i<1) continue;
+          const [x0,z0]=raw[i-1], [x1,z1]=raw[i];
+          const x=x0+(x1-x0)*(z-z0)/(z1-z0);
+          const t=Math.max(0,(z-250)/54), a=t*t*(3-2*t);
+          out.push([(cx+(z-250)*0.0225+sign*from)*(1-a)+(x+sign*to)*a,z]);
+        }
+        return out;
+      };
+      for(const [rings,w,end] of [[core,slab,12.5],[shoulder,paved,17.3]]){
+        rings.push(side(-1,w,end).concat(side(1,w,end).reverse()));
+      }
+    }
+    // Carry the full shoulders and flared slab edges at the three south
+    // apron entries across the gap, aligned with the surveyed cross section.
+    for(const band of M2.bands){
+      if(!['G1','G2','G3'].includes(band.ref) || band.L.at(-1)[1]>300) continue;
+      const left=band.L.at(-1), right=band.R.at(-1), w=AUS.util.dist(left,right);
+      const dx=(right[0]-left[0])/w, dz=(right[1]-left[1])/w;
+      const point=(x,s)=>[left[0]+dx*x+dz*s,left[1]+dz*x-dx*s];
+      const flare=inset=>{
+        const side=[];
+        for(let j=0;j<=8;j++){
+          const a=j*Math.PI/16;
+          side.push([inset-10*(1-Math.cos(a)),10*Math.sin(a)]);
+        }
+        side.unshift([inset,-5]);
+        side.push([inset-10,28]);
+        return side.map(([x,s])=>point(x,s)).concat(side.reverse().map(([x,s])=>point(w-x,s)));
+      };
+      core.push(flare(7.6));
+      shoulder.push(flare(0));
+    }
+    return {core,shoulder};
+  }
+
+  // Spatial lookup for tall objects only. Keep flush lights, signs and
+  // pavement markings independent of the visual wing clearance buffers.
+  const corridors=new WeakMap();
+  function clearForMast(field,x,z,extra=0){
+    let cells=corridors.get(field);
+    const key=(i,j)=>i*65536+j, tile=v=>Math.floor(v/96);
+    if(!cells){
+      cells=new Map();
+      for(const t of [...field.taxiways,...field.runways]){
+        const radius=field.runways.includes(t)?85:t.kind==='taxilane'?25:42;
+        for(let k=1;k<t.p.length;k++){
+          const a=t.p[k-1],b=t.p[k],pad=radius+18;
+          const seg={a,b,radius};
+          for(let i=tile(Math.min(a[0],b[0])-pad);i<=tile(Math.max(a[0],b[0])+pad);i++)
+            for(let j=tile(Math.min(a[1],b[1])-pad);j<=tile(Math.max(a[1],b[1])+pad);j++){
+              const id=key(i,j);
+              if(!cells.has(id)) cells.set(id,[]);
+              cells.get(id).push(seg);
+            }
+        }
+      }
+      corridors.set(field,cells);
+    }
+    const p=[x,z], list=cells.get(key(tile(x),tile(z)));
+    return !list || list.every(({a,b,radius})=>AUS.util.segDist(p,a,b)>=radius+extra);
+  }
+
   AUS.pieces.ground = {
-    fieldRoadRuns,
+    fieldRoadRuns, taxiSurfaces, clearForMast,
     label: 'Ground',
     build(ctx) {
       const { THREE, kit, data, group } = ctx;
@@ -513,7 +607,7 @@
       /* ---------- asphalt: shoulders, the blast pad, roads, lots. One mesh, tinted per surface ---------- */
       const A = Geo(3), AUV = planar(6.2);
       const tint = {
-        shoulder: srgb(0.69, 0.65, 0.595), perimeter: srgb(0.66, 0.62, 0.565), ramp: srgb(0.5, 0.46, 0.41), main: srgb(0.34, 0.335, 0.33),
+        shoulder: srgb(0.58, 0.55, 0.515), perimeter: srgb(0.46, 0.45, 0.43), ramp: srgb(0.5, 0.46, 0.41), main: srgb(0.34, 0.335, 0.33),
         service: srgb(0.6, 0.565, 0.52), lot: srgb(0.43, 0.42, 0.41), liner: srgb(0.74, 0.715, 0.67), track: srgb(0.58, 0.52, 0.44),
       };
       for (const k in tint) tint[k] = over(tint[k], asphaltTex.mean);
@@ -521,13 +615,23 @@
       for (const s of southStrips(pavedRing)) A.poly(s, Y.shoulder, AUV, tint.shoulder);
       { const e = eastStrip(pavedRing); if (e) A.poly(e, Y.shoulder, AUV, tint.shoulder); }
       {
-        /* the perimeter road beside the apron, its two edges read off the photo every 200 pixels */
-        const left = px([[1886, -80], [1890, 100], [1895, 300], [1898, 500], [1903, 700], [1907, 840], [1911, 1000], [1914, 1200], [1919, 1400], [1922, 1600], [1927, 1800], [1933, 2040], [1936, 2200], [1943, 2400], [1946, 2560]]);
-        const right = px([[1920, -80], [1924, 100], [1930, 300], [1934, 500], [1941, 700], [1942, 840], [1945, 1000], [1947, 1200], [1948, 1400], [1952, 1600], [1955, 1800], [1961, 2040], [1964, 2200], [1973, 2400], [1975, 2560]]);
-        const far = (p, q, d) => { const l = kit.dist(p, q); return [q[0] + ((q[0] - p[0]) / l) * d, q[1] + ((q[1] - p[1]) / l) * d]; };
-        left.unshift(far(left[1], left[0], 700)); right.unshift(far(right[1], right[0], 700));
-        left.push(far(left[left.length - 2], left[left.length - 1], 900)); right.push(far(right[right.length - 2], right[right.length - 1], 900));
-        for (let i = 0; i + 1 < left.length; i++) A.poly([left[i], right[i], right[i + 1], left[i + 1]], Y.road, AUV, tint.perimeter);
+        // Keep the service road in a single mesh through the detail
+        // boundary. Taxiway slabs sit above it at aircraft crossings.
+        const route=AUS.roads.eastService((ctx.field || AUS.field).roads);
+        if(route){
+          // Overlap the rasterized approaches by one grid cell so the
+          // road edges also meet at the angled north and south joins.
+          const surface=Geo(3), line=route.pts.slice();
+          for(const i of [0,line.length-1]){
+            const a=line[i], b=line[i===0?1:i-1];
+            const scale=1.6/kit.dist(a,b);
+            line[i]=a.map((v,k)=>v+(v-b[k])*scale);
+          }
+          const left=kit.offset(line,route.half), right=kit.offset(line,-route.half);
+          for(let i=1;i<line.length;i++)
+            surface.poly([left[i-1],right[i-1],right[i],left[i]],Y.road,AUV,tint.perimeter);
+          surface.mesh(mats.asphalt,L.pavement,'all');
+        }
         /* its link east to the taxiway, with flared corners, and the gate apron on its west side */
         A.poly(px([[1950, 1918], [1968, 1936], [2004, 1936], [2004, 1962], [1972, 1962], [1952, 1984]]), Y.lane, AUV, tint.perimeter);
         A.poly(px([[1890, 1934], [1931, 1900], [1931, 1975], [1893, 1977]]), Y.lane, AUV, tint.service);
@@ -545,13 +649,20 @@
         const lotRings = data.parking.concat(px([[1070, 250], [1235, 250], [1250, 395], [1240, 520], [1130, 525], [1065, 420]]).length ? [px([[1070, 250], [1235, 250], [1250, 395], [1240, 520], [1130, 525], [1065, 420]]), px([[1610, 365], [1740, 350], [1745, 520], [1690, 560], [1615, 545]]), px([[1340, 760], [1560, 760], [1560, 800], [1340, 800]]), px([[880, 690], [1000, 640], [1150, 600], [1290, 700], [1290, 780], [880, 780]])] : []);
         for (const ring of lotRings) A.poly(ring, Y.lot, AUV, tint.lot);
         const onApron = (p) => p[0] > 181 || kit.inside(p, apronRing);
+        // Superseded traces otherwise show pale strips next to realigned exits.
+        const replaced=new Set([3,4,8,25,36,39,40,41,58,59,61,63,80,81,82].map(i=>data.roads[i]));
         for (const r of data.roads) {
+          if(replaced.has(r))continue;
           if (r.bridge || r.layer > 0) continue;
           const main = r.kind === 'secondary' || r.kind === 'secondary_link';
           const w = main ? Math.max(2, r.lanes || 2) * 3.55 + 1.2 : r.service === 'parking_aisle' ? 6 : r.service === 'driveway' ? 4.5 : r.kind === 'unclassified' ? 7.4 : r.oneway ? 5.2 : 6.6;
           let run = [];
           const flush = () => { if (run.length > 1) A.ribbon(kit.resample(run, 6).length > 1 ? denser(run) : run, w, main ? Y.road : Y.lane, 6.2, main ? tint.main : r.service === 'parking_aisle' ? tint.lot : tint.service); run = []; };
-          for (const p of r.p) { if (onApron(p)) flush(); else run.push(p); }
+          for (const p of r.p) {
+            // The lower curb and its curved exit replace this straight map trace.
+            if (r===data.roads[49] && p[0]>-302) break;
+            if (onApron(p)) flush(); else run.push(p);
+          }
           flush();
         }
         function denser(line) { return kit.fillet(line, 5, 1.5); }
@@ -601,7 +712,8 @@
               if (Math.abs(area) < 0.02) continue;
             } else if (!kit.inside([(ua + ub) / 2, (va + vb) / 2], P)) continue;
             const ti = i - Z.i0, tj = j - Z.j0, h1 = hash(i, j, 3), h2 = hash(i, j, 8);
-            const V = ti >= 0 && tj >= 0 && ti < Z.ni && tj < Z.nj ? (Z.t.charCodeAt(tj * Z.ni + ti) - 40) * 2 + 90 : 134 + (hash(i >> 1, Math.floor(j / 7), 21) - 0.5) * 44 + (hash(Math.floor(i / 5), j, 22) - 0.5) * 22 + (h1 - 0.5) * 10;
+            const sample = ti >= 0 && tj >= 0 && ti < Z.ni && tj < Z.nj ? (Z.t.charCodeAt(tj * Z.ni + ti) - 40) * 2 + 90 : 134 + (hash(i >> 1, Math.floor(j / 7), 21) - 0.5) * 44 + (hash(Math.floor(i / 5), j, 22) - 0.5) * 22 + (h1 - 0.5) * 10;
+            const V=cu>200 && cu<395 && cv>60 ? 144+(sample-136)*0.34 : sample;
             const cell = (h1 * 16) | 0, turn = (h2 * 8) | 0, cx = cell % 4, cy = cell >> 2, c = slabColor(V, hash(i, j, 5));
             S.poly(shape.map((q) => toXZ(q[0], q[1])), y, (x, z) => { let a = clamp((x * ca - z * sa - cu) / Z.pu, 0, 1), b = clamp((x * sa + z * ca - cv) / Z.pv, 0, 1); if (turn & 1) a = 1 - a; if (turn & 2) b = 1 - b; if (turn & 4) { const t = a; a = b; b = t; } return [(cx + a) / 4, 1 - (cy + b) / 4]; }, c);
           }
@@ -725,12 +837,22 @@
           }
           for (const p of pts) { const ring = []; for (let k = 0; k < 8; k++) ring.push([p[0] + Math.cos((k / 8) * 6.2832) * (w / 2) * 1.04, p[1] + Math.sin((k / 8) * 6.2832) * (w / 2) * 1.04]); out.push(mk(ring, cls)); }
         };
+        // The photographed shoulder bands overlap at junctions, leaving
+        // square spurs. Use the continuous taxiway ribbons there instead.
+        const taxiShoulder=5;
+        const regularBand=b=>b.k!=='r' && (['G','H','A','B','J'].includes(b.ref) ||
+          (!b.ref && b.L.some(([x,z])=>x>-1090 && x<400 && z>243 && z<920)) ||
+          (['G1','G2','G3'].includes(b.ref) && b.L.at(-1)[1]>300));
         // measured bands: asphalt shoulders under, concrete core over
         for (const b of M2.bands) {
+          if(regularBand(b)) continue;
           const w = polyWidth(b.L, b.R), sh = b.k === 'r' ? clamp((w - 46) / 2, 0, 30) : w >= 40 ? 7.6 : w >= 34 ? 5.5 : w >= 28 ? 3.7 : 2.8;
-          asp.push(mk(b.L.concat(b.R.slice().reverse()), 1));
+          asp.push(mk(b.L.concat(b.R.slice().reverse()), b.k==='r'?1:taxiShoulder));
           if (w - 2 * sh > 8) conc.push(mk(kit.offset(b.L, -sh).concat(kit.offset(b.R, sh).reverse()), 1));
         }
+        const taxi=taxiSurfaces(F);
+        for(const ring of taxi.core) conc.push(mk(ring,2));
+        for(const ring of taxi.shoulder) asp.push(mk(ring,taxiShoulder));
         // OpenStreetMap's aprons: concrete (slab joints at 20 ft) or dark asphalt, by what the photograph shows
         F.aprons.forEach((a, i) => { const lum = M2.apronLum[i] || 130; if (lum >= 100) apr.push(mk(a.p, 1)); else asp.push(mk(a.p, 20 + Math.round(lum / 4))); });
         for (const ring of AUS.westInfill) apr.push(mk(ring, 1));
@@ -738,12 +860,15 @@
         // Air Force runway and its taxiways south of the terminal, and the stubs at the strip's north end
         const strips = [[[[-1306, -612], [-1239, 2425]], 46, true], [[[-925, 1735], [-420, 1225]], 46, true], [[[-901, 1329], [-751, 1504]], 10, false], [[[-583, 500], [-302, 743]], 18, false], [[[-465, 1211], [-200, 1472]], 12, false], [[[-1285, -482], [-1116, -376]], 44, true], [[[-1280, -225], [-1090, -30]], 40, true]];
         for (const [pts, w, c] of strips) { roadFeatures(pts, w + 4, 1, asp); if (c) roadFeatures(pts, w, 1, conc); else roadFeatures(pts, w, 1, asp); }
+        const crossing=AUS.roads.boulevardCrossings(F.roads), freeway=AUS.roads.highway(F.roads);
+        const service=AUS.roads.eastService(F.roads);
         for (const r of F.roads) {
-          if (r.bridge || r.layer > 0 || r.kind === 'footway') continue;
+          if (r===service?.south) continue;
+          if (crossing.members.has(r) || freeway.members.has(r) || freeway.frontage.has(r) || r.bridge || r.layer > 0 || r.kind === 'footway') continue;
           const drive = AUS.util.garageDrive(r);
           const cls = drive ? 2 : roadCls(r), out = cls === 2 ? aspMain : asp;
           const width = drive && r.lanes === 2 ? 8.3 : roadW(r);
-          for (const run of fieldRoadRuns(AUS.roads.path(r,F.roads))) roadFeatures(run, width, cls, out);
+          for (const run of fieldRoadRuns(r===service?.north ? service.approach : AUS.roads.path(r,F.roads))) roadFeatures(run, width, cls, out);
         }
 
         /* ---- raster ---- */
@@ -759,7 +884,7 @@
             for (let k = 0; k < xs.length - 1; k++) { w += xs[k][1]; if (w !== 0) { const xa = Math.max(0, Math.ceil(xs[k][0] - 0.5)), xb = Math.min(MS - 1, Math.floor(xs[k + 1][0] - 0.5)); for (let x = xa; x <= xb; x++) buf[y * MS + x] = val; } }
           }
         }
-        const clsRGB = (c, u, v2) => { if (c === 1) { const xz = toXZ(u, v2), v = clamp((60 + tab(T2.p, xz[0], xz[1]) * 2.4) / 255 * 0.93, 0.18, 0.72); return over(srgb(v * 1.07, v, v * 0.9), asphaltTex.mean); } if (c === 2) return tint.main; if (c === 3) return tint.service; if (c === 4) return tint.lot; const v = (((c - 20) * 4) / 255) * 1.12; return over(srgb(v * 1.06, v * 1.01, v * 0.94), asphaltTex.mean); };
+        const clsRGB = (c, u, v2) => { if(c===taxiShoulder) return tint.shoulder; if (c === 1) { const xz = toXZ(u, v2), v = clamp((60 + tab(T2.p, xz[0], xz[1]) * 2.4) / 255 * 0.93, 0.18, 0.72); return over(srgb(v * 1.07, v, v * 0.9), asphaltTex.mean); } if (c === 2) return tint.main; if (c === 3) return tint.service; if (c === 4) return tint.lot; const v = (((c - 20) * 4) / 255) * 1.12; return over(srgb(v * 1.06, v * 1.01, v * 0.94), asphaltTex.mean); };
         const fan = (geo, pts, y, color, uvf) => { const base = geo.count; for (const p of pts) { const xz = toXZ(p[0], p[1]), t = uvf(p[0], p[1], xz); geo.vert(xz[0], y, xz[1], t[0], t[1], color); } for (let k = 1; k < pts.length - 1; k++) geo.tri(base, base + k, base + k + 1); };
         const planarUV = (u, v, xz) => [xz[0] / 6.2, -xz[1] / 6.2];
 
@@ -781,7 +906,12 @@
             if (kind === 'c') {
               const gi = Math.round(cu / pitch), gj = Math.round(cv / pitch), h1 = hash(gi, gj, 3), h2 = hash(gi, gj, 8), cc = [cu + pitch / 2, cv + pitch / 2], cxz = toXZ(cc[0], cc[1]);
               const cell = (h1 * 16) | 0, turn = (h2 * 8) | 0, cx = cell % 4, cy = cell >> 2;
-              color = slabColor(slabV(cxz[0], cxz[1]) + (h1 - 0.5) * 8, hash(gi, gj, 5));
+              const tone=slabV(cxz[0],cxz[1]);
+              // Reduce the contrast caused by grass shadows sampled in
+              // the outer slabs. Retain texture and the runway rubber.
+              const taxiCell=rast===R.c && at(a0*RS+10,b0*RS+10)===2;
+              const base=taxiCell ? 144+(tone-136)*0.34 : tone;
+              color=slabColor(base+(h1-0.5)*(taxiCell?5:8),hash(gi,gj,5));
               uvf = (u, v) => { let a = clamp((u - cu) / pitch, 0, 1), b = clamp((v - cv) / pitch, 0, 1); if (turn & 1) a = 1 - a; if (turn & 2) b = 1 - b; if (turn & 4) { const t = a; a = b; b = t; } return [(cx + a) / 4, 1 - (cy + b) / 4]; };
             } else uvf = planarUV;
             let uniform = lo >= 0.999;
@@ -832,7 +962,7 @@
           const fc = mine(conc), fa = mine(apr), fs = mine(asp).concat(mine(aspLots), mine(aspMain));
           for (const f of fs) { fill(R.s, f.ring, f.cls, tu0, tv0); touched = true; }
           for (const f of fa) { fill(R.a, f.ring, 1, tu0, tv0); touched = true; }
-          for (const f of fc) { fill(R.c, f.ring, 1, tu0, tv0); touched = true; }
+          for (const f of fc) { fill(R.c, f.ring, f.cls, tu0, tv0); touched = true; }
           if (touched) {
             // aprons win over the runway-pitch slabs where they meet, so no cell is drawn twice
             for (let k = 0; k < R.a.length; k++) if (R.a[k]) R.c[k] = 0;

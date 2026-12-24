@@ -78,7 +78,7 @@
     return [e.kind,e.avg?'Average '+e.avg:[e.min,e.max].filter(Boolean).join(' to '),e.trend,e.reason,
       e.reopen?'Reopens '+e.reopen:e.end].filter(Boolean).join(' · ');
   }
-  const types={A20N:'a320',A21N:'a321',BCS3:'a223',BCS1:'a223',E75L:'e175',E75S:'e175',E70:'e175',
+  const types={A20N:'a320',A21N:'a21n',BCS3:'a223',BCS1:'a223',E75L:'e175',E75S:'e175',E70:'e175',
     E90:'e175',E95:'e175',B77W:'b772',B788:'b789',B78X:'b789',A359:'a35k',B763:'b763f'};
   const operators={SKW:'SkyWest',EDV:'Endeavor Air',ENY:'Envoy Air',JIA:'PSA Airlines',RPA:'Republic Airways',
     ASH:'Mesa Airlines',QXE:'Horizon Air',PDT:'Piedmont Airlines'};

@@ -188,7 +188,8 @@
       for (const b of F.buildings) { b.p._roof = /^(roof|carport)$/.test(b.kind); let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const q of b.p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } addTo(bGrid, x0, z0, x1, z1, b.p, CELL); }
       for (const r of F.roads) {
         if (r.bridge || r.layer > 0 || !/^(service|unclassified|residential)$/.test(r.kind) || r.service === 'parking_aisle' || r.service === 'driveway') continue;
-        for (let i = 1; i < r.p.length; i++) { const a = r.p[i - 1], b = r.p[i]; addTo(rGrid, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), [a, b, 2.6], CELL); }
+        const way=AUS.roads.path(r,F.roads);
+        for (let i = 1; i < way.length; i++) { const a = way[i - 1], b = way[i]; addTo(rGrid, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), [a, b, 2.6], CELL); }
       }
     }
     const lineDist = (q, pts) => { let m = 1e9; for (let i = 1; i < pts.length; i++) m = Math.min(m, U.segDist(q, pts[i - 1], pts[i])); return m; };
@@ -207,7 +208,8 @@
     const strip = (z) => 165.25 + 0.02 * (z + 100);        // center of the asphalt road on the apron's east edge
     const stripLane = [[strip(-178), -178], [strip(152), 152]];
     const ring = [[23.12, -201.51]].concat(D.roads[64].p.slice(1, 7), D.roads[45].p.slice(1, 21), [[-322, 96]]);
-    const east = D.roads[43].p.filter((q) => q[1] > -440 && q[1] < 320);
+    const service=F && AUS.roads.eastService(F.roads);
+    const east = service ? service.pts : D.roads[43].p.filter((q) => q[1] > -440 && q[1] < 320);
     const lanes = [[ring, 3.8], [east, 5], [stripLane, 4.95]].concat([44, 74, 76, 77, 85, 88, 89].map((i) => [D.roads[i].p, 3.6]));
 
     const rectOf = (x, z, ry, d, m) => {
@@ -457,7 +459,10 @@
     }
 
     /* ---- traffic: [route, reversed, where along it (0 to 1), speed in m/s, members] ---- */
-    const routes = { ring: U.fillet(ring, 9, 1.5), east: U.fillet(east, 14, 2) };
+    // Adjacent fillets can share a midpoint. A zero-length tangent there
+    // would kick both offset lanes sideways as the vehicles pass it.
+    const eastPath=U.fillet(east,14,2).filter((p,i,line)=>!i || U.dist(p,line[i-1])>0.01);
+    const routes = { ring: U.fillet(ring, 9, 1.5), east: eastPath };
     const units = [
       ['ring', false, 0.30, 6.2, ['tractor', 'cartB', 'cartB', 'cartC', 'cartB']],
       ['ring', false, 0.66, 7.5, ['pickup']],
@@ -466,10 +471,12 @@
       ['ring', true, 0.52, 7.2, ['van']],
       ['ring', true, 0.80, 5.6, ['tug', 'towbar']],
       ['east', false, 0.50, 9.5, ['pickupY']],
-      ['east', false, 0.86, 8.0, ['fuel']],
-      ['east', true, 0.40, 9.0, ['van']],
+      ['east', false, 0.86, 9.5, ['fuel']],
+      ['east', true, 0.40, 8.4, ['van']],
       ['east', true, 0.71, 8.4, ['pickup']],
     ];
+
+    if(service) units.push(['east',false,0.15,9.5,['van']],['east',true,0.10,8.4,['pickup']]);
 
     /* ---- the roads: traffic and parked vehicles on the airside service roads, the landside roads and the lots ---- */
     const traffic = [];
@@ -477,20 +484,42 @@
       const zoneOf = AUS.zoneOf, rr = rnd2, pick = (a) => a[Math.floor(rr() * a.length)];
       const kinds = /^(service|unclassified|residential|secondary|secondary_link|tertiary|tertiary_link|trunk|trunk_link)$/;
       /* road class and the width the ground piece paints for it (pieces/ground.js, landside roads by class) */
+      const crossing=AUS.roads.boulevardCrossings(F.roads), freeway=AUS.roads.highway(F.roads);
       const roadInfo = (r) => {
         if (r.bridge || r.layer > 0 || !kinds.test(r.kind) || /^(parking_aisle|driveway|drive-through|alley)$/.test(r.service)) return null;
+        if(freeway.frontage.has(r) && r.oneway){
+          const lanes=r.lanes||1;
+          return {w:AUS.roads.width(r),lanes,oneway:true,sig:'frontage-'+lanes};
+        }
+        if(r===F.roads[571]) return {w:6.5,lanes:1,oneway:true,sig:'hotel-exit'};
         const main = r.kind === 'secondary' || r.kind === 'secondary_link' || (r.lanes === 2 && AUS.util.garageDrive(r)), lanes = main ? Math.max(2, r.lanes || 2) : 1;
         const w = main ? lanes * 3.55 + 1.2 : r.kind === 'unclassified' ? 7.4 : r.oneway ? 5.2 : 6.6;
         return { w, lanes, oneway: !!r.oneway, sig: (main ? 'm' : 's') + (r.oneway ? 1 : 0) + lanes + Math.round(w) };
       };
       const aw = (r) => (r.kind === 'service' && r.service === 'parking_aisle' ? 6 : r.service === 'driveway' ? 4.5 : (roadInfo(r) || { w: 5 }).w);
       // 1. split the roads at the zone edges, resample to 3 m and join end to end into chains of one class
+      // The scenery boundary at the west gates cuts straight across the
+      // apron. Test the whole drive against the actual apron footprints,
+      // including the infill at the new stands, even when a gate is empty.
+      const aprons=F.aprons.map(a=>a.p).concat(AUS.westInfill).map(ring=>{
+        const xs=ring.map(q=>q[0]), zs=ring.map(q=>q[1]);
+        return {ring,x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs)};
+      });
+      const nearApron=([x,z],gap)=>aprons.some(a=>
+        x>a.x0-gap && x<a.x1+gap && z>a.z0-gap && z<a.z1+gap &&
+        (U.inside([x,z],a.ring) || polyDist([x,z],a.ring)<gap));
       const segs = [];
       for (const r of F.roads) {
+        // The raised ramp and its exit are driven at deck height in context.
+        if(r===F.roads[332] || r===F.roads[807]) continue;
+        if(AUS.pieces.context?.parking.drives.some(id=>r===F.roads[id])) continue;
+        if(r===F.roads[2080]) continue; // restricted west service drive beside the ramp
+        if(r===service?.south || AUS.pieces.context?.lowerRoads.some(id=>r===F.roads[id])) continue;
+        if(crossing.members.has(r) || freeway.members.has(r) || freeway.tails.has(r)) continue; // carried by the sloped lanes in context.js
         const info = roadInfo(r); if (!info) continue;
         let run = [];
         const flush = () => { if (run.length > 1 && U.length(run) > 20) segs.push(Object.assign({ pts: U.resample(run, 3), used: false }, info)); run = []; };
-        for (const q of AUS.roads.path(r,F.roads)) { const z = zoneOf(q[0], q[1]); if (z === 'airside' || z === 'landside') run.push(q); else flush(); }
+        for (const q of r===service?.north ? service.approach : AUS.roads.path(r,F.roads)) { const z = zoneOf(q[0], q[1]); if (z === 'airside' || z === 'landside' || freeway.frontage.has(r)) run.push(q); else flush(); }
         flush();
       }
       const key = (q) => q[0].toFixed(1) + ',' + q[1].toFixed(1), starts = new Map(), ends = new Map();
@@ -540,7 +569,11 @@
         let cur = [];
         const margin = 2.4 + ch.info.w / 2 * 0.5;
         const close = () => { if (cur.length > 40) runs.push({ pts: cur, info: ch.info }); cur = []; };
-        for (const q of ch.pts) { if (blocked(q, margin)) close(); else cur.push(q); }
+        for (const q of ch.pts) {
+          // Allow for lane offset, vehicle overhang and the 3 m sample interval.
+          if (blocked(q, margin) || (zoneOf(...q)==='landside' && nearApron(q,ch.info.w/2+5))) close();
+          else cur.push(q);
+        }
         close();
       }
       // 3. traffic, one lane at a time so that everything on a lane keeps one speed and never overtakes
@@ -559,7 +592,10 @@
         else { lanesList.push([false, -(info.w / 4) - (info.lanes > 2 ? 1.8 : 0)], [true, -(info.w / 4) - (info.lanes > 2 ? 1.8 : 0)]); }
         for (const [rev, off] of lanesList) {
           if (budget[zone] <= 0) break;
-          const base = rev ? run.pts.slice().reverse() : run.pts, path = U.offset(base, off), len = U.length(path);
+          const base = rev ? run.pts.slice().reverse() : run.pts, path = info.oneway ? U.offset(base,off) : AUS.roads.surfaceLane(base,off,F.roads), len = U.length(path);
+          // A merged chain can start on a service road outside the public
+          // zone. Check its offset lane before assigning any passenger cars.
+          if(zone==='landside' && path.some(q=>nearApron(q,5))) continue;
           const speed = zone === 'landside' ? (info.main ? 10 + rr() * 5 : 6.5 + rr() * 2) : 5.5 + rr() * 3, tail = 40;
           for (let i = 0; i < perLane; i++) {
             const type = pick(zone === 'landside' ? LAND : AIR), members = [];
@@ -571,7 +607,8 @@
           }
         }
       }
-      // 5. cars in the lots: stalls either side of each parking aisle, a share of them filled
+      // Landside owns all public parking, including its painted bays.
+      // Keep this equipment layer in the airside lots on every board reload.
       const lots = F.parking.map((l) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const q of l.p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } return { ring: l.p, x0, x1, z0, z1 }; });
       const roadG = new Map();
       F.roads.forEach((r, ri) => { if (r.kind === 'footway' || r.kind === 'path' || r.bridge || r.layer > 0) return; const w = aw(r) / 2; for (let i = 1; i < r.p.length; i++) { const a = r.p[i - 1], b = r.p[i]; addTo(roadG, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), [a, b, w, ri], 50); } });
@@ -579,7 +616,7 @@
       F.roads.forEach((r, ri) => {
         if (r.service !== 'parking_aisle' || r.bridge || r.layer > 0) return;
         const m = r.p[Math.floor(r.p.length / 2)], z = zoneOf(m[0], m[1]);
-        if (z !== 'landside' && z !== 'airside') return;
+        if (z !== 'airside') return;
         const pts = U.resample(r.p, 2.8);
         for (let i = 1; i < pts.length - 1; i++) {
           const dr = dirOf(pts[i - 1], pts[i + 1]), n = [dr[1], -dr[0]];
@@ -592,15 +629,16 @@
       });
       cands.sort((a, b) => a.k - b.k);
       let cars = 0;
-      const CAP = 1400, dc = dims('sedan');
+      // Keep the former airside share of the field-wide vehicle budget.
+      const CAP = 150;
       for (const cd of cands) {
         if (cars >= CAP) break;
         const [x, z] = cd.c, lot = lots.find((l) => x > l.x0 && x < l.x1 && z > l.z0 && z < l.z1 && U.inside(cd.c, l.ring));
-        if (!lot || zoneOf(x, z) === 'slice') continue;
+        if (!lot || zoneOf(x, z) !== 'airside') continue;
         const type = rr() < 0.62 ? 'sedan' : 'suv', d = dims(type), R = rectOf(x, z, cd.ry, d, 0.25);
         let bad = false;
         for (const q of R.c.concat([cd.c])) {
-          if (!U.inside(q, lot.ring)) { bad = true; break; }
+          if (zoneOf(...q)!=='airside' || !U.inside(q, lot.ring)) { bad = true; break; }
           for (const poly of nearOf(bGrid, q[0], q[1], 2, CELL)) if (!poly._roof && (U.inside(q, poly) || polyDist(q, poly) < 0.6)) { bad = true; break; }
           if (bad) break;
           for (const sg of nearOf(roadG, q[0], q[1], 8, 50)) if (sg[3] !== cd.ri && U.segDist(q, sg[0], sg[1]) < sg[2] + 0.4) { bad = true; break; }
@@ -1336,7 +1374,7 @@
     const movers = [];
     for (const [routeName, reversed, where, speed, members] of plan.units) {
       const center = reversed ? plan.routes[routeName].slice().reverse() : plan.routes[routeName];
-      const path = kit.offset(center, routeName === 'east' ? -2.3 : -1.9), len = kit.length(path);
+      const path = kit.offset(center, -1.9), len = kit.length(path);
       let back = 0;
       const parts = members.map((type, i) => {
         if (i) back += HITCH[members[i - 1]][1] + HITCH[type][0] + 0.06;

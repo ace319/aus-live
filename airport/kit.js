@@ -87,7 +87,9 @@
 
   // The east apron uses explicit stand indices from data.stands, even for
   // gates left empty in the simulation. West stands follow the bridge lines.
-  AUS.gateStands = {2:5, 3:19, 5:6, 6:16, 7:14, 8:10, 9:13, 10:11, 11:15, 12:1, 14:3, 15:4};
+  // Gate 4 approaches from the southeast. The nearest line to the old
+  // bridge endpoint is an alternate lead-in that runs under Gate 2's cab.
+  AUS.gateStands = {2:5, 3:19, 4:8, 5:6, 6:16, 7:14, 8:10, 9:13, 10:11, 11:15, 12:1, 14:3, 15:4};
   // Approximate west-gate geometry traced from Austin Airport Map.pdf.
   // Each row gives the field stand index, wall, cab pivot, stand centre at
   // the door, taxiway join, and optional elbow at the end of a fixed link.
@@ -119,6 +121,14 @@
     const field = AUS.field;
     const stands = field.stands.slice(), bridges = field.bridges.slice();
     const gates = field.gates.map(g => {
+      if (g.ref==='4') {
+        // Keep the terminal portal fixed. Align the bridge with the door
+        // beside the stop at the inner end of the southeast stand line.
+        const i=bridges.findIndex(path=>[path[0],path.at(-1)].some(p=>Math.hypot(p[0]-g.p[0],p[1]-g.p[1])<1));
+        if(i<0) throw Error('Missing bridge at gate 4');
+        bridges[i]=[g.p,[-5.7,-7],[19.2,10],[21.8,8.2]];
+        return g;
+      }
       const row = westGates[g.ref];
       if (!row) return g;
       const [index,wall,cab,centre,join,elbow] = row;
@@ -431,7 +441,7 @@
       if (row.gate) {
         const gate = gates.find((g) => g.ref === row.gate);
         if (!gate?.bridge) continue; // Gate 13 uses bus boarding.
-        const st = typeof row.stand === 'number' ? D.stands[row.stand] : gate.fieldStand || lineFor(gate.bridge);
+        const st = typeof row.stand === 'number' ? D.stands[row.stand] : D.stands[AUS.gateStands[gate.ref]] || gate.fieldStand || lineFor(gate.bridge);
         if (!st) continue;
         const a = st.p[0], b = st.p[st.p.length - 1], lineNose = polyDist(a) < polyDist(b) ? a : b, tail = lineNose === a ? b : a;
         const L = dist(lineNose, tail), u = [(lineNose[0] - tail[0]) / L, (lineNose[1] - tail[1]) / L];

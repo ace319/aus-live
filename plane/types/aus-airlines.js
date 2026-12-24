@@ -51,6 +51,17 @@
   for (const t of ['b738','b739','b38m','a319']) fleet[t].liveries.united = fleet.a320.liveries.united;
   for (const t of ['b738','b38m']) fleet[t].liveries.american = fleet.a320.liveries.american;
 
+  // The neo uses the A321 fuselage with larger, higher-mounted nacelles
+  // and the overwing exits of the cabin-flex layout.
+  const neo=window.Aircraft.clone(fleet.a321);
+  neo.name='Airbus A321neo';
+  neo.registration='';
+  neo.engines=neo.engines.map(e=>({...e,s:e.s-0.48,y:e.y+0.16,d:2.57,len:3.84}));
+  neo.doors.splice(1,1);
+  neo.exits=fleet.a320.exits.map(exit=>({...exit,s:exit.s+4.27}));
+  neo.liveries.united=fleet.a320.liveries.united;
+  fleet.a21n=neo;
+
   const white = '#fbfcfd', navy = '#08254a', teal = '#00a2a1', red = '#e41935';
   // Draw on the swept fin in side elevation so circular emblems remain round.
   const ref = [{s:0, y:0, c:0.82}, {s:0.8, y:1, c:0.25}];
@@ -73,7 +84,7 @@
     return { poly, oval, rays, maple, stripe:p.polyN };
   }
   function paint(id, types, cfg) {
-    const { color, name } = airlines[id];
+    const { color, name } = airlines[id] || cfg;
     const livery = {
       label:name, base:cfg.base || white, dorsal:cfg.tail || color,
       cowl:cfg.engines || color, winglet:cfg.tip || cfg.tail || color, belly:cfg.belly || '#c9cdd2',
@@ -101,6 +112,21 @@
     };
     for (const type of types) fleet[type].liveries[id] = livery;
   }
+
+  // Show the operating airline when no reliable partner code is available.
+  paint('skywest',['e175','crj7','crj9'],{
+    name:'SkyWest Airlines',color:'#173867',title:['SKYWEST',0.63,1.28,8.7,0.83],
+    tail:'#173867',engines:'#fafbfc',belly:'#bcc9d7',
+    draw({poly}) {
+      poly('#e8f1ff',[[0.22,0.2],[0.91,0.93],[0.76,0.42],[0.47,0.23]]);
+      poly('#61a4cd',[[0.36,0.11],[0.76,0.34],[0.66,0.13]]);
+    }
+  });
+  const e170=stretch(stretch(fleet.e175,10,-0.9),21,-0.88);
+  e170.name='Embraer E170';
+  e170.registration='';
+  e170.liveries={american:fleet.crj9.liveries.american,house:fleet.e175.liveries.house};
+  fleet.e170=e170;
 
   paint('alaska',['b738','b739','b39m'],{
     title:['Alaska',1.52,1.9,10.8,0], font:'Georgia, serif', italic:true, tail:'#003658', engines:'#f5f9fc',

@@ -13,7 +13,8 @@ test('both terminal carriageways use a single continuous deck at the departures 
   const { pts, widths, tops } = roadProfile(util, false);
   const at = x => pts.findIndex(p => p[0] >= x);
   for (let i = at(-580); i <= at(-273); i++) {
-    assert.equal(tops[i], 5.85);
+    const raised=pieces.context.parking.crossings.some(k=>Math.abs(k-i)<=1);
+    assert.equal(tops[i], raised ? 6 : 5.85);
     assert.equal(widths[i], 19);
     assert.ok(pts[i][0] > pts[i-1][0]);
   }
@@ -100,7 +101,7 @@ test('sign posts also clear the garage slip roads and both west garage drives ha
 test('both exit roads and the garage approach have edge lines and broken white lane markings',()=>{
   const sections=window.AUS.roads.sections(field.roads);
   const paint=pieces.landside.roadPaint(field.roads,sections);
-  for (const i of [807,1417,1405,238,239]) {
+  for (const i of [806,807,1400,1417,1405,238,239]) {
     const r=field.roads[i], section=sections.find(s=>s.road===r);
     const strokes=paint.filter(s=>s.road===r);
     const offsets=strokes.map(({corners:[a,b]})=>{
@@ -203,10 +204,13 @@ test('the two carriageways stay separated through the garage lane addition and t
   }
 });
 
-test('departures traffic travels along both through lanes, up the ramp and back to street level', () => {
+test('departures traffic follows the ramp, upper curb and exit back to street level', () => {
   const lanes = pieces.context.terminalTraffic(util,field.roads);
   const deck=roadProfile(util,false);
-  for (const lane of lanes.slice(0,2)) {
+  const upper=lanes.filter(l=>l.departure);
+  assert.ok(upper.some(l=>l.departure==='through'));
+  assert.equal(upper.filter(l=>l.departure==='dropoff').length,16);
+  for (const lane of upper) {
     assert.equal(lane.pose(0)[1],0.015);
     assert.equal(lane.pose(lane.length)[1],0.015);
     let curbSamples=0;
@@ -217,12 +221,387 @@ test('departures traffic travels along both through lanes, up the ramp and back 
       if (x < -550 || x > -300) continue;
       const k=deck.pts.findIndex(p=>p[0]>=x);
       const offset = util.segDist([x,z],deck.pts[k-1],deck.pts[k]);
-      assert.ok(offset>2.3 && offset<2.5);
-      assert.equal(y,5.85);
-      assert.ok(Math.cos(yaw)>0.99);
+      const turning=lane.departure==='dropoff' && Math.abs(d-lane.goal)<31;
+      assert.ok(offset>2.3 && offset<(turning?7.15:2.5));
+      assert.ok((z<deck.pts[k][1])===(lane.departure==='through'));
+      const crossing=pieces.context.parking.crossings.find(i=>Math.abs(deck.pts[i][0]-x)<6.2);
+      if(crossing===undefined)assert.equal(y,5.85);
+      else{
+        assert.ok(y>=5.85 && y<=6);
+        if(Math.abs(deck.pts[crossing][0]-x)<2.7)assert.equal(y,6);
+      }
+      assert.ok(Math.cos(yaw)>(turning?0.96:0.99));
       assert.ok(lane.pose(d+lane.speed)[0]>x+5);
       curbSamples++;
     }
     assert.ok(curbSamples>=245);
+  }
+});
+
+test('Presidential Boulevard carries three through lanes and two slip lanes over Employee Avenue',()=>{
+  const crossing=window.AUS.roads.boulevardCrossings(field.roads);
+  const [span,...approaches]=crossing.runs.slice(0,4);
+  assert.equal(span.lanes,5);
+  assert.equal(crossing.members.size,13);
+  assert.deepEqual(approaches.map(r=>r.lanes),[1,3,1]);
+  assert.equal(window.AUS.roads.sections(field.roads).some(r=>crossing.members.has(r.road)),false);
+  for(const r of approaches){
+    const last=r.pts.length-1;
+    assert.equal(r.tops[0],0.018);
+    assert.equal(r.tops[last],span.tops[0]);
+    for(const side of [-1,1]){
+      const p=r.xy(last,r.edge(last,side));
+      const q=span.xy(0,2*3.55*r.side+r.edge(last,side));
+      assert.ok(util.dist(p,q)<1e-6);
+    }
+  }
+  const lower=field.roads[2536];
+  assert.equal(lower.name,'Employee Avenue');
+  assert.ok(!crossing.members.has(lower));
+  for(let i=0;i<span.pts.length;i++){
+    for(let off=-9;off<=9;off++){
+      if(util.segDist(span.xy(i,off),...lower.p)>4.2) continue;
+      assert.ok(span.stations[i]>-19 && span.stations[i]<19);
+      assert.ok(span.tops[i]-1.05>5);
+    }
+  }
+});
+
+test('all five vehicle paths follow the bridge grade and keep separate lanes',()=>{
+  const traffic=window.AUS.roads.boulevardCrossings(field.roads).traffic.slice(0,5);
+  assert.equal(traffic.length,5);
+  for(const [i,points] of traffic.entries()){
+    assert.equal(points[0][2],0.018);
+    assert.equal(points.at(-1)[2],0.018);
+    assert.ok(Math.max(...points.map(p=>p[2]))>6);
+    const other=traffic[i-1];
+    for(let k=1;k<points.length;k++){
+      const p=points[k],q=points[k-1], distance=util.dist(p,q);
+      assert.ok(distance>0 && distance<3.5);
+      assert.ok(Math.abs(p[2]-q[2])/distance<0.08);
+      if(other) for(let j=1;j<other.length;j++)
+        assert.ok(util.segDist(p,other[j-1],other[j])>3.4);
+    }
+  }
+});
+
+test('both Presidential Boulevard decks leave Hotel Drive open underneath',()=>{
+  const {roads}=window.AUS;
+  const {members,runs}=roads.boulevardCrossings(field.roads);
+  const lower=roads.sections(field.roads).filter(r=>[field.roads[283],field.roads[2590]].includes(r.road));
+  assert.equal(lower.length,2);
+  assert.ok(lower.every(r=>!members.has(r.road)));
+  const decks=runs.filter(r=>r.open && r.lanes===3);
+  assert.equal(decks.length,2);
+  for(const r of decks){
+    const [first,last]=r.open;
+    assert.ok(util.dist(r.pts[first],r.pts[last])>26);
+    let crossings=0;
+    for(let i=0;i<r.pts.length;i++){
+      for(const side of [-1,0,1]){
+        const p=r.xy(i,r.edge(i,1)*side);
+        const overRoad=lower.some(l=>l.pts.some((q,k)=>k && util.segDist(p,l.pts[k-1],q)<l.widths[k]+1));
+        if(!overRoad) continue;
+        crossings++;
+        assert.ok(i>first && i<last,'support inside the lower carriageway');
+        assert.ok(r.tops[i]-1.05>5,'clearance below the girders');
+      }
+    }
+    assert.ok(crossings>8);
+  }
+});
+
+test('all six Hotel Drive overpass lanes carry moving vehicles continuously across the deck',()=>{
+  const {roads}=window.AUS, network=roads.boulevardCrossings(field.roads);
+  const routes=pieces.context.terminalTraffic(util,field.roads).slice(-network.traffic.length);
+  assert.equal(routes.length,8);
+  for(const i of [1,2,3,5,6,7]){
+    const route=routes[i];
+    const deck=network.runs.find(r=>r.road===field.roads[i<5?138:137]);
+    const offset=((i<5?i-1:i-5)-1)*3.55;
+    let d=0;
+    for(let k=0;k<deck.pts.length;k++){
+      const p=deck.xy(k,offset);
+      if(k) d+=util.dist(p,deck.xy(k-1,offset));
+      const [x,y,z,yaw,pitch]=route.pose(d);
+      assert.ok(util.dist([x,z],p)<1e-5);
+      assert.ok(Math.abs(y-deck.tops[k])<1e-5);
+      assert.ok(Math.abs(pitch)<0.085 && Number.isFinite(yaw));
+    }
+    assert.ok(route.pose(0)[1]<0.03 && route.pose(route.length)[1]<0.03);
+  }
+  const slip=roads.path(field.roads[571],field.roads);
+  for(const p of network.traffic[1]) for(let i=1;i<slip.length;i++)
+    assert.ok(util.segDist(p,slip[i-1],slip[i])>3.45,'exit crosses the elevated lanes');
+});
+
+test('Hotel Drive vehicles remain inside the opposing through lanes at the turn pocket',()=>{
+  const {roads}=window.AUS;
+  const r=roads.sections(field.roads).find(s=>s.road===field.roads[2590]);
+  assert.ok(r.turn.includes(1));
+  for(const side of [1,-1]){
+    const lane=roads.surfaceLane(side===1?r.pts.slice().reverse():r.pts,-1.85,field.roads);
+    if(side===1) lane.reverse();
+    lane.forEach((p,i)=>{
+      const offset=util.dist(r.pts[i],p);
+      assert.ok(offset-1.6*r.turn[i]>1.5 && r.widths[i]-offset>2);
+    });
+  }
+});
+
+test('SH 71 carries six traffic lanes continuously over both interchanges',()=>{
+  const {runs,traffic}=window.AUS.roads.highway(field.roads);
+  assert.equal(runs.length,2);
+  assert.equal(traffic.length,6);
+  for(const [direction,r] of runs.entries()){
+    assert.ok(r.stations.at(-1)>1500);
+    assert.ok(r.pts.some(([x])=>x>450) && r.pts.some(([,z])=>z< -1500));
+    assert.equal(r.spans.length,2);
+    for(let i=0;i<r.pts.length;i++){
+      if(i){
+        const step=util.dist(r.pts[i],r.pts[i-1]);
+        assert.ok(step<=4.01);
+        assert.ok(Math.abs(r.tops[i]-r.tops[i-1])<=step*0.065);
+      }
+      for(const l of [0,1,2]){
+        const off=(l-1)*3.55;
+        assert.deepEqual(traffic[3*direction+l][i],[...r.xy(i,off),r.tops[i]]);
+        assert.ok(off-1.3>r.edge(i,-1) && off+1.3<r.edge(i,1));
+      }
+    }
+  }
+});
+
+test('SH 71 bridge ends clear the lower streets at Presidential and Spirit of Texas',()=>{
+  const api=window.AUS.roads;
+  for(const r of api.highway(field.roads).runs){
+    for(const [a,b] of r.spans){
+      const streets=r.pts[a][0]>0 ? [164,467,1085,1406,1437,1512,1465,1532,1718] :
+        [74,896,895,107,108,1434,1439,2532,1517];
+      for(let i=a;i<=b;i++) assert.ok(r.tops[i]-1.05>5.3);
+      for(const i of [a,b]){
+        for(let off=r.edge(i,-1);off<=r.edge(i,1);off+=0.5){
+          const p=r.xy(i,off);
+          for(const id of streets){
+            const road=field.roads[id];
+            for(let k=1;k<road.p.length;k++)
+              assert.ok(util.segDist(p,road.p[k-1],road.p[k])>api.width(road)/2+1,'abutment at road '+id);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('SH 71 frontage roads share pavement edges at lane changes and across tile boundaries',()=>{
+  const runs=window.AUS.roads.sections(field.roads);
+  const find=id=>runs.find(r=>r.road===field.roads[id]);
+  for(const road of field.roads.filter(r=>r.name==='East State Highway 71 Service Road'))
+    assert.ok(runs.some(r=>r.road===road));
+  for(const [a,b] of [[10,804],[804,1436],[1436,1437],[1437,1406],[1512,1511],[1511,109],[9,499],[1434,1513],[1513,1435]]){
+    const from=find(a), to=find(b);
+    for(const side of [-1,1]){
+      const end=from.xy(from.pts.length-1,side*from.widths.at(-1)), start=to.xy(0,side*to.widths[0]);
+      assert.ok(util.dist(end,start)<0.01,'seam '+a+' to '+b);
+    }
+  }
+});
+
+test('arrivals pavement meets the curb and the bypass with clear, marked lanes',()=>{
+  const roads=field.roads, runs=window.AUS.roads.sections(roads);
+  const find=id=>runs.find(r=>r.road===roads[id]);
+  const exit=find(1400), bypass=find(806), link=find(399);
+  const last=exit.pts.length-1, join=bypass.pts.findIndex(p=>util.dist(p,exit.pts[last])<0.01);
+  assert.ok(join>0);
+  for(const side of [-1,1]){
+    const start=exit.xy(0,side*exit.widths[0]);
+    assert.ok(exit.pavement.some(p=>util.dist(p,start)<0.01));
+    const end=exit.xy(last,side*exit.widths[last]);
+    assert.ok(util.dist(end,bypass.xy(join,side*bypass.widths[join]))<0.01);
+  }
+  const paint=pieces.landside.roadPaint(roads,runs);
+  assert.equal(link.lanes,1);
+  for(const yellow of [true,false])
+    assert.ok(paint.filter(s=>s.road===link.road && s.yellow===yellow).length>20);
+  const {deck,piers,exitStart}=pieces.context.arrivalProfile(util,roads);
+  for(const i of piers.filter(i=>i>=exitStart && deck.pts[i][0]<-250)){
+    const off=pieces.context.outerPier(deck.pts[i][0],deck.widths[i]);
+    const column=util.offset(deck.pts,off)[i];
+    for(const {road,corners} of paint){
+      if(road!==exit.road && road!==bypass.road) continue;
+      for(let j=0;j<4;j++)
+        assert.ok(util.segDist(column,corners[j],corners[(j+1)%4])>1,'stripe at pier '+i);
+    }
+  }
+});
+
+test('arrivals traffic stays at street level, clears supports and reaches the exit',()=>{
+  const model=pieces.context;
+  const {deck,piers,stops}=model.arrivalProfile(util,field.roads);
+  assert.equal(stops.length,12);
+  const columns=piers.flatMap(i=>[-deck.widths[i]/2-1,model.outerPier(deck.pts[i][0],deck.widths[i])]
+    .map(off=>util.offset(deck.pts,off)[i]));
+  const routes=model.terminalTraffic(util,field.roads).filter(r=>r.arrival);
+  assert.ok(routes.some(r=>r.arrival==='through'));
+  for(const route of routes){
+    assert.ok(route.pose(0)[0]<-750 && route.pose(route.length)[0]>-100);
+    for(let d=0;d<route.length;d+=0.5){
+      const [x,y,z,yaw]=route.pose(d);
+      assert.ok(y>=0 && y<0.1 && Math.cos(yaw)>0);
+      if(x< -690 || x> -210) continue;
+      for(const p of columns){
+        if(Math.abs(p[0]-x)>6) continue;
+        // A long car including mirrors, plus the radius of a concrete pier.
+        const dx=p[0]-x, dz=p[1]-z;
+        const along=Math.abs(dx*Math.cos(yaw)-dz*Math.sin(yaw));
+        const across=Math.abs(dx*Math.sin(yaw)+dz*Math.cos(yaw));
+        assert.ok(along>3.65 || across>1.85,'column at '+p+' on lane '+x+','+z);
+      }
+    }
+  }
+});
+
+for(const kind of ['pickup','dropoff']) test(kind+' cars pull over, dwell, merge and maintain space for an entire cycle',()=>{
+  const routes=pieces.context.terminalTraffic(util,field.roads).filter(r=>r.arrival===kind || r.departure===kind);
+  assert.ok(routes.length>0);
+  const period=routes[0].period;
+  const {deck}=pieces.context.arrivalProfile(util,field.roads);
+  for(const r of routes){
+    const [x,y,z]=r.pose(r.goal);
+    if(kind==='dropoff'){
+      assert.equal(y,5.85);
+      assert.ok(Math.abs(x-pieces.context.dropoffs[r.zone].x)<6.3);
+    }
+    const offset=Math.min(...deck.pts.slice(1).map((p,i)=>util.segDist([x,z],deck.pts[i],p)));
+    assert.ok(offset>6.8 && offset<7.4);
+    let stationary=0, prev=0;
+    for(let t=0;t<period;t+=0.25){
+      const d=r.distance(t);
+      assert.ok(d>=prev && d-prev<1.5);
+      if(d===r.goal) stationary+=0.25;
+      prev=d;
+    }
+    assert.ok(stationary>=8 && stationary<=10);
+    assert.ok(Math.abs(r.distance(period)-r.length)<0.001);
+  }
+  for(let t=0;t<period;t+=0.25){
+    const cars=routes.map(r=>r.pose(r.distance((r.start+t)%period)));
+    for(const [i,[x,,z]] of cars.entries()){
+      for(let j=0;j<i;j++) assert.ok(Math.hypot(cars[j][0]-x,cars[j][2]-z)>7);
+    }
+  }
+});
+
+test('public traffic stays clear of aircraft aprons even when stands are empty',async()=>{
+  await import('../airport/pieces/vehicles.js');
+  const aprons=field.aprons.map(a=>a.p).concat(window.AUS.westInfill);
+  const clear=p=>assert.ok(!aprons.some(ring=>util.inside(p,ring)),'passenger car on apron at '+p);
+  // Road 47 crosses the stand leads near Gate 27 inside the scenery rectangle.
+  assert.equal(zoneOf(-711,-109),'landside');
+  assert.ok(aprons.some(r=>util.inside([-711,-109],r)));
+  const {traffic,items}=pieces.vehicles.layout([],[],window.AUS.data,util,field);
+  for(const car of items.filter(r=>r.group==='lot'))
+    assert.equal(zoneOf(car.x,car.z),'airside','duplicate parking layer in public lots');
+  const paths=new Set(traffic.filter(t=>t.zone==='landside').map(t=>t.path));
+  assert.ok(paths.size>0);
+  for(const path of paths) for(const p of util.resample(path,1)) clear(p);
+  for(const lane of pieces.context.terminalTraffic(util,field.roads)){
+    for(let d=0;d<lane.length;d++){
+      const [x,,z]=lane.pose(d);
+      clear([x,z]);
+    }
+  }
+});
+
+test('the east surface lot has a paved footprint under every marked stall',()=>{
+  const {parking,parkingPlan}=pieces.context;
+  const {stalls}=parkingPlan(util,field.roads);
+  assert.equal(stalls.length,42);
+  for(const [i,s] of stalls.entries()){
+    for(const corner of s.quad)assert.ok(util.inside(corner,parking.lot));
+    assert.ok(util.dist(s.quad[0],s.quad[1])>=2.99);
+    assert.ok(util.dist(s.quad[0],s.quad[3])>=5.89);
+    for(const other of stalls.slice(i+1))assert.ok(util.dist(s.p,other.p)>2.95);
+  }
+});
+
+test('the covered links join Blue to Red and two raised crossings reach departures',()=>{
+  const {parking,parkingPlan,dropoffs}=pieces.context;
+  const {crossings,passage,redBack,blueFront}=parkingPlan(util,field.roads);
+  const deck=roadProfile(util,false);
+  assert.equal(crossings.length,2);
+  for(const {x,z,i,from,to} of crossings){
+    assert.ok(Math.abs(z-to-9.5)<0.1);
+    assert.ok((2*parking.red-deck.tops[i])/(to-from)<0.025);
+    assert.ok(passage('Red',[x,from]));
+    assert.equal(deck.tops[i],6);
+    for(const zone of dropoffs)assert.ok(Math.abs(zone.x-x)>13);
+  }
+  for(const x of parking.blueWalks){
+    assert.ok(passage('Blue',[x,blueFront(x)]));
+    assert.ok(passage('Red',[x,redBack(x)]));
+    assert.ok((2*parking.blue-2*parking.red)/(redBack(x)-blueFront(x))<0.05);
+  }
+});
+
+test('garage routes follow their ramps and clear the garage entrances',()=>{
+  const {parking,parkingPlan,terminalTraffic}=pieces.context;
+  const {paths,passage}=parkingPlan(util,field.roads);
+  const routes=terminalTraffic(util,field.roads).filter(r=>r.garage);
+  assert.deepEqual(routes.map(r=>r.garage),['Red','Blue entry','Blue exit']);
+  for(const path of paths){
+    const key=path.name.startsWith('Red')?'Red':'Blue';
+    const ring=field.buildings.find(b=>b.name?.endsWith(key+' Garage')).p;
+    for(const [i,p] of path.pts.entries()){
+      if(util.inside(p,ring))assert.ok(passage(key,p,0.6),path.name+' at '+p);
+      if(!i) continue;
+      const step=util.dist(p,path.pts[i-1]);
+      assert.ok(step>0 && step<1.6);
+      assert.ok(Math.abs(path.tops[i]-path.tops[i-1])<step*0.12);
+    }
+  }
+  for(const l of routes){
+    const target=l.garage==='Red'?parking.red:l.garage==='Blue entry'?0:parking.blue;
+    let peak=0;
+    for(let d=0;d<l.length;d+=0.5){
+      const [x,y,z,angle,pitch]=l.pose(d);
+      assert.ok([x,y,z,angle,pitch].every(Number.isFinite));
+      assert.ok(Math.abs(pitch)<0.12);
+      peak=Math.max(peak,y);
+    }
+    assert.ok(Math.abs(peak-target)<0.05);
+    assert.ok(l.pose(l.length)[1]<0.05);
+  }
+});
+
+test('garage exits join the nearest through lanes and the parking roads reach the next paved section',()=>{
+  const R=field.roads,runs=window.AUS.roads.sections(R);
+  const find=id=>runs.find(r=>r.road===R[id]);
+  const clearance=(p,r)=>Math.min(...r.pts.slice(1).map((v,i)=>util.segDist(p,r.pts[i],v)-r.widths[i]));
+  for(const [id,to,start] of [[294,1417],[443,1363],[983,1361],[1104,1443],[858,1362],
+    [237,1290,true],[1290,1289],[1715,1716],[1716,1742],[1742,983],[2196,2197,true],
+    [1245,1446],[1101,1103,true],[612,616],[2198,991],[1105,237],[1106,1107]]){
+    const r=find(id), next=find(to), i=start?0:r.pts.length-1;
+    for(const offset of [-1,0,1]) assert.ok(clearance(r.xy(i,offset),next)<0,'gap '+id+' to '+to);
+  }
+  const {paths}=pieces.context.parkingPlan(util,R);
+  const red=paths.find(p=>p.name==='Red exit'), rental=paths.find(p=>p.name==='Rental return');
+  assert.ok(util.dist(red.pts[red.flat],find(294).pts[0])<0.01);
+  assert.ok(util.dist(rental.pts[0],find(1243).pts.at(-1))<0.01);
+  assert.ok(rental.pts.at(-1)[0]>-425 && Math.abs(rental.tops.at(-1)-3.8)<0.05);
+});
+
+test('rental flyover supports clear the lanes below',()=>{
+  const runs=window.AUS.roads.sections(field.roads);
+  const {pts,tops}=roadProfile(util,true);
+  let d=0;
+  for(let i=1;i<pts.length;i++){
+    d+=util.dist(pts[i-1],pts[i]);
+    if(d<22 || tops[i]<4.2 || (pts[i][0]>-52 && pts[i][0]<-16))continue;
+    d=0;
+    for(const run of runs) for(let k=1;k<run.pts.length;k++){
+      assert.ok(util.segDist(pts[i],run.pts[k-1],run.pts[k])>run.widths[k]+0.7,
+        'pier '+i+' near street '+field.roads.indexOf(run.road));
+    }
   }
 });

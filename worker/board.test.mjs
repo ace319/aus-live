@@ -34,7 +34,7 @@ test('single page, filtered results, cached for a full day across UTC midnight',
   let calls=0;
   t.mock.method(globalThis, 'fetch', async (url,options)=>{
     calls++;
-    assert.equal(url,'https://aeroapi.flightaware.com/aeroapi/airports/KAUS/flights?max_pages=1');
+    assert.equal(url,'https://aeroapi.flightaware.com/aeroapi/airports/KAUS/flights?type=Airline&max_pages=1');
     assert.equal(options.headers['x-apikey'],env.FLIGHTAWARE_API_KEY);
     assert.ok(options.signal);
     assert.equal(options.redirect,'manual');

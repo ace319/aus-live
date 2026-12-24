@@ -12,7 +12,7 @@ const root=await mkdtemp('.wrangler/board-test-');
 let calls=0,worker;
 const api=createServer((req,res)=>{
   calls++;
-  assert.equal(req.url,'/aeroapi/airports/KAUS/flights?max_pages=1');
+  assert.equal(req.url,'/aeroapi/airports/KAUS/flights?type=Airline&max_pages=1');
   assert.equal(req.headers['x-apikey'],'fixture');
   res.setHeader('Content-Type','application/json');
   res.end(JSON.stringify({arrivals:[{ident_iata:'WN101',gate_destination:'6'}]}));
@@ -21,6 +21,8 @@ api.listen(0,'127.0.0.1');
 await once(api,'listening');
 try {
   await mkdir(root+'/api');
+  await mkdir(root+'/airport');
+  await copyFile('airport/commercial.js',root+'/airport/commercial.js');
   await mkdir(root+'/worker');
   for(const file of ['index.mjs','board.mjs','feeds.mjs']) await copyFile('worker/'+file,root+'/worker/'+file);
   const source=await readFile('api/aus-flights.js','utf8');

@@ -30,7 +30,7 @@
   // merge into G1, then use the existing hold, lineup, rotation and climb.
   function lane(gate,field) {
     const t = i => field.taxiways[i].p;
-    const east = [2,3,5,6,7,8,9,10,11].includes(+gate);
+    const east = [2,3,4,5,6,7,8,9,10,11].includes(+gate);
     const g1 = t(11).slice(15,east?23:30).reverse();
     return path(east ? [
       ...t(131).slice().reverse(), ...t(127).slice().reverse(),
@@ -78,6 +78,10 @@
     const takeoff=join+runway.events.takeoff-runway.join;
     const duration=join+runway.duration-runway.join;
     const events={clear,release,taxi,join,takeoff};
+    if(runway.north) {
+      events.hold=join+runway.events.hold-runway.join;
+      events.liftoff=join+runway.events.liftoff-runway.join;
+    }
     function sample(t) {
       if(t>=join) {
         const pose=runway.sample(Math.min(runway.duration-0.001,runway.join+t-join));
@@ -110,7 +114,7 @@
         pos=road.at(s);
         const v=sub(road.at(s+4),road.at(s-4));
         yaw=-Math.atan2(v[1],v[0]);
-        phase='Taxiing to 18L';
+        phase='Taxiing to '+(runway.departure||'18L');
       }
       if (t>join-2) {
         const delta=runway.sample(runway.join).yaw-yaw;

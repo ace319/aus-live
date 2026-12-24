@@ -183,13 +183,14 @@ body.bare #ui { display: none; }
 }
 @media (min-width: 641px) { .ui-card { max-height: calc(100dvh - 230px); overflow-y: auto; } }
 
+.ui-snapshot ~ .ui-how { display:none; }
 .ui-snapshot { position:absolute; bottom:var(--gutter); left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:14px; padding:8px 10px 8px 18px; border-radius:24px; white-space:nowrap; font-size:14px; }
-.ui-snapshot small { display:block; color:var(--ink-2); }
+.ui-snapshot small { display:block; white-space:normal; line-height:1.4; color:var(--ink-2); }
 .ui-snapshot a { border-radius:20px; background:var(--ink); color:white; padding:8px 12px; text-decoration:none; font-size:13px; }
 @media (max-width:940px) {
   .ui-snapshot { bottom:auto; top:calc(var(--gutter) + 60px); padding:6px 8px 6px 12px; gap:8px; font-size:12px; }
 }
-@media (max-width:640px) { .ui-snapshot { top:120px; } }
+@media (max-width:640px) { .ui-snapshot { top:120px; width:calc(100% - 24px); justify-content:space-between; } }
 
 .ui-card .depart { display:block; margin-top:14px; width:100%; padding:12px; border-radius:24px; background:#a23e1b; color:white; font-size:15px; font-weight:600; }
 .ui-card .depart:hover { background:#853216; }
@@ -295,3 +296,9 @@ body.has-card .ui-landscape, body.dev .ui-landscape { display:none; }
 
 .ui-feed-panel [data-feed-credit]:not([hidden]) { display:block; margin-top:3px; }
 .ui-feed-panel [data-feed-credit] a, .ui-card [data-card-credit] a { text-decoration:underline; text-underline-offset:2px; }
+
+.route-replay .ui-mode:disabled { appearance:none; opacity:1; cursor:default; padding-inline:12px; }
+.route-replay .ui-filed { margin-top:6px; color:#006961; font-size:13px; }
+.route-replay .ui-filed summary { cursor:pointer; font-weight:600; }
+.route-replay .ui-filed p { font-size:12px; overflow-wrap:anywhere; }
+.route-replay .ui-card { max-height:calc(100% - 118px); overflow-y:auto; }

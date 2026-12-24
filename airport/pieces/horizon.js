@@ -265,12 +265,16 @@
         if (link) w = Math.max(w, 5.2);
         return w;
       }
-      const roads = [];
-      for (const r of F.roads) {
+      const roads = [], freeway=AUS.roads.highway(F.roads);
+      for (const source of F.roads) {
+        // The near-field highway spans both tiles. Only the express
+        // continuation beyond the detailed corridor belongs to this layer.
+        if(freeway.frontage.has(source) || (freeway.members.has(source) && !freeway.tails.has(source))) continue;
+        const r=freeway.tails.has(source)?{...source,p:freeway.tails.get(source)}:source;
         if (RANK[r.kind.replace('_link', '')] === undefined || r.p.length < 2) continue;
         const out = []; let any = false;
         for (let i = 1; i < r.p.length; i++) {
-          const mx = (r.p[i][0] + r.p[i - 1][0]) / 2, mz = (r.p[i][1] + r.p[i - 1][1]) / 2, o = inNear(mx, mz, 20) && AUS.zoneOf(mx, mz) === 'outside';
+          const mx = (r.p[i][0] + r.p[i - 1][0]) / 2, mz = (r.p[i][1] + r.p[i - 1][1]) / 2, o = inNear(mx, mz, 20) && (AUS.zoneOf(mx, mz) === 'outside' || AUS.zoneOf(...r.p[i-1])==='outside' || AUS.zoneOf(...r.p[i])==='outside');
           out.push(o); any = any || o;
         }
         if (!any) continue;

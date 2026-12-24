@@ -6,12 +6,13 @@
 
    AeroAPI bills per query, so the answer is cached at the edge for a minute and only one page of results is
    asked for. Search on the site filters this cached board; typing never calls FlightAware. */
+const {passenger}=require('../airport/commercial.js');
 const BASE = 'https://aeroapi.flightaware.com/aeroapi';
 const AIRPORT = 'KAUS';
 
 function pick(f) {
   return {
-    ident: f.ident_iata || f.ident, operator: f.operator_iata || f.operator, flightNumber: f.flight_number,
+    operation:f.type, ident: f.ident_iata || f.ident, operator: f.operator_iata || f.operator, flightNumber: f.flight_number,
     type: f.aircraft_type, registration: f.registration,
     from: f.origin && (f.origin.code_iata || f.origin.code), fromCity: f.origin && f.origin.city,
     to: f.destination && (f.destination.code_iata || f.destination.code), toCity: f.destination && f.destination.city,
@@ -24,10 +25,10 @@ function pick(f) {
 }
 
 async function board(key, signal) {
-  const res = await fetch(`${BASE}/airports/${AIRPORT}/flights?max_pages=1`, { signal, redirect:'manual', headers: { 'x-apikey': key, accept: 'application/json' } });
+  const res = await fetch(`${BASE}/airports/${AIRPORT}/flights?type=Airline&max_pages=1`, { signal, redirect:'manual', headers: { 'x-apikey': key, accept: 'application/json' } });
   if (!res.ok) throw Object.assign(new Error(`FlightAware answered ${res.status}`), { status: res.status });
   const j = await res.json();
-  const list = (name) => (j[name] || []).map(pick);
+  const list = (name) => (j[name] || []).map(pick).filter(passenger);
   return { airport: 'AUS', fetched: new Date().toISOString(), arrivals: list('arrivals'), departures: list('departures'), scheduledArrivals: list('scheduled_arrivals'), scheduledDepartures: list('scheduled_departures') };
 }
 

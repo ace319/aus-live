@@ -8,7 +8,7 @@ try {
   const p=await browser.newPage(), errors=[];
   const board={airport:'AUS',fetched:'2026-10-14T12:10Z',
     arrivals:[{gateIn:'14',operator:'WN',ident:'WN101',type:'B738',to:'AUS',from:'DAL',fromCity:'Dallas',actualIn:'2026-10-14T12:00Z'},
-      {gateIn:'15',operator:'XX',ident:'XX998',type:'A388',to:'AUS',from:'SFO',fromCity:'San Francisco',actualIn:'2026-10-14T12:00Z'}],
+      {gateIn:'15',operator:'UA',ident:'UA998',type:'A388',to:'AUS',from:'SFO',fromCity:'San Francisco',actualIn:'2026-10-14T12:00Z'}],
     scheduledDepartures:[{gateOut:'2',operator:'BA',ident:'BA186',type:'B772',from:'AUS',to:'LHR',toCity:'London',scheduledOut:'2026-10-14T12:55Z'}]};
   let queries=0;
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)});
@@ -101,7 +101,7 @@ try {
   await search('Dallas');
   assert.match(await p.$eval('.ui-card',el=>el.innerText),/SOUTHWEST/);
   await p.click('.ui-card .x');
-  await search('XX998');
+  await search('UA998');
   assert.match(await p.$eval('dialog[open]',el=>el.innerText),/No matching position/);
   await p.keyboard.press('Escape');
   await mode('departures');

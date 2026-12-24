@@ -61,7 +61,7 @@
     const exit = runway.sample(runway.events.exit);
     const exitNode = nearestNode([exit.x,exit.z],5);
     // Intersect the stand lead-in with the first transverse taxilane.
-    function arrival(p) {
+    function arrival(p, targetDock=0) {
       const origin = [p.pos[0],p.pos[2]];
       const crossing=AUS.departures.route(p,runway,0,F)?.crossing;
       if (!crossing || exitNode < 0) return null;
@@ -70,18 +70,26 @@
       if (!pts || pts.length<2) return null;
       while (pts.length>2 && dist(pts.at(-2),crossing)<dist(pts.at(-2),pts.at(-1))) pts.pop();
       const path=makePath([...pts,crossing,origin],p.span>48 ? 38 : 27);
-      const begin=exit.t, brake=13, speed=exit.speed;
-      const dock=begin+path.L/speed+brake/2, duration=dock+7;
+      const begin=exit.t, brake=13, slow=targetDock>0?12:0;
+      // Ease off the exit speed and aim for the estimated in-block time.
+      // Keep moving even when the board assigns a long taxi allowance.
+      const speed=slow ? Math.max(3,Math.min(exit.speed,
+        (path.L-exit.speed*slow/2)/Math.max(1,targetDock-begin-(slow+brake)/2))) : exit.speed;
+      const extra=(exit.speed-speed)*slow/2;
+      const dock=begin+(path.L-extra)/speed+brake/2, duration=dock+7;
       const events={landing:runway.events.landing,taxi:begin+3,dock};
       function sample(t) {
         if (t<begin) return runway.sample(t);
         const left=Math.max(0,dock-t);
-        const s=left<brake ? path.L-speed*left**2/(2*brake) : (t-begin)*speed;
+        const dt=t-begin;
+        const rolling=dt<slow ? exit.speed-(exit.speed-speed)*dt/slow : speed;
+        const s=left<brake ? path.L-speed*left**2/(2*brake)
+          : dt<slow ? dt*(exit.speed+rolling)/2 : dt*speed+extra;
         const at=U.at(path.p,Math.max(0,Math.min(s,path.L)));
         const yaw=-Math.atan2(at.dir[1],at.dir[0]);
         const phase=left>0 ? 'Taxiing to Gate '+p.gate : p.bridge ? 'Connecting jet bridge' : 'Parking at Gate '+p.gate;
         return {x:at.p[0],z:at.p[1],yaw,t,phase,height:0,pitch:0,gear:true,
-          speed:speed*Math.min(1,left/brake),engine:Math.max(0,Math.min(1,(duration-t)/7))};
+          speed:rolling*Math.min(1,left/brake),engine:Math.max(0,Math.min(1,(duration-t)/7))};
       }
       return {sample,duration,events};
     }
@@ -92,7 +100,8 @@
       return movers.every(m=>{
         const d=m.departure || m.arrival;
         const event=path.events.landing!=null ? 'landing' : 'takeoff';
-        if (d.path.events[event]!=null && Math.abs(path.events[event]-t-d.path.events[event]+d.t)<95) return false;
+        const runwayClear=event==='landing' && t>=path.events.taxi && d.t>=d.path.events.taxi;
+        if (!runwayClear && d.path.events[event]!=null && Math.abs(path.events[event]-t-d.path.events[event]+d.t)<95) return false;
         const end=Math.min(path.duration-t,d.path.duration-d.t);
         let x,y,z;
         for (let i=0;i<=Math.ceil(end);i++) {

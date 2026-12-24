@@ -16,7 +16,13 @@ Invite collaborators from the individual Worker's **Invite** menu. An Editor can
 
 ## Flight data
 
-The public viewer uses free feeds only. The private FlightAware views at `/airport/?flights=snapshot` and `/airport/?flights=departures` use a dated board and never request ADS-B. Mismatched airline codes and unsupported aircraft stay searchable without a model. Keep these views private and separate unless the license permits broader use.
+The public viewer uses free feeds only. The private board requests a single page with [FlightAware's airline filter](https://www.flightaware.com/commercial/aeroapi/resources/aeroapi-openapi.yml) (`type=Airline`). A passenger carrier list also filters saved pages before display. The viewer distinguishes three kinds of aircraft.
+
+- Recorded gate arrivals require a gate-in event within 90 minutes. A departure or a newer gate event supersedes the old one. Prior events only carry over between overlapping snapshots within that window. The normal 24-hour budget prevents day-old occupancy from carrying forward.
+- Estimated gate positions require a registered aircraft with a scheduled and estimated departure, an available gate, and an expected gate-out within 15 minutes. Click the aircraft for its departure estimate.
+- Taxiing flights use simulated routes and timing. The board provides status and gate information, without observed coordinates. Routes that cannot maintain separation remain searchable without a position.
+
+The private FlightAware views at `/airport/?flights=snapshot` and `/airport/?flights=departures` use a dated board and never request ADS-B. Mismatched airline codes and unsupported aircraft stay searchable without a model. Keep these views private and separate unless the license permits broader use.
 
 Provision `FLIGHTAWARE_API_KEY` and an independent random 256-bit `AUS_BOARD_ACCESS` value using Wrangler secret prompts. Keep both out of source, URLs and browser storage. The owner's local launcher attaches the latter as a bearer credential only to same-origin GET requests for `/api/aus-flights` from those two views. No FlightAware key is needed on the device.
 
