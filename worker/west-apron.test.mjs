@@ -106,3 +106,39 @@ test('adjacent west stands clear each other with all gates occupied', () => {
     }
   }
 });
+
+test('aircraft at the west stands stay clear of the fence and the blast screen', () => {
+  const runway=AUS.trafficRoute(field), ops=AUS.operations(runway);
+  const gap=(p,line) => Math.min(...line.slice(1).map((b,i)=>util.segDist(p,line[i],b)));
+  // The A321 is the longest aircraft these stands take.
+  for (const p of ['a319','a321'].flatMap(type=>occupied(type).park).filter(p=>['25','27','29','31'].includes(p.gate))) {
+    const s=p.spec, nose=s.origin, tail=s.origin-s.length, tip=p.span/2;
+    const outline=[[nose,0],[tail,0],[tail,6],[tail,-6],[-6,tip],[-6,-tip],[-4,tip/2],[-4,-tip/2]];
+    const out=AUS.departures.route(p,runway), back=ops.arrival(p);
+    for (const [path,from,to] of [[out,out.events.clear,out.events.taxi+40],[back,back.events.dock-60,back.events.dock]])
+      for (let t=from;t<to;t+=0.5) {
+        const q=path.sample(t), c=Math.cos(q.yaw), n=-Math.sin(q.yaw);
+        for (const [u,v] of outline) {
+          const at=[q.x+c*u-n*v,q.z+n*u+c*v];
+          for (const line of [AUS.westFence,AUS.westBlast]) assert.ok(gap(at,line)>2.5,`Gate ${p.gate} at ${t.toFixed(1)} s: ${gap(at,line).toFixed(1)} m`);
+        }
+      }
+  }
+});
+
+test('towbar stays on the nose gear through release and returns to the same parking pose',()=>{
+  const runway=AUS.trafficRoute(field);
+  const stands=AUS.computePark(FLEET,Aircraft,AUS.gateOptions).park;
+  assert.ok(stands.some(p=>p.gate==='7'));
+  for(const p of stands){
+    const route=AUS.departures.route(p,runway);
+    const {home}=route,reach=p.spec.origin-p.spec.gear[0].s;
+    for(const [t,aircraft] of [[home.start,route.sample(home.start)],[home.end,route.sample(0)]]){
+      const tug=home.sample(t);
+      assert.ok(Math.hypot(tug.x-aircraft.x-reach*Math.cos(aircraft.yaw),
+        tug.z-aircraft.z+reach*Math.sin(aircraft.yaw))<0.001,'towbar at '+p.gate);
+      assert.ok(Math.abs(AUS.steer.wrap(tug.yaw-aircraft.yaw))<0.001,'heading at '+p.gate);
+      assert.ok(tug.speed<0.001);
+    }
+  }
+});

@@ -485,6 +485,7 @@
       const kinds = /^(service|unclassified|residential|secondary|secondary_link|tertiary|tertiary_link|trunk|trunk_link)$/;
       /* road class and the width the ground piece paints for it (pieces/ground.js, landside roads by class) */
       const crossing=AUS.roads.boulevardCrossings(F.roads), freeway=AUS.roads.highway(F.roads);
+      const corridor=AUS.roads.spirit(F.roads);
       const roadInfo = (r) => {
         if (r.bridge || r.layer > 0 || !kinds.test(r.kind) || /^(parking_aisle|driveway|drive-through|alley)$/.test(r.service)) return null;
         if(freeway.frontage.has(r) && r.oneway){
@@ -515,11 +516,15 @@
         if(AUS.pieces.context?.parking.drives.some(id=>r===F.roads[id])) continue;
         if(r===F.roads[2080]) continue; // restricted west service drive beside the ramp
         if(r===service?.south || AUS.pieces.context?.lowerRoads.some(id=>r===F.roads[id])) continue;
-        if(crossing.members.has(r) || freeway.members.has(r) || freeway.tails.has(r)) continue; // carried by the sloped lanes in context.js
+        if(crossing.members.has(r) || freeway.members.has(r) || (freeway.tails.has(r) && !freeway.frontage.has(r))) continue; // carried by the sloped lanes in context.js
         const info = roadInfo(r); if (!info) continue;
         let run = [];
         const flush = () => { if (run.length > 1 && U.length(run) > 20) segs.push(Object.assign({ pts: U.resample(run, 3), used: false }, info)); run = []; };
-        for (const q of r===service?.north ? service.approach : AUS.roads.path(r,F.roads)) { const z = zoneOf(q[0], q[1]); if (z === 'airside' || z === 'landside' || freeway.frontage.has(r)) run.push(q); else flush(); }
+        // Join the short turn, span and Hotel Drive before the 20 m
+        // traffic filter so a car cannot appear at the end of the bridge.
+        const route = r===F.roads[1676] && corridor.hotel ? corridor.hotel :
+          r===service?.north ? service.approach : freeway.tails.get(r) || AUS.roads.path(r,F.roads);
+        for (const q of route) { const z = zoneOf(q[0], q[1]); if (z === 'airside' || z === 'landside' || freeway.frontage.has(r)) run.push(q); else flush(); }
         flush();
       }
       const key = (q) => q[0].toFixed(1) + ',' + q[1].toFixed(1), starts = new Map(), ends = new Map();
@@ -583,16 +588,23 @@
       const LAND = [['sedan'], ['sedan'], ['sedan'], ['sedan'], ['suv'], ['suv'], ['sedan'], ['van'], ['pickup'], ['stepvan'], ['boxtruck'], ['bus']];
       const budget = { airside: 64, landside: 96 };
       const order = runs.map((r) => ({ r, k: rr() })).sort((a, b) => a.k - b.k).map((x) => x.r);
+      const spurs=[951,952].map(id=>F.roads[id].p);
       for (const run of order) {
         const mid = run.pts[Math.floor(run.pts.length / 2)], zone = zoneOf(mid[0], mid[1]), L = U.length(run.pts), info = run.info;
         if (L < 110 || budget[zone] === undefined || budget[zone] <= 0) continue;
+        // The service loop joins Spirit of Texas at both ends. Spawn
+        // behind the stop lines, away from the crossing lanes.
+        const serviceLoop=zone==='landside' && spurs.some(loop=>
+          U.dist(run.pts[0],loop[0])<3 && U.dist(run.pts.at(-1),loop.at(-1))<3);
         const perLane = Math.max(1, Math.min(3, Math.round(L / (zone === 'landside' ? 160 : 420))));
         const lanesList = [];
         if (info.oneway) { for (let i = 0; i < info.lanes; i++) lanesList.push([false, (i - (info.lanes - 1) / 2) * 3.55 * -1]); }
         else { lanesList.push([false, -(info.w / 4) - (info.lanes > 2 ? 1.8 : 0)], [true, -(info.w / 4) - (info.lanes > 2 ? 1.8 : 0)]); }
         for (const [rev, off] of lanesList) {
           if (budget[zone] <= 0) break;
-          const base = rev ? run.pts.slice().reverse() : run.pts, path = info.oneway ? U.offset(base,off) : AUS.roads.surfaceLane(base,off,F.roads), len = U.length(path);
+          const base=rev ? run.pts.slice().reverse() : run.pts;
+          const full=info.oneway ? U.offset(base,off) : AUS.roads.surfaceLane(base,off,F.roads);
+          const path=serviceLoop ? full.slice(5,-5) : full, len=U.length(path);
           // A merged chain can start on a service road outside the public
           // zone. Check its offset lane before assigning any passenger cars.
           if(zone==='landside' && path.some(q=>nearApron(q,5))) continue;
@@ -653,7 +665,18 @@
         items.push(it); addTo(iGrid, x, z, x, z, it, 12); cars++;
       }
     }
-    return { items, cones, chocks, lines, skipped, routes, units, airs, traffic };
+    // The terminal district has continuous, level-aware routes of its own.
+    // Avoid a second stream wrapping on individual mapped road segments.
+    // Neither short service spur has a through movement at its T junction.
+    // Do not spawn shuttles in the live lanes of Employee or Spirit of Texas.
+    const stubs=[F.roads[1707].p.at(-1),F.roads[2623].p[0]];
+    const independent=traffic.filter(t=>{
+      if(t.zone!=='landside')return true;
+      if(stubs.some(p=>U.dist(t.path[0],p)<3 || U.dist(t.path.at(-1),p)<3))return false;
+      if(U.dist(t.path[0],F.roads[751].p[0])<3)return false; // carried across the bridge
+      return !t.path.some(([x,z])=>x>-850 && x<35 && z< -42 && z>-795);
+    });
+    return { items, cones, chocks, lines, skipped, routes, units, airs, traffic:independent };
   }
 
   /* ---------------------------------------------------------------- the atlas ------------------------------ */
@@ -946,6 +969,13 @@
       beam(x0, y0, x1, y1, z, t, w, color, tile) { const L = Math.hypot(x1 - x0, y1 - y0); B.at((x0 + x1) / 2, (y0 + y1) / 2, z, 0, Math.atan2(y1 - y0, x1 - x0), 0, () => B.box(0, 0, 0, L, t, w, color, tile || 'steel', { u: [tile || 'steel', color] })); },
       beacon(x, y, z) { B.at(x, y, z, 0, 0, 0, () => { B.lathe([[0.075, 0], [0.075, 0.03], [0.06, 0.03], [0.06, 0.1], [0.035, 0.14], [0, 0.145]], 8, '#ffffff', 'amber'); }); },
       rail(x0, x1, y, z, posts, color) { B.tube([[x0, y, z], [x1, y, z]], 0.022, color, 'paint', 5); B.tube([[x0, y * 0.5 + 0, z], [x1, y * 0.5, z]], 0.016, color, 'paint', 4); for (let i = 0; i <= posts; i++) { const x = x0 + ((x1 - x0) * i) / posts; B.tube([[x, 0, z], [x, y, z]], 0.022, color, 'paint', 5); } },
+      /** this builder for AUS.carKit.draw, with its tiles and colors looked up in of(tile, color) */
+      painted(of) {
+        const box = (x, y, z, sx, sy, sz, color, tile, faces) => { const [t, c] = of(tile, color); B.box(x, y, z, sx, sy, sz, c, t, faces); };
+        const skin = AUS.carKit.skins(THREE, (p0, p1, p2, t0, t1, t2, color, tile, n0, n1, n2) => tri(p0, p1, p2, t0, t1, t2, of(tile, color)[1], n0, n1, n2), (tile) => mapper(of(tile)[0], 0, 0), box);
+        return { ...skin, box, tube: (pts, r, color, tile, sides) => { const [t, c] = of(tile, color); B.tube(pts, r, c, t, sides); },
+          wheelDisc: (x, z, r) => B.at(x, r, z - Math.sign(z) * 0.1, 0, 0, 0, () => B.cyl(r, 0.2, '#ffffff', 'tread', 'wheel', 8)) };
+      },
       geometry() {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
@@ -955,6 +985,26 @@
       },
     };
     return B;
+  }
+
+  /* Road vehicles share the public cars' smooth bodies (AUS.carKit.draw), painted from this piece's own texture sheet:
+     tile -> [tile here, color here]. `change` adjusts a design's measurements. */
+  const SKIN = { trim: ['rubber', '#1c1d1f'], under: ['rubber', '#0f1011'], bed: ['rubber', '#2b2d30'], chrome: ['steel', '#c9cdd1'], glassF: ['glass'], glassRoof: ['glass'], grilleBar: ['grille'], rim5: ['wheel'], rimB: ['wheel'], rimS: ['wheel'], rimT: ['wheel'] };
+  const RAMP_VAN = {
+    L: 5.7, W: 2.0, H: 2.13, XF: 1.85, XR: -1.7, sill: 0.28, cf: 0.55,
+    edge: [[-2.85, 1.2], [1.1, 1.18], [1.8, 1.12], [2.4, 1.0], [2.85, 0.84]],
+    cab: { b: [-2.82, 2.05], t: [-2.76, 1.05], w: [0.962, 0.86], roof: [[-2.76, 0.03], [-1.5, 0], [0.4, 0], [1.05, 0.06]], solid: 0.44, cp: -0.96, ap: 1.05, kr: 0.16, kf: 0.45, rg: -1.3, glass: [0.03, 0.8] },
+    opt: { seams: [1.5, 0.52, -0.5], handles: [[0.6, 0.84]], mirrorSize: 1.5, mirror: [1.4, 0.18] },
+  };
+  const APRON_BUS = {
+    L: 11.9, W: 2.55, H: 3.0, XF: 3.9, XR: -3.4, R: 0.48, TW: 0.3, edge: [[-5.95, 1.14], [5.95, 1.14]],
+    cab: { b: [-5.91, 5.9], t: [-5.84, 5.62], w: [1.25, 1.19], roof: [[-5.84, 0.02], [0, 0], [5.62, 0.02]], posts: [[-0.68, -0.66], [-0.36, -0.34], [-0.04, -0.02], [0.28, 0.3], [0.6, 0.62], [0.86, 0.89]] },
+    opt: { mids: [-4.6, -1.4, 0.4, 2.2, 4.9], mirror: [5.2, 0.6], sign: null },
+  };
+  function kitCar(b, id, color, change = {}, low) {
+    const car = AUS.carDesigns[id].car, of = (tile, c) => { const [t, tint] = SKIN[tile] || (tile === 'paint' ? ['gloss', color] : [tile]); return [t, tint || c]; };
+    const spec = { ...car, ...change, cab: { ...car.cab, ...change.cab }, opt: { ...car.opt, ...change.opt, plate: false } };
+    AUS.carKit.draw(b.painted(of), spec, low);
   }
 
   /* ---------------------------------------------------------------- the vehicles --------------------------- */
@@ -1156,18 +1206,11 @@
       b.box(-2.97, 0.72, 0, 0.04, 0.36, 2.0, c, 'chevron'); b.box(-2.3, 0.6, 0, 0.1, 0.5, 0.6, DARK, 'steel');
     },
     pickup(b, yellow) {
-      const c = yellow ? YELLOW : WHITE, W = 2.0;
-      b.prism([[-2.9, 0.45], [2.8, 0.42], [2.9, 0.6], [2.9, 1.0], [2.74, 1.09], [1.35, 1.17], [-0.55, 1.17], [-0.55, 0.86], [-2.9, 0.86]], -W / 2, W / 2, c, 'panel', [null, null, ['grille', '#ffffff'], null, null, null, null, ['steel', '#5b6066']]);
-      b.quad([2.9, 1.0, 1], [2.9, 1.0, -1], [2.74, 1.09, -1], [2.74, 1.09, 1], 'paint', c); b.quad([2.74, 1.09, 1], [2.74, 1.09, -1], [1.35, 1.17, -1], [1.35, 1.17, 1], 'paint', c); b.quad([2.8, 0.42, 1], [2.8, 0.42, -1], [2.9, 0.6, -1], [2.9, 0.6, 1], 'steel', DARK);
-      for (const s of [1, -1]) b.box(-1.72, 1.08, s * 0.96, 2.36, 0.44, 0.08, c, 'panel');
-      b.box(-2.86, 1.08, 0, 0.08, 0.44, 1.84, c, 'panel', { b: ['panel', c] });
-      b.prism([[-0.55, 1.17], [1.35, 1.17], [0.74, 1.86], [-0.4, 1.9], [-0.55, 1.84]], -0.9, 0.9, c, 'paint', [null, ['glass', '#ffffff'], ['paint', c], ['paint', c], ['glass', '#ffffff']]);
-      b.both('glass', 0.2, 1.52, 0.912, 1.1, 0.5);
-      for (const x of [1.85, -1.75]) for (const z of [1, -1]) b.wheel(x, z * 0.86, 0.4, 0.28);
-      b.box(0.2, 1.94, 0, 0.22, 0.1, 1.1, '#ffffff', 'amber');
-      for (const s of [1, -1]) { b.decal('tail', -2.912, 1.05, s * 0.86, 0.16, 0.3, 'b'); b.box(0.9, 1.3, s * 1.06, 0.08, 0.16, 0.14, DARK, 'steel'); }
-      if (yellow) b.both('checker', -1.7, 1.02, 1.012, 2.2, 0.28); else b.both('tOps', 0.35, 0.92, 1.012, 1.5, 0.19, c);
-      b.decal('chevron', -2.912, 0.72, 0, 1.6, 0.2, 'b');
+      const c = yellow ? YELLOW : WHITE;
+      kitCar(b, 'pickup-full', c);
+      b.box(0.1, 1.98, 0, 0.2, 0.08, 1.1, '#ffffff', 'amber');
+      if (yellow) b.both('checker', -1.72, 1.08, 1.018, 1.7, 0.22); else b.both('tOps', 0.42, 0.86, 1.022, 1.3, 0.17, c);
+      b.decal('chevron', -2.962, 1.0, 0, 1.4, 0.2, 'b');
     },
     pickupY(b) { BUILD.pickup(b, true); },
     pallet(b, load) {   // a pallet dolly: the 88 by 125 in pallet is 2.24 by 3.18 m, here a 96 by 125 in one
@@ -1201,35 +1244,13 @@
       b.decal('chevron', -2.512, 0.6, 0, 1.6, 0.2, 'b');
     },
     bus(b) {   // the apron passenger bus, 12 m, low floor
-      const c = WHITE, W = 2.55;
-      b.prism([[-5.95, 0.42], [5.7, 0.42], [5.95, 0.65], [5.95, 2.75], [5.78, 3.0], [-5.78, 3.0], [-5.95, 2.8]], -W / 2, W / 2, c, 'panel', [null, ['paint', c], ['paint', c], ['paint', c], ['paint', c], ['paint', c], ['paint', c]]);
-      for (const x of [-4.9, -3.4, 1.1, 2.6, 4.6]) b.both('glass', x, 1.95, W / 2 + 0.012, 1.4, 0.95);
-      for (const x of [3.6, -1.9]) { b.decal('glass', x, 1.55, W / 2 + 0.012, 1.5, 1.9, 'r'); }
-      b.decal('glass', -0.3, 1.95, -W / 2 - 0.012, 1.4, 0.95, 'l');
-      b.decal('glass', 5.962, 1.95, 0, 2.3, 1.05, 'f'); b.decal('glass', -5.962, 1.95, 0, 1.8, 0.7, 'b');
-      b.both('paint', 0, 1.06, W / 2 + 0.011, 11.6, 0.26, '#2a4d8f');
-      b.both('tShuttle', -1.0, 0.74, W / 2 + 0.012, 4.2, 0.4, '#ffffff');
-      b.box(-1.5, 3.1, 0, 3.4, 0.22, 1.7, '#d7d9db', 'panel'); b.box(2.6, 3.08, 0, 1.6, 0.18, 1.4, '#d7d9db', 'panel');
-      for (const x of [3.9, -3.4]) for (const z of [1, -1]) b.wheel(x, z * 1.2, 0.5, 0.32, 12);
-      for (const s of [1, -1]) { b.decal('head', 5.962, 0.8, s * 0.95, 0.22, 0.22, 'f'); b.decal('tail', -5.962, 0.8, s * 0.95, 0.2, 0.2, 'b'); b.box(5.9, 1.55, s * 1.35, 0.08, 0.3, 0.14, DARK, 'steel'); }
-      b.box(5.97, 0.55, 0, 0.1, 0.2, 2.5, DARK, 'steel'); b.beacon(4.9, 3.0, 0);
+      const c = WHITE;
+      kitCar(b, 'shuttle-bus', c, APRON_BUS);
+      b.both('paint', 0.25, 0.98, 1.288, 5.4, 0.2, '#2a4d8f'); b.both('tShuttle', 0.2, 2.6, 1.262, 3.2, 0.3, '#ffffff');
+      for (const x of [3.0, -1.6]) b.box(x, 3.02, 0, 2.2, 0.14, 1.6, '#d7d9db', 'panel', { u: null });
+      b.beacon(4.9, 2.98, 0);
     },
-    car(b, suv) {
-      const W = suv ? 2.0 : 1.85, r = suv ? 0.38 : 0.33, wx = suv ? 1.5 : 1.42, G = '#ffffff';
-      /* a lower body the full width and a narrower glasshouse on top of it, so the sides read as glass and the roof as paint */
-      const gw = W / 2 - 0.14;
-      if (suv) {
-        b.prism([[-2.4, 0.4], [2.35, 0.36], [2.46, 0.62], [2.44, 0.96], [1.9, 1.04], [1.2, 1.1], [-2.2, 1.1], [-2.46, 1.0], [-2.46, 0.62]], -W / 2, W / 2, G, 'gloss', [null, ['steel', DARK], ['grille', G], ['gloss', G], ['gloss', G], ['gloss', G], ['gloss', G], ['gloss', G]]);
-        b.prism([[1.2, 1.1], [0.52, 1.62], [0.3, 1.8], [-2.2, 1.82], [-2.42, 1.68], [-2.44, 1.1]], -gw, gw, G, 'glass', [['glass', G], ['gloss', G], ['gloss', G], ['gloss', G], ['glass', G], null], ['glass', 'glass']);
-      } else {
-        b.prism([[-2.3, 0.3], [2.3, 0.28], [2.44, 0.5], [2.42, 0.74], [2.0, 0.84], [1.5, 0.9], [1.0, 0.94], [-1.7, 0.96], [-2.2, 0.97], [-2.42, 0.9], [-2.46, 0.55]], -W / 2, W / 2, G, 'gloss', [null, ['steel', DARK], ['grille', G], ['gloss', G], ['gloss', G], ['gloss', G], ['gloss', G], ['gloss', G], ['gloss', G], ['gloss', G]]);
-        b.prism([[1.0, 0.94], [0.6, 1.28], [0.3, 1.43], [-0.35, 1.45], [-0.8, 1.37], [-1.25, 1.15], [-1.75, 0.96]], -gw, gw, G, 'glass', [['glass', G], ['gloss', G], ['gloss', G], ['gloss', G], ['glass', G], ['glass', G], null], ['glass', 'glass']);
-      }
-      b.box(0, 0.3, 0, 4.5, 0.12, W - 0.3, DARK, 'steel', { u: ['steel', DARK] });
-      for (const x of [wx, -wx]) for (const z of [1, -1]) b.wheel(x, z * (W / 2 - 0.12), r, 0.22, 10);
-      const hy = suv ? 0.72 : 0.64;
-      for (const s of [1, -1]) { b.decal('head', 2.452, hy, s * 0.66, 0.3, 0.14, 'f'); b.decal('tail', -2.43, suv ? 1.15 : 0.82, s * 0.7, 0.3, 0.14, 'b'); b.box(suv ? 0.75 : 0.62, suv ? 1.1 : 0.98, s * (W / 2 + 0.08), 0.1, 0.1, 0.14, DARK, 'steel'); }
-    },
+    car(b, suv) { kitCar(b, suv ? 'suv-mid' : 'sedan-mid', '#ffffff', {}, true); },   // only where there is no fleet to draw it
     sedan(b) { BUILD.car(b, false); }, suv(b) { BUILD.car(b, true); },
     golf(b) {
       const c = '#ecebe6';
@@ -1295,14 +1316,11 @@
     },
 
     van(b) {
-      const c = WHITE, W = 2.0;
-      b.prism([[-2.85, 0.45], [2.7, 0.42], [2.85, 0.6], [2.85, 0.98], [2.6, 1.12], [1.95, 1.2], [1.33, 2.02], [1.08, 2.08], [-2.75, 2.08], [-2.85, 1.95]], -W / 2, W / 2, c, 'panel', [null, ['steel', DARK], ['grille', '#ffffff'], ['paint', c], ['paint', c], ['glass', '#ffffff'], ['paint', c], ['paint', c]]);
-      b.both('glass', 0.95, 1.6, 1.012, 0.95, 0.56);
-      for (const s of [1, -1]) { b.decal('glass', -2.862, 1.62, s * 0.45, 0.7, 0.5, 'b'); b.decal('tail', -2.862, 1.15, s * 0.9, 0.14, 0.4, 'b'); b.box(1.5, 1.42, s * 1.08, 0.08, 0.2, 0.14, DARK, 'steel'); }
-      for (const x of [1.85, -1.65]) for (const z of [1, -1]) b.wheel(x, z * 0.86, 0.38, 0.26);
-      b.both('tRamp', -0.9, 1.45, 1.012, 2.4, 0.3, c); b.both(num(5), -2.3, 0.95, 1.012, 0.3, 0.3, c);
-      b.box(0.3, 2.12, 0, 0.2, 0.09, 0.9, '#ffffff', 'amber');
-      b.decal('chevron', -2.862, 0.72, 0, 1.7, 0.2, 'b');
+      const c = WHITE;
+      kitCar(b, 'van-full', c, RAMP_VAN);
+      b.both('tRamp', -1.0, 1.55, 0.992, 2.2, 0.27, c); b.both(num(5), -2.35, 1.0, 1.002, 0.26, 0.26, c);
+      b.box(0.3, 2.14, 0, 0.18, 0.08, 0.9, '#ffffff', 'amber');
+      b.decal('chevron', -2.87, 0.74, 0, 1.4, 0.18, 'b');
     },
   };
 
@@ -1327,9 +1345,20 @@
     };
     const plan = layout(ctx.park, ctx.gates, D, U, ctx.field || AUS.field);   // every parked aircraft: gates, cargo ramp, remote stands, private aviation
     AUS.vehiclesPlan = plan;
+    group.userData.tugs = plan.items.filter((it) => /^tug/.test(it.type)).map((it) => [it.x, it.z]);
 
     // parked equipment: one instanced mesh per type per tile of about 500 m
     const byType = {};
+    const spare = AUS.fleet?.ready ? (AUS.fleet.airside ??= { full: false }) : null, carIds = { sedan: ['sedan-mid', 'sedan-compact'], suv: ['suv-mid', 'crossover-compact'] };
+    const used = { sedan: 0, suv: 0 };
+    const toFleet = (it) => {   // the fleet is fixed once built, so later layouts reuse the cars of the first
+      const n = carIds[it.type] && spare ? used[it.type]++ : -1; if (n < 0) return false;
+      const list = (spare[it.type] ??= []);
+      if (n >= list.length) { if (spare.full) return false; list.push(AUS.fleet.moving({ id: carIds[it.type][n % 2], color: it.tint || undefined })); }
+      AUS.fleet.pose(list[n], it.x, 0, it.z, it.ry); return true;
+    };
+    plan.items = plan.items.filter((it) => !toFleet(it));
+    if (spare) { spare.full = true; for (const t in used) for (const i of (spare[t] || []).slice(used[t])) AUS.fleet.hide(i); }
     for (const it of plan.items) { const k = it.type + '|' + tileOf(it.x, it.z); (byType[k] = byType[k] || []).push(it); }
     const col = new THREE.Color();
     for (const k in byType) {
@@ -1374,7 +1403,7 @@
     const movers = [];
     for (const [routeName, reversed, where, speed, members] of plan.units) {
       const center = reversed ? plan.routes[routeName].slice().reverse() : plan.routes[routeName];
-      const path = kit.offset(center, -1.9), len = kit.length(path);
+      const path = kit.offset(center, -1.9), lane = AUS.steer.road(path, speed), len = lane.length;
       let back = 0;
       const parts = members.map((type, i) => {
         if (i) back += HITCH[members[i - 1]][1] + HITCH[type][0] + 0.06;
@@ -1383,29 +1412,35 @@
         if (d.beacon) { const f = new THREE.Mesh(dome, amber[movers.length % 2]); f.position.set(d.beacon[0], d.beacon[1] + 0.08, d.beacon[2]); m.add(f); }
         return { m, back };
       });
-      movers.push({ path, len, speed, d: where * len, parts, tail: back + 6 });
+      movers.push({ lane, len, t: lane.when(where * len), parts, tail: back + 6, speed, go: 1 });
     }
     // Adapted from Dean's vehicle yielding. Look ahead before crossing
     // an active taxilane, but keep clearing it once inside.
-    function mustWait(path,len,d) {
+    function mustWait(lane,len,d) {
       if (!AUS.aircraftNear || d<=0 || d>=len) return false;
       const near=(ahead,r) => {
-        const [x,z]=kit.at(path,Math.min(len,d+ahead)).p;
+        const {x,z}=lane.line.pose(Math.min(len,d+ahead));
         return AUS.aircraftNear(x,z,r);
       };
       return !near(0,3) && (near(12,9) || near(26,15));
     }
+    // Run a vehicle's clock, easing it to a stop and away again. Past the end of the lane it rolls on until its tail is off.
+    function advance(u, wait, dt, end) {
+      u.go = Math.max(0, Math.min(1, u.go + (wait ? -dt / 1.6 : dt / 2.4)));
+      u.t += dt * u.go * u.go * (3 - 2 * u.go);
+      if (u.t > u.lane.duration + end / u.speed) u.t = 0;
+      u.d = u.t < u.lane.duration ? u.lane.at(u.t) : u.len + (u.t - u.lane.duration) * u.speed;
+    }
     const setMovers = (dt) => {
       for (const mv of movers) {
-        if (!mustWait(mv.path,mv.len,mv.d)) mv.d += mv.speed * dt;
-        if (mv.d > mv.len + mv.tail) mv.d = 0;
+        advance(mv, dt > 0 && mustWait(mv.lane,mv.len,mv.d), dt, mv.tail);
         for (const part of mv.parts) {
           const d = mv.d - part.back;
           part.m.visible = d > 0 && d < mv.len;
           if (!part.m.visible) continue;
-          const at = kit.at(mv.path, d);
-          part.m.position.set(at.p[0], 0, at.p[1]);
-          part.m.rotation.y = Math.atan2(-at.dir[1], at.dir[0]);
+          const at = mv.lane.line.pose(d);
+          part.m.position.set(at.x, 0, at.z);
+          part.m.rotation.y = at.yaw;
         }
       }
     };
@@ -1438,23 +1473,30 @@
         group.add(im); sets[t] = im;
       }
     }
+    const lanesOf = new Map();
+    for (const u of flow) {
+      if (!u.lane) { u.lane = AUS.steer.road(u.path, u.speed); u.go = 1; u.t = u.d0 < u.len ? u.lane.when(u.d0 * u.lane.length / u.len) : u.lane.duration + (u.d0 - u.len) / u.speed; u.len = u.lane.length; }
+      if (!lanesOf.has(u.path)) lanesOf.set(u.path, []);
+      lanesOf.get(u.path).push(u);
+    }
+    // Keep a gap to the vehicle in front, its trailers included, when that one is waiting for an aircraft.
+    const closeUp = (u) => lanesOf.get(u.path).some((o) => o !== u && o.go < 1 && o.d > u.d && o.d - o.members.at(-1).back - u.d < 16);
     const setFlow = (dt) => {
       for (const u of flow) {
-        if (u.zone==='landside' || !mustWait(u.path,u.len,u.d0)) u.d0 += u.speed * dt;
-        if (u.d0 > u.len + u.tail) u.d0 -= u.len + u.tail;
+        advance(u, dt > 0 && u.zone!=='landside' && (mustWait(u.lane,u.len,u.d) || closeUp(u)), dt, u.tail);
         for (const m of u.members) {
-          const d = u.d0 - m.back, im = sets[m.type];
+          const d = u.d - m.back, im = sets[m.type];
           if (m.fleet!=null) {
             if (d<=0 || d>=u.len) AUS.fleet.hide(m.fleet);
             else {
-              const at=kit.at(u.path,d);
-              AUS.fleet.pose(m.fleet,at.p[0],0,at.p[1],Math.atan2(-at.dir[1],at.dir[0]));
+              const at=u.lane.line.pose(d);
+              AUS.fleet.pose(m.fleet,at.x,0,at.z,at.yaw);
             }
             continue;
           }
           if (d <= 0 || d >= u.len) { im.setMatrixAt(m.i, m4.compose(pv.set(0, -100, 0), q.identity(), zero)); continue; }
-          const at = kit.at(u.path, d);
-          im.setMatrixAt(m.i, m4.compose(pv.set(at.p[0], 0, at.p[1]), q.setFromAxisAngle(up, Math.atan2(-at.dir[1], at.dir[0])), sv.set(1, 1, 1)));
+          const at = u.lane.line.pose(d);
+          im.setMatrixAt(m.i, m4.compose(pv.set(at.x, 0, at.z), q.setFromAxisAngle(up, at.yaw), sv.set(1, 1, 1)));
         }
       }
       for (const t in sets) sets[t].instanceMatrix.needsUpdate = true;

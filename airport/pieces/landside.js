@@ -29,8 +29,173 @@
   /* AUS.trees.build(ctx, crowns): live oak crowns for any piece. crowns is [{ x, z, r, tint }]: r the crown radius in
      meters, tint a CSS color (the olive the crown should read as) or null. Returns a THREE.Group holding one set of
      instances per 500 m tile (crown and trunk), ready to add to the caller's ctx.group. Needs ctx.THREE and ctx.kit. */
+  /* The lean look's warm light on the pavement under the departures canopies and along the arrivals level. It is shaded
+     into the surface's own material: no lights and no extra draws. */
+  AUS.curbLight = (m) => {
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWalk;').replace('#include <project_vertex>', '#include <project_vertex>\nvWalk = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vWalk;
+        float under( float v, float a, float b ) { return smoothstep( a - 3.0, a + 3.0, v ) * ( 1.0 - smoothstep( b - 3.0, b + 3.0, v ) ); }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float lit = 0.0;
+        if ( vWalk.z > -92.0 && vWalk.z < -44.0 ) {
+          if ( vWalk.y > 5.7 && vWalk.y < 6.1 ) lit = ( under( vWalk.x, -533.0, -495.0 ) + under( vWalk.x, -472.0, -446.0 ) + under( vWalk.x, -411.0, -385.0 ) + under( vWalk.x, -362.0, -324.0 ) ) * smoothstep( -69.0, -62.0, vWalk.z );
+          else if ( vWalk.y < 0.4 ) lit = 0.85 * under( vWalk.x, -578.0, -277.0 ) * under( vWalk.z, -85.0, -47.0 );
+        }
+        totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.55, 0.25 ) * lit * ( 0.7 + 0.3 * sin( vWalk.x * 0.9 ) );`);
+    };
+    m.customProgramCacheKey = () => 'curb-light';
+  };
+
   AUS.trees = {
+    /* The lean look's trees (AUS.LOOK.lean): one 1024 leaf sheet, one material and three shapes (two live oaks and a
+       shrub) for the whole airport, built once. A crown is lobes of leaf clusters. Each cluster is a quad that turns to
+       face the camera around its center (aCenter, aCorner), so the outline is always leaves and never an edge; the
+       shadow pass uses the plain positions. A small dark core inside keeps the clusters behind it from being drawn.
+       aLeaf is [open sky, thinness, bark, hue]. Normals follow the lobes, so the shading is round and soft. */
+    leafy(ctx) {
+      if (this.kit) return this.kit;
+      const { THREE, kit } = ctx, PI = Math.PI, S = 1024, H = S / 2;
+      const sheet = kit.canvasTexture(S, S, (g) => {   // top left: dense leaves for the cores. The other three: clusters
+        const r = kit.rand(36);
+        const leaf = (x, y, s, a, v) => {               // v: 0 deep in the cluster, 1 at its top
+          const q = v * 0.65 + r() * 0.35, warm = r();
+          g.fillStyle = `rgb(${62 + q * 134 + warm * 26 | 0},${74 + q * 136 + warm * 8 | 0},${46 + q * 92 - warm * 14 | 0})`;
+          g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(s * 0.45, -s * 0.36, s, 0); g.quadraticCurveTo(s * 0.45, s * 0.36, 0, 0); g.fill(); g.restore();
+        };
+        g.clearRect(0, 0, S, S);
+        g.fillStyle = '#5c6a40'; g.fillRect(0, 0, H, H);
+        g.save(); g.beginPath(); g.rect(0, 0, H, H); g.clip();
+        for (let i = 0; i < 9000; i++) leaf(r() * H, r() * H, 11 + r() * 8, r() * 6.28, i / 12000);
+        g.restore();
+        for (const [ox, oy] of [[H, 0], [0, H], [H, H]]) {
+          g.save(); g.beginPath(); g.rect(ox + 3, oy + 3, H - 6, H - 6); g.clip();
+          const twigs = [];
+          const wob = r() * 6.28;                         // an uneven outline: three to five bulges
+          for (let k = 0; k < 190; k++) { const a = r() * 2 * PI, d = Math.pow(r(), 0.62) * H * (0.31 + 0.075 * Math.sin(a * 3 + wob) + 0.045 * Math.sin(a * 5 - wob)); twigs.push([ox + H / 2 + Math.cos(a) * d, oy + H / 2 + Math.sin(a) * d, a + (r() - 0.5) * 2.2]); }
+          twigs.forEach(([x, y, a], k) => {               // a sprig: leaves in pairs along a short bent twig, bigger at its foot
+            const v = k / 190;
+            for (let i = 0; i < 6; i++) { x += Math.cos(a) * 6; y += Math.sin(a) * 6; a += (r() - 0.5) * 0.7; leaf(x, y, 12 + r() * 6, a + (i % 2 ? 1 : -1) * (0.4 + r() * 1.1), v); leaf(x, y, 9 + r() * 6, a + (r() - 0.5) * 4, v); }
+          });
+          g.restore();
+        }
+        const im = g.getImageData(0, 0, S, S), d = im.data;   // clear pixels take the leaf color, so no dark fringe creeps in when it shrinks
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 16) { d[i] = 120; d[i + 1] = 134; d[i + 2] = 80; }
+        this.pixels = d;
+      });
+      const map = new THREE.DataTexture(new Uint8Array(this.pixels.buffer), S, S);
+      sheet.dispose(); delete this.pixels;
+      map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; map.generateMipmaps = true; map.minFilter = THREE.LinearMipmapLinearFilter; map.magFilter = THREE.LinearFilter; map.needsUpdate = true;
+
+      const mat = new THREE.MeshLambertMaterial({ map, alphaTest: 0.35, alphaToCoverage: true, shadowSide: THREE.DoubleSide });
+      mat.onBeforeCompile = (sh) => {
+        const put = (key, a, b) => { sh[key] = sh[key].replace(a, b); };
+        put('vertexShader', '#include <common>', '#include <common>\nattribute vec3 aCenter;\nattribute vec2 aCorner;\nattribute vec4 aLeaf;\nvarying vec4 vLeaf;\nvarying vec2 vCard;');
+        put('vertexShader', '#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\ntransformedNormal = normalize( transformedNormal ) + vec3( aCorner * 2.0, 0.0 );\nvLeaf = aLeaf;\nvCard = aCorner == vec2( 0.0 ) ? vec2( 0.0 ) : fract( uv * 2.0 ) - 0.5;');
+        put('vertexShader', '#include <project_vertex>', `mat4 leafM = modelMatrix * instanceMatrix;
+          vec4 leafC = leafM * vec4( aCenter, 1.0 );
+          vec3 leafX = vec3( viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0] ), leafY = vec3( viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1] );
+          leafC.xyz += ( leafX * aCorner.x + leafY * aCorner.y ) * length( leafM[0].xyz );
+          vec4 mvPosition = viewMatrix * leafC;
+          gl_Position = projectionMatrix * mvPosition;`);
+        put('vertexShader', '#include <worldpos_vertex>', `vec4 worldPosition = leafC + vec4( vec3( ${ctx.sun.toArray().map((v) => v.toFixed(4)).join(', ')} ) * 0.16 * length( leafM[0].xyz ) * step( aLeaf.z, 0.5 ), 0.0 );`);
+        put('fragmentShader', '#include <common>', '#include <common>\nvarying vec4 vLeaf;\nvarying vec2 vCard;');
+        put('fragmentShader', '#include <color_fragment>', `diffuseColor.rgb *= mix( vColor * mix( vec3( 1.0 ), vec3( 1.16, 1.05, 0.8 ), vLeaf.w ), vec3( 0.46, 0.4, 0.37 ), vLeaf.z );`);
+        // leaves keep their cover as the sheet shrinks with distance, and their edges are smoothed by the multisampling
+        put('fragmentShader', '#include <alphatest_fragment>', `{
+          diffuseColor.a *= 1.0 - smoothstep( 0.44, 0.47, length( vCard ) );   // nothing from the neighbor on the sheet
+          vec2 lx = dFdx( vMapUv ) * 1024.0, ly = dFdy( vMapUv ) * 1024.0;
+          float lod = max( 0.0, 0.5 * log2( max( dot( lx, lx ), dot( ly, ly ) ) ) );
+          diffuseColor.a = clamp( ( diffuseColor.a * ( 1.0 + lod * 0.2 ) - alphaTest ) / max( fwidth( diffuseColor.a ), 1e-3 ) + 0.5, 0.0, 1.0 );
+          if ( diffuseColor.a < 0.02 ) discard;
+        }`);
+        put('fragmentShader', '#include <lights_lambert_pars_fragment>', `varying vec3 vViewPosition;
+          struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
+          void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+            float nl = dot( geometryNormal, directLight.direction ), leaf = 1.0 - vLeaf.z;
+            float lit = saturate( mix( nl, ( nl + 0.3 ) / 1.3, leaf ) ) * mix( 0.3, 1.0, vLeaf.x );
+            float through = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 3.0 ) * vLeaf.y * leaf;
+            reflectedLight.directDiffuse += BRDF_Lambert( material.diffuseColor ) * ( directLight.color * vec3( 1.42, 1.38, 1.2 ) * lit + ( directLight.color * 0.75 + directionalLights[0].color * 0.25 ) * vec3( 1.25, 1.15, 0.4 ) * through );
+          }
+          void RE_IndirectDiffuse_Leaf( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+            reflectedLight.indirectDiffuse += irradiance * vec3( 2.5, 2.5, 2.7 ) * mix( 0.25, 1.0, vLeaf.x ) * BRDF_Lambert( material.diffuseColor );
+          }
+          #define RE_Direct RE_Direct_Leaf
+          #define RE_IndirectDiffuse RE_IndirectDiffuse_Leaf`);
+        put('fragmentShader', '#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = diffuseColor.a;');
+      };
+
+      const shape = (seed, lobes, core, cards, limbs) => {
+        const r = kit.rand(seed), a = { position: [], normal: [], uv: [], aCenter: [], aCorner: [], aLeaf: [] };
+        const top = Math.max(...lobes.map((l) => l[1] + l[4])), low = Math.min(...lobes.map((l) => l[1] - l[4])), up = (y) => Math.min(1, Math.max(0, (y - low) / (top - low)));
+        const vert = (p, n, u, c, k, l) => { a.position.push(...p); a.normal.push(...n); a.uv.push(...u); a.aCenter.push(...c); a.aCorner.push(...k); a.aLeaf.push(...l); };
+        const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((q) => q / l); };
+        // the cores first, so they hide what is behind them
+        for (const [cx, cy, cz, rx, ry, detail] of core) {
+          const p = new THREE.IcosahedronGeometry(1, detail).attributes.position;
+          for (let i = 0; i < p.count; i += 3) {
+            const face = [0, 1, 2].map((k) => { const n = [p.getX(i + k), p.getY(i + k), p.getZ(i + k)], f = 1 + 0.12 * Math.sin(n[0] * 5 + seed) * Math.cos(n[2] * 4 + cx * 9); return [[cx + n[0] * rx * f, cy + n[1] * ry * f, cz + n[2] * rx * f], n]; });
+            const u0 = r() * 0.1, v0 = r() * 0.1, [a0, b0] = [[1, 2], [0, 2], [0, 1]][[0, 1, 2].reduce((m, k) => (Math.abs(face[0][1][k]) > Math.abs(face[0][1][m]) ? k : m), 0)];   // the leaves laid flat on the face
+            const at = (q, o) => Math.min(0.38, (q[o] - Math.min(...face.map((e) => e[0][o]))) * 0.75);
+            for (const [q, n] of face) vert(q, unit([n[0], n[1] + 0.2, n[2]]), [0.01 + u0 + at(q, a0), 0.01 + v0 + at(q, b0)], q, [0, 0], [0.06 + 0.4 * up(q[1]) * up(q[1]), 0.1, 0, 0.2]);
+          }
+        }
+        const total = lobes.reduce((s, l) => s + l[3] * l[4], 0);
+        for (const [cx, cy, cz, rx, ry] of lobes) {
+          const n = Math.max(3, Math.round((cards * rx * ry) / total)), a0 = r() * 6.28;
+          for (let k = 0; k < n; k++) {
+            // spread evenly over the lobe, leaving out its underside and the part that faces the middle of the crown
+            const y = 1 - (k + 0.5) / n * 1.45, rad = Math.sqrt(Math.max(0, 1 - y * y)), an = a0 + k * 2.4 + (r() - 0.5) * 0.5, d = [Math.cos(an) * rad, y, Math.sin(an) * rad];
+            if (d[0] * cx + d[2] * cz < -0.12) { d[0] = -d[0]; d[2] = -d[2]; }
+            const c = [cx + d[0] * rx * 0.86, cy + d[1] * ry * 0.86, cz + d[2] * rx * 0.86], out = unit([c[0], (c[1] - low) * 0.9, c[2]]), nn = unit([d[0] * 0.6 + out[0] * 0.55, d[1] * 0.6 + out[1] * 0.55 + 0.12, d[2] * 0.6 + out[2] * 0.55]);
+            const s = (0.5 + r() * 0.26) * Math.min(rx, 0.5), roll = r() * 6.28, cs = Math.cos(roll) * s, sn = Math.sin(roll) * s, h = up(c[1]), sky = 0.22 + 0.78 * Math.pow(h, 0.8), leaf = [sky, 0.35 + 0.65 * h, 0, r()];
+            const cell = [[0.5, 0], [0, 0.5], [0.5, 0.5]][(r() * 3) | 0], tx = unit([-nn[2], 0, nn[0]]), ty = [nn[1] * tx[2], nn[2] * tx[0] - nn[0] * tx[2], -nn[1] * tx[0]];
+            const P = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => { const x = i * cs - j * sn, z = i * sn + j * cs; return [c.map((v, q) => v + tx[q] * x - ty[q] * z), [x, z], [cell[0] + 0.25 + i * 0.247, cell[1] + 0.25 - j * 0.247]]; });
+            for (const q of [0, 1, 2, 0, 2, 3]) vert(P[q][0], nn, P[q][2], c, P[q][1], leaf);
+          }
+        }
+        for (const [A, B, r0, r1] of limbs) {
+          const ax = unit([B[0] - A[0], B[1] - A[1], B[2] - A[2]]), e = Math.abs(ax[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], u = unit([ax[1] * e[2] - ax[2] * e[1], ax[2] * e[0] - ax[0] * e[2], ax[0] * e[1] - ax[1] * e[0]]), v = [ax[1] * u[2] - ax[2] * u[1], ax[2] * u[0] - ax[0] * u[2], ax[0] * u[1] - ax[1] * u[0]];
+          for (let i = 0; i < 5; i++) {
+            const at = (P, rad, t) => { const c = Math.cos(t), s = Math.sin(t), n = u.map((q, k) => q * c + v[k] * s); return [P.map((q, k) => q + n[k] * rad), n]; }, t0 = (i / 5) * 2 * PI, t1 = ((i + 1) / 5) * 2 * PI, Q = [at(A, r0, t0), at(A, r0, t1), at(B, r1, t1), at(B, r1, t0)];
+            for (const q of [0, 1, 2, 0, 2, 3]) vert(Q[q][0], Q[q][1], [0.1 + 0.1 * (q % 2), 0.1 + 0.3 * Q[q][0][1]], Q[q][0], [0, 0], [Q[q][0][1] > 0.5 ? 0.35 : 0.8, 0, 1, 0]);
+          }
+        }
+        const geo = new THREE.BufferGeometry(), size = { uv: 2, aCorner: 2, aLeaf: 4 };
+        for (const k in a) geo.setAttribute(k, new THREE.Float32BufferAttribute(a[k], size[k] || 3));
+        return geo;
+      };
+      // [x, y, z, radius, half height] in crown radii, the ground at 0
+      const oak = (seed, n, spread) => {
+        const r = kit.rand(seed), lobes = [[0.04, 1.08, -0.03, 0.5, 0.36]], core = [[0, 0.92, 0, 0.55, 0.27, 1]], limbs = [[[0, -0.03, 0], [0.02, 0.44, 0.01], 0.085, 0.062]];
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * 2 * PI + (r() - 0.5) * 0.55, d = spread * (0.9 + r() * 0.22), y = 0.76 + r() * 0.2, rx = 0.36 + r() * 0.1, x = Math.cos(a) * d, z = Math.sin(a) * d;
+          lobes.push([x, y, z, rx, rx * 0.72]); core.push([x * 0.94, y - 0.03, z * 0.94, rx * 0.62, rx * 0.42, 0]);
+          if (k % 2 === 0) limbs.push([[0.02, 0.38, 0.01], [x * 0.72, y - 0.06, z * 0.72], 0.045, 0.02]);
+        }
+        lobes.push([-0.24, 1.2, 0.18, 0.34, 0.25]);
+        return shape(seed, lobes, core, 84, limbs);
+      };
+      const shapes = [oak(5, 6, 0.6), oak(12, 5, 0.58), shape(23, [[0, 0.4, 0, 0.62, 0.42], [0.42, 0.32, 0.2, 0.42, 0.32], [-0.36, 0.3, -0.3, 0.42, 0.3]], [[0, 0.32, 0, 0.45, 0.27, 1], [0.4, 0.26, 0.18, 0.28, 0.2, 0]], 42, [])];
+      return (this.kit = { mat, shapes });
+    },
+    /** crowns as for build, plus shrub: true for a low mound. ts: the tile size, one set of instances per tile and shape. */
+    buildLean(ctx, crowns, ts) {
+      const { THREE, kit } = ctx, { mat, shapes } = this.leafy(ctx), out = new THREE.Group(), tiles = new Map(), rt = kit.rand(21), c0 = new THREE.Color();
+      const DEEP = new THREE.Color('#668457'), OLIVE = new THREE.Color('#8a9664'), FRESH = new THREE.Color('#86a46a');
+      for (const c of crowns) {
+        const k = c.shrub ? 2 : rt() < 0.5 ? 0 : 1, a = rt(), b = rt(), ry = rt() * 6.28, w = 0.92 + rt() * 0.16, h = c.shrub ? 0.85 + rt() * 0.4 : 0.86 + rt() * 0.28;
+        if (!AUS.roads.clear(c.x, c.z, c.r * 1.2)) continue;   // the room the other looks' crowns keep from the roads
+        const key = k + ',' + Math.floor(c.x / ts) + ',' + Math.floor(c.z / ts);
+        let t = tiles.get(key); if (!t) tiles.set(key, (t = { k, at: [], col: [] }));
+        t.at.push({ x: c.x, z: c.z, ry, sx: c.r * w, sy: c.r * h, sz: c.r / w });
+        t.col.push(c0.copy(DEEP).lerp(a < 0.5 ? OLIVE : FRESH, b * 0.9).multiplyScalar(0.82 + rt() * 0.36).clone());
+      }
+      for (const t of tiles.values()) { const im = kit.instances(shapes[t.k], mat, t.at); im.name = 'Roadside foliage'; t.col.forEach((c, i) => im.setColorAt(i, c)); out.add(im); }
+      return out;
+    },
     build(ctx, crowns) {
+      if (AUS.LOOK.lean) return this.buildLean(ctx, crowns, 500);
       const { THREE, kit } = ctx, PI = Math.PI, TS = 500, out = new THREE.Group(), M = {};
       const leafTex = kit.canvasTexture(1024, 512, (g, w, h) => {      // left half dense foliage, right half a leafy tuft on clear
         const r = kit.rand(36), greens = ['#a3b07a', '#93a26a', '#b0ba84', '#84945c', '#bcc48e', '#8c9c62', '#76874f'];
@@ -121,7 +286,7 @@
   // Leave the edge line open where a slip lane enters. Through lanes
   // retain their dashed markings through a change in the number of lanes.
   function roadPaint(roads, runs=AUS.roads.sections(roads)) {
-    const u=AUS.util, strokes=[], freeway=AUS.roads.highway(roads);
+    const u=AUS.util, strokes=[], freeway=AUS.roads.highway(roads), corridor=AUS.roads.spirit(roads);
     // Index the other approaches once. For the paint on a turn we only
     // need the segments of other roads immediately underneath it.
     const cells=new Map(), key=(x,z)=>x*65536+z;
@@ -137,10 +302,21 @@
           }
       }
     }
+    // Adjacent pieces of one continuous lane do not form intersections.
+    const frontage=new Set([1399,1684,1683,997].map(id=>roads[id]));
     for (const run of runs) {
       // Aisles open the road shoulder but use stall markings within the lot.
-      if(run.aisle) continue;
+      // The short median crossing is entirely inside the intersection.
+      if(run.aisle || corridor.unmarked.has(run.road))continue;
       const {pts,lanes,road,widths,xy}=run;
+      // Paint stops at the actual intersection, including the ramp
+      // to the elevated boulevard which isn't part of the flat road list.
+      const cuts=road===roads[754] ? [4.8,0] :
+        road===roads[1676] || road===roads[2590] || road===roads[571] ? [0,5.4] :
+        road===roads[1453] || road===roads[1679] || road===roads[2542] ? [0,4.2] :
+        road===roads[73] ? [5,0] : road===roads[1454] ? [4.2,5] :
+        road===roads[197] ? [4.5,0] :
+        road===roads[1677] || road===roads[284] ? [4.2,0] : null;
       const atSignal=road===roads[164] || road===roads[467] || road===roads[74] || road===roads[896];
       // Terminate dividers before the stop line on each underpass approach.
       const stop=atSignal ? pts.length-1-5 : -1;
@@ -149,16 +325,37 @@
         const a=xy(stop,w), b=xy(stop,-w);
         strokes.push({road,yellow:false,corners:[a,b,b.map((v,i)=>v+along[i]),a.map((v,i)=>v+along[i])]});
       }
-      const insideOther=p=>cells.get(key(Math.floor(p[0]/16),Math.floor(p[1]/16)))?.some(
-        ({r,a,b,w})=>r!==run && u.segDist(p,a,b)<w-0.25);
+      const onRed=p=>run.fork?.pts.some((q,i)=>i && u.segDist(p,run.fork.pts[i-1],q)<run.fork.half);
+      const insideOther=(p,throughEdge=false)=>cells.get(key(Math.floor(p[0]/16),Math.floor(p[1]/16)))?.some(
+        ({r,a,b,w})=>r!==run && !run.continuations?.has(r.road) && !(frontage.has(road) &&
+          (frontage.has(r.road) || throughEdge && r.road===roads[2720])) &&
+          u.segDist(p,a,b)<w-0.25);
+      const fork=road===roads[73] || road===roads[1454];
       const stripe=(j,a,b,yellow,wide=0.085) => {
         const corners=[xy(j-1,a+wide),xy(j-1,a-wide),xy(j,b-wide),xy(j,b+wide)];
         strokes.push({road,yellow,corners});
       };
       for(let j=1;j<pts.length;j++) {
+        if(cuts && (u.dist(pts[j-1],pts[0])<cuts[0] || u.dist(pts[j],pts.at(-1))<cuts[1]))continue;
         const dash=(j-1)%5<2;
         for (let n=0;n<=lanes;n++) {
           const edge=n===0 || n===lanes;
+          if(fork && !edge && Math.min(widths[j-1],widths[j])<3.45)continue;
+          // The highway is white on its outside edge. Keep the shared
+          // line white through the nose, with no yellow stripe across it.
+          if(run.junction){
+            const sign=1-2*n/lanes;
+            const distance=run.junction.split?j-1:pts.length-1-j;
+            const frontageNose=road===roads[219] && n===lanes && pts.length-j<16;
+            if((edge || dash) && !frontageNose)
+              stripe(j,sign*(widths[j-1]-0.6),sign*(widths[j]-0.6),n===0 && distance>=20);
+            continue;
+          }
+          if(run.flare){
+            const off=i=>widths[i]+run.flare[i]-0.6-n*3.55;
+            if(edge || dash)stripe(j,off(j-1),off(j),n===0);
+            continue;
+          }
           if(run.turn && !edge){
             // Double yellow separates opposing traffic. The third lane
             // opens beside it as the carriageway widens.
@@ -175,8 +372,27 @@
           // At the merge only the bypass carries a dashed divider onward.
           if(road===roads[1400] && !edge && insideOther(pts[j])) continue;
           const a=(1-2*n/lanes)*(widths[j-1]-0.6), b=(1-2*n/lanes)*(widths[j]-0.6);
+          if((road===roads[1860] || road===roads[571]) && j<20){
+            // Only one line along the common edge of the two branches.
+            const near=road===roads[571]?n===0:n===lanes;
+            if(!near || j>5)stripe(j,a,b,!near && n===0);
+            continue;
+          }
+          if(road===roads[572] && j>pts.length-10){
+            stripe(j,a,b,n===0);
+            continue;
+          }
+          if(road===roads[1435] && pts.length-j<16){
+            if(n===lanes || pts.length-j>=5)stripe(j,a,b,false);
+            continue;
+          }
+          if(road===roads[501] && j<6){
+            stripe(j,a,b,n===0);
+            continue;
+          }
+          if(run.fork && (onRed(xy(j-1,a)) || onRed(xy(j,b))))continue;
           if(!edge && stop>0 && j>stop) continue;
-          if((edge || freeway.frontage.has(road)) && (insideOther(xy(j,b)) || insideOther(xy(j-1,a)))) {
+          if((edge || freeway.frontage.has(road)) && (insideOther(xy(j,b),n===0) || insideOther(xy(j-1,a),n===0))) {
             // While two carriageways share a paved centre, carry the
             // centre dash through the join once instead of leaving a gap.
             if (dash && n===0 && (road===roads[807] || road===roads[808])) stripe(j,a,b,false);
@@ -187,7 +403,7 @@
           if(road===roads[1752] && n===0 && j>pts.length-12)continue;
           if(centre) {
             for(const off of [-0.135,0.135]) stripe(j,a+off,b+off,true,0.064);
-          } else stripe(j,a,b,road.oneway && n===0);
+          } else stripe(j,a,b,road.oneway && n===0 && !corridor.turns.has(road));
         }
       }
     }
@@ -370,7 +586,10 @@
       })();
       const PAINT = ['#e9e9ea', '#e9e9ea', '#c9ccd0', '#c9ccd0', '#3b3d42', '#23252a', '#23252a', '#7c8086', '#8f949b', '#9e2b2b', '#2c4a7a', '#5b6f5a', '#c8b48a', '#e7e1d6', '#6a2e2e'].map((c) => new THREE.Color(c));
       const carCount = { n: 0 }, garagePaint = kit.rand(447);
-      const cars = (list) => { for (const c of list) { carCount.n++;
+      const keepCars = AUS.LOOK?.cars ?? 1, thin = kit.rand(90210);
+      const cars = (list) => { for (const c of list) {
+        if (keepCars < 1 && thin() > keepCars) { rg(); rg(); continue; }   // an empty stall; the scenery's random stream stays in step
+        carCount.n++;
         if (AUS.fleet?.ready) {
           const id=AUS.fleet.park(c[0],c[2],c[1],c[3],{kind:'car',rng:garagePaint,shade:0.9+garagePaint()*0.15,
             stall:c[4] || [5.05,2.34]});
@@ -403,8 +622,8 @@
       const {parking,parkingPlan}=AUS.pieces.context;
       const access=parkingPlan(kit,F.roads);
       const red = byName('Red Garage'), blue = byName('Blue Garage'), yel = byName('Yellow Garage');
-      if (red) GAR.push({ k: 'Red', poly: dedupe(red.p), n: 2, lh: parking.red, canopy: 'ns', rampW: 11, name: 'RED GARAGE', signBg: '#a83228' });
-      if (blue) GAR.push({ k: 'Blue', poly: dedupe(blue.p), n: 5, lh: parking.blue, canopy: 'ew', rampW: 11, name: 'BLUE GARAGE', signBg: '#244f90' });
+      if (red) GAR.push({ k: 'Red', poly: dedupe(red.p), n: 2, lh: parking.red, canopy: 'ns', name: 'RED GARAGE', signBg: '#a83228' });
+      if (blue) GAR.push({ k: 'Blue', poly: dedupe(blue.p), n: 5, lh: parking.blue, canopy: 'ew', name: 'BLUE GARAGE', signBg: '#244f90' });
       const rental=parking.rental;
       const roofLane=AUS.pieces.context.rentalRoof(kit);
       function onRoofLane(p,margin){
@@ -413,7 +632,7 @@
         return roofLane.some((q,j)=>j && kit.segDist(p,roofLane[j-1],q)<3+margin);
       }
       GAR.push({k:'West',poly:rental.outline,n:rental.floors,lh:rental.level,
-        canopy:null,rampW:11,name:'RENTAL CARS',signBg:'#205661'});
+        canopy:null,name:'RENTAL CARS',signBg:'#205661'});
       const garagePolys = GAR.map((g) => g.poly);
       const garRects = [];      // everything on a deck that cars must keep out of: [x0, x1, z0, z1]
       const outward = (poly, a, c) => { const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz) || 1, m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2]; let n = [dz / L, -dx / L]; if (kit.inside([m[0] + n[0] * 0.6, m[1] + n[1] * 0.6], poly)) n = [-n[0], -n[1]]; return n; };
@@ -421,17 +640,29 @@
       for (const G of GAR) {
         const P = G.poly, n = G.n, LH = G.lh, roofY = n * LH, c0 = cent(P), key = G.k;
         const bb = P.reduce((r, p) => [Math.min(r[0], p[0]), Math.max(r[1], p[0]), Math.min(r[2], p[1]), Math.max(r[3], p[1])], [1e9, -1e9, 1e9, -1e9]);
-        const mid = (bb[2] + bb[3]) / 2, rx1 = key==='West' ? -312 : bb[1]-18, rx0 = rx1 - 38, rz0 = mid - G.rampW / 2, rz1 = mid + G.rampW / 2;
+        const {x:rx0,z:mid,half}=access.ramps[key],rx1=rx0+38,rz0=mid-half,rz1=mid+half;
         const ramp = [[rx0, rz0], [rx1, rz0], [rx1, rz1], [rx0, rz1]], okRamp = ramp.every((p) => kit.inside(p, P));
         /* module lines run across z (strips north to south on Red) or across x */
         const uvDeck = G.canopy === 'ew' ? (x,z)=>[(bb[1]-x)/2.6,(z-bb[2])/17.4]
           : (x,z)=>[(z-bb[2])/2.6,(x-bb[0])/17.4];
+        // Follow the stall grid around each roof landing, keeping the
+        // striped banks inside the turns. Reserve the same area for traffic.
+        const pad=key==='Blue'?
+          [[-520.7,-312.5],[-455.7,-312.5],[-455.7,-284.7],[-473.9,-284.7],
+           [-473.9,-295.1],[-520.7,-295.1]]:
+          key==='Red'?
+          [[-332,-175.7],[-279.8,-175.7],[-279.8,-141.9],[-321.6,-141.9],
+           [-321.6,-154.9],[-297.2,-154.9],[-297.2,-162.7],[-332,-162.7]]:
+          [[-355.4,-325],[-298,-325],[-298,-312],[-355.4,-312]];
         cap('deck',P,0.014,{uvf:uvDeck});
         for (let i = 1; i <= n; i++) {
           const y = i * LH;
           const holes=okRamp?[ramp]:[];
           if(key==='West' && i===n)holes.push(rental.well);
-          cap('deck',P,y,{holes,uvf:uvDeck});
+          if(i===n && okRamp){
+            cap('deck',P,y,{holes:[pad,...holes.slice(1)],uvf:uvDeck});
+            cap('rough',pad,y,{holes:[ramp],uv:5});
+          }else cap('deck',P,y,{holes,uvf:uvDeck});
           cap('under',P,y-0.45,{holes,uv:6});
         }
         /* facade: guard walls on every level above the first, spandrel beams under every slab, roof parapet */
@@ -484,12 +715,30 @@
         /* ramps: parallel inclines climbing from level to level in the hole cut in every slab */
         if (okRamp) {
           for (let k = 0; k < n; k++) {
-            const ya = k * LH, yb = (k + 1) * LH, xa = rx0, xb = rx1, w = G.rampW, zc = mid;
-            const bq = Bt('road', rx0, zc), bu = Bt('under', rx0, zc), bp = Bt('panel', rx0, zc);
-            quad(bq, [xa, ya, zc - w / 2], [xb, yb, zc - w / 2], [xb, yb, zc + w / 2], [xa, ya, zc + w / 2], 0, 0, 3, 14);
+            const ya = k * LH, yb = (k + 1) * LH, xa = rx0, xb = rx1, w = 2*half, zc = mid;
+            // Markings follow the driving path in context.js. The slab
+            // underneath must never add another set of lane stripes.
+            const bq = Bt('rough', rx0, zc), bu = Bt('under', rx0, zc), bp = Bt('panel', rx0, zc);
+            quad(bq, [xa, ya, zc - w / 2], [xb, yb, zc - w / 2], [xb, yb, zc + w / 2], [xa, ya, zc + w / 2], 0, 0, 8, 1);
             quad(bu, [xa, ya - 0.4, zc - w / 2], [xb, yb - 0.4, zc - w / 2], [xb, yb - 0.4, zc + w / 2], [xa, ya - 0.4, zc + w / 2], 0, 0, 3, 3);
+            if(k===n-1)continue;
             for (const s of [-1, 1]) quad(bp, [xa, ya - 0.4, zc + s * w / 2], [xb, yb - 0.4, zc + s * w / 2], [xb, yb + 1.0, zc + s * w / 2], [xa, ya + 1.0, zc + s * w / 2], 0, 0, 10, 1);
           }
+          // The last flight has retaining walls up to roof level. Only
+          // the low end needs a cross wall, clear of cars on the floor below.
+          const parapet=(x,z,w,d,bottom)=>{
+            box('panel',x,z,w,d,bottom,roofY+1,0,4);
+            box('concrete',x,z,w+0.045,d+0.045,roofY+1,roofY+1.10);
+          };
+          for(const side of [-1,1]){
+            const z=mid+side*(half+0.17);
+            parapet((rx0+rx1)/2,z,rx1-rx0,0.34,roofY-LH-0.4);
+            for(const x of [rx0+0.35,rx1-0.35]){
+              box('tower'+key,x,z,0.55,0.36,roofY+0.04,roofY+0.98);
+              box('fix',x,z,0.32,0.37,roofY+0.72,roofY+0.82);
+            }
+          }
+          parapet(rx0-0.17,mid,0.34,2*half+0.68,roofY-0.45);
           garRects.push([rx0 - 2, rx1 + 2, rz0 - 2, rz1 + 2]);
         }
         /* stair and elevator towers on the roof, with the colored screens on the facade beside them */
@@ -545,6 +794,7 @@
           const Z0 = canopy.length ? z0 : z0; let ax0 = x0, ax1 = x1, az0 = z0, az1 = z1;
           const ok = (x, z) => kit.inside([x, z], P) && !(key==="Red" && access.passage(key,[x,z],0.6)) && !garRects.some((r) => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
           if (!(ok(ax0, az0) && ok(ax1, az1) && ok(ax0, az1) && ok(ax1, az0))) continue;
+          // Keep support pairs out of the roof lane as well as the well.
           const y = roofY + 4.3;
           cap('solar', [[ax0, az0], [ax1, az0], [ax1, az1], [ax0, az1]], y + 0.25, { uv: 4 });
           wall('steel', [[ax0, az0], [ax1, az0], [ax1, az1], [ax0, az1]], y, y + 0.25, 4, 4, true);
@@ -552,6 +802,7 @@
           const L = Math.max(ax1 - ax0, az1 - az0), horiz = ax1 - ax0 > az1 - az0;
           for (let d = 2; d < L; d += 11) for (const s of [0.5, 5.1 / 5.6]) {
             const px = horiz ? ax0 + d : ax0 + (ax1 - ax0) * (s === 0.5 ? 0.12 : 0.88), pz = horiz ? az0 + (az1 - az0) * (s === 0.5 ? 0.12 : 0.88) : az0 + d;
+            if(access.passage(key,[px,pz],0.65))continue;
             posts.push([px,pz]);
             addInst('post', new THREE.BoxGeometry(0.3, 1, 0.3).translate(0, 0.5, 0), M.steel, { x: px, y: roofY, z: pz, sx: 1, sy: 4.3, sz: 1 });
           }
@@ -577,7 +828,7 @@
         for(let i=0;i<=n;i++){
           const top=i===n;
           cars(stalls(P,{theta:th,edge:true,inset:2.8,y:i*LH||0.016,occ:top?0.64:0.54,
-            skip:p=>skip(p) || (top && key==='West' && onRoofLane(p,2.85)) || (!top && !P.some((a,j)=>kit.segDist(p,a,P[(j+1)%P.length])<=16)) ||
+            skip:p=>skip(p) || (top && (kit.inside(p,pad) || key==='West' && onRoofLane(p,2.85))) || (!top && !P.some((a,j)=>kit.segDist(p,a,P[(j+1)%P.length])<=16)) ||
               blocked(p,top?posts:colList),seed:20+i}));
         }
       }
@@ -591,6 +842,45 @@
         for (let i = 1; i <= 3; i++) { const poly = i < 3 ? P : part(i, bb[0] + (bb[1] - bb[0]) * 0.65); cap('rough', poly, i * LH, { uv: 6 }); cap('under', poly, i * LH - 0.4, { uv: 6 }); wall('rough', poly, i * LH - 0.45, i * LH, 6, 1, true); }
         for (let i = 0; i < 3; i++) wall('panel', P, i * LH + 0.001, i * LH + 1.0, 4, 1, true);
         for (let x = bb[0] + 4; x < bb[1]; x += 8) for (let z = bb[2] + 4; z < bb[3]; z += 17.4) if (kit.inside([x, z], P)) addInst('col', new THREE.BoxGeometry(0.55, 1, 0.55).translate(0, 0.5, 0), M.concrete, { x, y: 0, z, sx: 1, sy: x < bb[0] + (bb[1] - bb[0]) * 0.65 ? 3 * LH : 2 * LH + 1.6, sz: 1 });
+        // Follow both stages of the pour with edge protection, including
+        // the exposed step between the third slab and the open frame.
+        const seam=bb[0]+(bb[1]-bb[0])*0.65;
+        const edge=(a,b,y)=>{
+          const len=kit.dist(a,b);
+          if(len<0.15)return;
+          const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+          for(const h of [0.48,1.06])box('crane',(a[0]+b[0])/2,(a[1]+b[1])/2,len,0.08,y+h,y+h+0.09,angle);
+          const n=Math.ceil(len/4.5);
+          for(let j=0;j<n;j++)box('steel',a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n,0.1,0.1,y,y+1.15);
+        };
+        const cut=[];
+        for(const [i,a] of P.entries()){
+          const b=P[(i+1)%P.length];
+          if((a[0]<seam)===(b[0]<seam))edge(a,b,a[0]<seam?3*LH:2*LH);
+          else{
+            const q=[seam,a[1]+(b[1]-a[1])*(seam-a[0])/(b[0]-a[0])];
+            cut.push(q);
+            edge(a,q,a[0]<seam?3*LH:2*LH);
+            edge(q,b,b[0]<seam?3*LH:2*LH);
+          }
+        }
+        if(cut.length===2)edge(...cut,3*LH);
+        // Formwork and the next row of girders sit on the column grid.
+        for(let z=bb[2]+4;z<bb[3];z+=17.4){
+          for(let x=bb[0]+4;x<bb[1]-8;x+=8){
+            if(!kit.inside([x,z],P)||!kit.inside([x+8,z],P))continue;
+            if(x<seam)box('concrete',x+4,z,7.94,0.09,3*LH,3*LH+0.028);
+            else if(x<seam+47)box('concrete',x+4,z,8,0.49,2*LH+1.22,2*LH+1.62);
+          }
+        }
+        for(const [x,z] of [[-715,-477],[-641,-443],[-602,-482],[-683,-425]]){
+          for(let j=-1;j<=1;j++){
+            const a=x+j*3.45;
+            box('steel',a,z,2.55,9.2,3*LH,3*LH+0.38);
+            for(let k=0;k<3;k++)box('panel',a,z,2.42,9,3*LH+0.42+k*0.27,3*LH+0.64+k*0.27);
+            for(const side of [-1,1])box('crane',a,z+side*3,2.6,0.14,3*LH,3*LH+1.21);
+          }
+        }
         for (const [cx, cz] of [[-508, -470], [-690, -500]]) {
           box('crane', cx, cz, 2.2, 2.2, 0, 46, 0, 4);
           box('crane', cx - 18, cz, 52, 1.6, 46, 47.4, 0, 4); box('crane', cx + 14, cz, 22, 1.6, 46, 47.4, 0, 4); box('crane', cx + 24, cz, 4, 3, 41, 46, 0, 4); box('crane', cx, cz, 4, 3, 47, 51, 0, 4);
@@ -642,8 +932,26 @@
           return;
         }
         if (b.kind === 'roof' || b.kind === 'commercial' && area < 30) {           // an open shelter or canopy on posts
-          // The shuttle shelter overlaps the elevated exit from Red.
-          const h = P.some(([x,z])=>x===-306.1 && z===-237.4) ? 6.8 : b.h || 4.6;
+          // Limit the shuttle canopy to the loading aisle. Its old east
+          // overhang hid the entire turning lane leaving Red Garage.
+          if(P.some(([x,z])=>x===-306.1 && z===-237.4)){
+            const angle=-0.022, Z=x=>-245-(x+360)*0.022;
+            box('panel',-378,Z(-378),82,14,5.32,5.74,angle);
+            box('roof',-378,Z(-378),81.6,13.6,5.74,5.82,angle);
+            for(const side of [-1,1]){
+              box('screenRed',-378,Z(-378)+side*7,82,0.14,5.26,5.78,angle);
+              for(let x=-415;x<=-341;x+=12){
+                const z=Z(x)+side*6.35;
+                box('concrete',x,z,0.46,0.46,0,5.35);
+                box('crane',x,z,0.54,0.54,0.08,0.9);
+                box('fix',x+1.8,z-side,2.1,0.2,5.18,5.34,angle);
+              }
+            }
+            for(let x=-418;x< -337;x+=4.5)
+              box('steel',x,Z(x),0.12,13.8,5.81,5.95,angle);
+            return;
+          }
+          const h=b.h || 4.6;
           cap('steel', P, h, { uv: 4 }); wall('steel', P, h - 0.35, h, 4, 4, true); cap('roof', P, h + 0.01, { uv: 8 });
           for (let k = 0; k < P.length; k += Math.max(1, Math.floor(P.length / 6))) addInst('post', new THREE.BoxGeometry(0.3, 1, 0.3).translate(0, 0.5, 0), M.steel, { x: P[k][0] * 0.95 + c[0] * 0.05, y: 0, z: P[k][1] * 0.95 + c[1] * 0.05, sx: 1, sy: h, sz: 1 });
           return;
@@ -694,6 +1002,11 @@
       /* ================================================================== surface lots: cars in rows */
       const roadSeg = [], hash = new Map();
       const addSeg = (a, b, w) => { const i = roadSeg.push([a, b, w]) - 1; const x0 = Math.floor(Math.min(a[0], b[0]) / 20) - 1, x1 = Math.floor(Math.max(a[0], b[0]) / 20) + 1, z0 = Math.floor(Math.min(a[1], b[1]) / 20) - 1, z1 = Math.floor(Math.max(a[1], b[1]) / 20) + 1; for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x + ',' + z; (hash.get(k) || hash.set(k, []).get(k)).push(i); } };
+      // Batch all the lane lines by tile, including the two garage drives.
+      for (const [key,color] of [['edgeYellow',0xf7bd39],['lineWhite',0xfaf9f2]]) {
+        M[key]=new THREE.MeshStandardMaterial({color,roughness:0.9,side:THREE.DoubleSide,
+          polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
+      }
       const streets=AUS.roads.sections(F.roads);
       for(const {pts,widths,road} of streets){
         if(road.kind!=='service') continue;
@@ -703,11 +1016,12 @@
       const nearRoad = (p, extra) => { const l = hash.get(Math.floor(p[0] / 20) + ',' + Math.floor(p[1] / 20)); if (!l) return false; for (const i of l) { const s = roadSeg[i]; if (kit.segDist(p, s[0], s[1]) < s[2] / 2 + extra) return true; } return false; };
       const inBuilding = (p, m) => bldgs.some((b) => { const c = b.p[0]; return Math.abs(c[0] - p[0]) < 200 && Math.abs(c[1] - p[1]) < 200 && kit.inside(p, b.p); }) || garagePolys.some((g) => kit.inside(p, g)) || (hilton && kit.dist(p, cent(hilton.p)) < 50) || (hyatt && kit.inside(p, hyatt.p)) || carports.some((c) => kit.inside(p, c.poly));
       const placed = new Set(), lotCars = [];
+      let spiritApron;
       // In the surveyed lots the cross aisles cut the rows at different
       // stations. Lay out the bays from the aisle edges, not the lot box.
       const banks=new Map([
         [4,[598,599,600,601,602,603,604,605,606,607,608,609,610,611,1102,613,614,615]],
-        [20,[1383,1384]], [51,[618,619,620,621,622,623,624,625,626,627,628,629,630]]
+        [19,[802]], [20,[1383,1384]], [51,[618,619,620,621,622,623,624,625,626,627,628,629,630]]
       ]);
       const measured=[...banks.keys()].map(i=>F.parking[i].p);
       const stripeBay=(p,c,s)=>{
@@ -726,7 +1040,7 @@
           const length=kit.length(line);
           for(let d=6;d<length-5;d+=2.76){
             const {p,dir:[dx,dz]}=kit.at(line,d);
-            if(i===51 && Math.abs(dx)<0.94 || i!==51 && Math.abs(dz)<0.94)continue;
+            if(i!==19 && (i===51 ? Math.abs(dx) : Math.abs(dz))<0.94)continue;
             for(const sign of [-1,1]){
               const c=sign*dz,s=-sign*dx;
               const a=[p[0]+c*6.05,p[1]+s*6.05];
@@ -744,6 +1058,15 @@
       for (const i of order) {
         const lot=F.parking[i], o=LOTS[i]||{};
         const P=dedupe(i===4||i===80?AUS.roads.rentalLot(F,i===80):lot.p);
+        if(i===19){
+          // The narrow row by Spirit of Texas is diagonal. Extend its
+          // paved apron to the one-way aisle, keeping both turns clear.
+          const [a,b]=F.roads[802].p;
+          const apron=[a,P[0],P[1],P[2],P[3],b];
+          spiritApron=apron;
+          bankCars(i,apron,0.62);
+          continue;
+        }
         if(banks.has(i)){bankCars(i,P,o.occ); continue;}
         let th = o.th; if (th == null) { let best = 0, ba = 0; for (let j = 0; j < P.length; j++) { const q = P[(j + 1) % P.length], L = kit.dist(P[j], q); if (L > best) { best = L; ba = Math.atan2(q[1] - P[j][1], q[0] - P[j][0]) + PI / 2; } } th = ba; }
         const list = stalls(P, { theta: th, edge: true, inset: 3.2, occ: o.occ || 0.7, seed: 40 + i, skip: (p) => nearRoad(p, 3.2) || inBuilding(p) || (i===80 && measured.some(r=>kit.inside(p,r))) });
@@ -753,7 +1076,8 @@
 
       /* ================================================================== elevated roads: deck, parapets, piers */
       const crossing=AUS.roads.boulevardCrossings(F.roads), freeway=AUS.roads.highway(F.roads);
-      const el = F.roads.filter((r) => (r.bridge || r.layer > 0) && ['footway', 'service', 'path', 'cycleway', 'steps', 'pedestrian'].indexOf(r.kind) < 0);
+      const corridor=AUS.roads.spirit(F.roads);
+      const el = F.roads.filter((r) => r!==corridor.span && (r.bridge || r.layer > 0) && ['footway', 'service', 'path', 'cycleway', 'steps', 'pedestrian'].indexOf(r.kind) < 0);
       const runs = [];
       for (const r of el) {
         // The two carriageways meet at the same two ends. Joining by end
@@ -855,6 +1179,8 @@
         g.putImageData(pixels,0,0);
       });
       M.street=mk(asphalt,{roughness:0.94,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+      if (AUS.LOOK.lean) AUS.curbLight(M.street);
+      if(spiritApron)cap('street',spiritApron,0.018,{uv:8});
       for(const {pts,widths,xy,pavement} of streets) {
         if(pavement) cap('street',pavement,0.018,{uv:8});
         const v=(j,s)=>{const [x,z]=xy(j,widths[j]*s);return [x,0.018,z];};
@@ -865,6 +1191,44 @@
           tri(batch,a,b,c,uv(a),uv(b),uv(c));
           tri(batch,a,c,d,uv(a),uv(c),uv(d));
         }
+      }
+      if(corridor.span) {
+        const street=id=>streets.find(r=>r.road===F.roads[id]);
+        const bridge=streets.find(r=>r.road===corridor.span);
+        // The bridge is level with Hotel Drive. End the low concrete
+        // parapets at the abutments, safely past both slip roads.
+        for(const side of [-1,1]) {
+          const edge=off=>bridge.pts.map((_,i)=>bridge.xy(i,side*(bridge.widths[i]+off)));
+          prism('panel',edge(-0.06).concat(edge(0.24).reverse()),0,0.52,4);
+        }
+        // Round off the four square corners at Freight Lane. The cut
+        // follows the two actual pavement edges, including the flare.
+        function corner(id,side,fromEnd,crossId,crossSide,reach) {
+          const edge=(run,s)=>run.pts.map((_,i)=>run.xy(i,s*run.widths[i]));
+          const a=edge(street(id),side), b=edge(street(crossId),crossSide);
+          if(fromEnd) a.reverse();
+          if(crossId===2542) b.reverse();
+          const cross=(u,v)=>u[0]*v[1]-u[1]*v[0], delta=(p,q)=>[p[0]-q[0],p[1]-q[1]];
+          for(let i=1;i<Math.min(7,a.length);i++) for(let j=1;j<Math.min(7,b.length);j++){
+            const v=delta(a[i],a[i-1]),w=delta(b[j],b[j-1]),d=delta(b[j-1],a[i-1]);
+            const det=cross(v,w);
+            if(Math.abs(det)<0.0001) continue;
+            const t=cross(d,w)/det, s=cross(d,v)/det;
+            if(t<0 || t>1 || s<0 || s>1) continue;
+            const meet=a[i-1].map((x,k)=>x+v[k]*t);
+            const start=kit.at([meet,...a.slice(i)],reach).p, end=kit.at([meet,...b.slice(j)],reach).p;
+            const curve=Array.from({length:9},(_,k)=>{
+              const t=k/8, f=1-t;
+              return meet.map((m,j)=>start[j]*f*f+2*f*t*m+end[j]*t*t);
+            });
+            cap('street',[meet,...curve],0.018,{uv:8});
+            return;
+          }
+        }
+        corner(1453,-1,true,2542,1,6);
+        corner(1454,-1,false,2542,-1,6);
+        corner(1453,1,true,282,1,2.2);
+        corner(1454,1,false,282,-1,2.2);
       }
       // Concrete curbs follow the two planted islands between the lot
       // and the rental exit, stopping short of the access intersections.
@@ -885,11 +1249,6 @@
           quad(batch,point(a,0),point(c,0),point(c,0.15),point(a,0.15),0,0,1,0.2);
           quad(batch,point(a,0.15),point(c,0.15),point(d,0.15),point(b,0.15),0,0,1,0.2);
         }
-      }
-      // Batch all the lane lines by tile, including the two garage drives.
-      for (const [key,color] of [['edgeYellow',0xf7bd39],['lineWhite',0xfaf9f2]]) {
-        M[key]=new THREE.MeshStandardMaterial({color,roughness:0.9,side:THREE.DoubleSide,
-          polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
       }
       // Presidential Boulevard over Employee Avenue and Hotel Drive. Use the lane
       // centres as the cars. Only the outside edges cross the merge.
@@ -982,20 +1341,30 @@
             };
             for(const sign of [-1,1]){
               const offset=k=>edge(k,sign)-0.92*sign;
+              // At the joint the outside line follows the tangent branch.
+              // Restart the through shoulder on the inside of the fork.
+              if(sign<0 && run.joins.has(i)){
+                line(-half,-half,'lineWhite');
+                continue;
+              }
               line(offset(i),offset(j),sign>0?'edgeYellow':'lineWhite');
               if(i%3===0){
                 line(sign*1.775,sign*1.775,'lineWhite');
                 const aux=sign>0?run.inner:run.outer;
-                if(aux[i]>0.18) line(sign*half,sign*half,'lineWhite');
+                for(let k=0;k+0.35<Math.min(aux[i],aux[j]);k++)
+                  line(sign*(half+k*3.55),sign*(half+k*3.55),'lineWhite');
               }
             }
             continue;
           }
+          if(run.road===F.roads[230] && i<3)continue;
           for(let n=0;n<=lanes;n++){
             const off=half-n*3.55, outer=n===0 || n===lanes;
             const internal=outer && run.mergeApproach && Math.sign(off)!==side;
             if(!outer && i%5>=2) continue;
             if(internal && s>-26) continue;
+            if(outer && ((run.road===F.roads[137] && n===0) ||
+              (run.road===F.roads[138] && n===lanes)) && i<5)continue;
             const batch=Bt(outer && n===0 && !internal?'edgeYellow':'lineWhite',...pts[i]);
             const stripe=(k,sign)=>vertex(k,off+sign*0.085,0.01);
             quad(batch,stripe(i,1),stripe(i,-1),stripe(j,-1),stripe(j,1),0,0,1,1);
@@ -1027,7 +1396,7 @@
       }
       // White lane arrows approach the divide and the garage entrances.
       // Place the stem and head in each lane's tangent frame.
-      for (const [id,fromEnd] of [[1405,31],[1403,54],[238,44],[807,82],[1417,82],[805,22],[1428,55],[399,44],[1400,30],[806,27],[294,78],[443,67],[983,64],[991,18],[1290,91],[995,41],[997,107],[1399,48],[1715,82],[1715,35],[2198,26],[1742,13],[858,46],[1104,46],[1779,41]]) {
+      for (const [id,fromEnd] of [[1678,61],[1452,30],[1405,31],[1403,54],[238,44],[807,82],[1417,82],[805,22],[1428,55],[399,44],[1400,30],[806,27],[294,78],[443,67],[983,64],[991,18],[1290,91],[995,41],[997,107],[1399,48],[1715,82],[1715,35],[2198,26],[1742,13],[858,46],[1104,46],[1779,41]]) {
         const run=streets.find(r=>r.road===F.roads[id]);
         if(!run) continue;
         const {pts,lanes}=run;
@@ -1045,7 +1414,7 @@
       // The driver's right runs along the text. The face normal points
       // against traffic. Steel on the other side hides the lettering.
       const {map,rects} = guideAtlas(kit);
-      M.guide = new THREE.MeshStandardMaterial({map,roughness:0.8,emissiveMap:map,emissive:0xffffff,emissiveIntensity:0.22});
+      M.guide = new THREE.MeshStandardMaterial({map,roughness:0.8,emissiveMap:map,emissive:0xffffff,emissiveIntensity:AUS.LOOK.lean?0.5:0.22});
       for (const {p,dir,half,panels} of roadSigns(F.roads)) {
         const [dx,dz] = dir, ang = Math.atan2(dx,-dz);
         const point = (s,d=0) => [p[0]-dz*s-dx*d,p[1]+dx*s-dz*d];

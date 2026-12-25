@@ -59,7 +59,7 @@
   // a camera looking at (x, z) from the southeast, d meters away: the sun is behind the camera's left shoulder
   const viewOf = (x, z, d, y = 0) => ({ pos: [x + 0.45 * d, y + 0.5 * d, z + 0.74 * d], at: [x, y, z] });
 
-  function makePlaces(field, kit, home) {
+  function makePlaces(field, kit, home, showCity) {
     const runway = (ref, k) => {
       const r = (field.runways || []).find((w) => w.ref === ref);
       if (!r) return null;
@@ -71,9 +71,13 @@
       { id: 'terminal', name: 'Barbara Jordan Terminal', sub: 'The main terminal', x: -373, z: 15, y: 30, r: 520, near: 260, far: 9000, view: home, also: 'gates concourse' },
       { id: 'departures', name: 'Departures', sub: 'Upper level airline drop-off', x: -451, z: -69, y: 9, r: 75, near: 68, far: 730, view: { pos: [-468, 8.5, -79], at: [-444, 9, -65], fov: 45 }, also: 'ticketing check-in upper level dropoff drop off curb' },
       { id: 'arrivals', name: 'Arrivals', sub: 'Lower level passenger pickup', x: -445, z: -71, y: 3, r: 75, near: 68, far: 730, view: { pos: [-494, 2.72, -78.9], at: [-453, 2, -69], fov: 47 }, also: 'baggage claim lower level pickup curb' },
+      showCity && AUS.downtown && { id: 'downtown', name: 'Downtown Austin', sub: 'Lady Bird Lake · Skyline', x: -7810, z: -7275, y: 220, r: 1500, near: 3700, far: 9200, view: AUS.downtown.view, also: 'city congress avenue bridge texas capitol waterline frost bank tower independent' },
+      showCity && AUS.campus && { id: 'stadium', name: 'UT Austin · DKR Stadium', sub: 'Darrell K Royal–Texas Memorial Stadium', x: -6741, z: -9054, y: 65, r: 580, near: 900, far: 4700, view: AUS.campus.view, also: 'university of texas football campus longhorns field ut austin dkr' },
       e && { id: 'runway-east', name: 'Runway 18L / 36R', sub: '9,000 ft', x: e[0], z: e[1], y: 4, r: 300, near: 160, far: 9000, view: viewOf(e[0], e[1] + 300, 1500), also: 'runway east 18l 36r' },
       w && { id: 'runway-west', name: 'Runway 18R / 36L', sub: '12,250 ft', x: w[0], z: w[1], y: 4, r: 300, near: 160, far: 9000, view: viewOf(w[0], w[1] + 300, 1600), also: 'runway west 18r 36l' },
       { id: 'tower', name: 'Control tower', sub: 'Air traffic control', x: -318, z: 642, y: 76, r: 180, near: 90, far: 7000, view: { pos: [-170, 55, 830], at: [-318, 40, 642] }, also: 'atc faa' },
+      showCity && AUS.campus && { id: 'utathletics', name: 'UT Athletics', sub: 'Myers Stadium · Moody Center', x: -6522, z: -8890, y: 55, r: 240, near: 1300, far: 3200, view: AUS.campus.athletics, also: 'ut austin soccer athletics track field arena campus' },
+      showCity && AUS.campus && { id: 'uttower', name: 'UT Tower', sub: 'University of Texas · South Mall', x: -7399, z: -9334, y: 108, r: 400, near: 800, far: 3900, view: AUS.campus.tower, also: 'university of texas main building campus austin' },
       { id: 'fire', name: 'Fire rescue station', sub: 'Aircraft rescue and firefighting', x: -97, z: 604, y: 16, r: 110, near: 60, far: 2200, view: viewOf(-97, 604, 240), also: 'arff fire' },
       { id: 'cargo', name: 'Cargo', sub: 'Freighters and feeders', x: -790, z: -1610, y: 26, r: 450, near: 200, far: 8000, view: { pos: [-480, 150, -1230], at: [-840, 0, -1600] }, also: 'freight amazon fedex' },
       { id: 'private', name: 'Private aviation', sub: 'Signature, Atlantic and Million Air', x: 40, z: 1950, y: 22, r: 500, near: 200, far: 8000, view: { pos: [430, 95, 2260], at: [60, 0, 1950] }, also: 'fbo business jets general aviation' },
@@ -149,7 +153,7 @@
     const searchable = () => items.concat(alternatives.filter(it => byId['gate-' + it.gate] && byId['gate-' + it.gate].livery !== it.livery));
     const routeText = f => f ? (f.from ? 'from ' : 'to ') + (f.city || f.from || f.to || 'unknown') : '';
     const flightLabel = it => it.flight?.live ? it.flight.ident+' · '+it.airline.name : it.flight ? [it.flight.ident,routeText(it.flight)].join(' ') : it.short;
-    const places = makePlaces(field, kit, home);
+    const places = makePlaces(field, kit, home, !ctx.lite && !ctx.software);
     const gates = (field.gates || []).map((g) => ({ ref: String(g.ref), x: g.p[0], z: g.p[1] })).sort((a, b) => Number(a.ref) - Number(b.ref));
     const coarse = window.matchMedia('(pointer: coarse)').matches;
 
@@ -182,7 +186,7 @@
         <label class="ui-look">Light and color
           <select data-look aria-label="Light and color">
             <option value="a">Golden hour</option><option value="b">Blue sky</option>
-            <option value="c">Sunset</option><option value="now">Original</option>
+            <option value="c">Sunset</option><option value="d">Coastal sunset</option><option value="now">Original</option>
           </select>
         </label>
         <p>Changing the light reloads the airport.</p>
@@ -388,22 +392,24 @@
     mapBase.width = els.map.width; mapBase.height = els.map.height;
     {
       const g = mapBase.getContext('2d');
+      const ink = AUS.LOOK.lean ? { land: '#2b2338', field: '#352b44', road: '#473a56', apron: '#5a4a68', taxi: '#655475', runway: '#f3d9c4', terminal: '#ff9a62', building: '#6d5b7c' }
+        : { land: '#efe5dd', field: '#e3d6cb', road: '#d6c6ba', apron: '#cbbdb3', taxi: '#cdbfb5', runway: '#5f5458', terminal: '#3b3236', building: '#b4a69f' };
       g.scale(dpr, dpr);
-      g.fillStyle = '#efe5dd'; g.fillRect(0, 0, MAP.w, MAP.h);
+      g.fillStyle = ink.land; g.fillRect(0, 0, MAP.w, MAP.h);
       const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => { const m = toMap(p[0], p[1]); i ? g.lineTo(m[0], m[1]) : g.moveTo(m[0], m[1]); }); g.closePath(); g.fillStyle = fill; g.fill(); };
       const line = (pts, width, color) => { g.beginPath(); pts.forEach((p, i) => { const m = toMap(p[0], p[1]); i ? g.lineTo(m[0], m[1]) : g.moveTo(m[0], m[1]); }); g.lineWidth = width; g.strokeStyle = color; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(); };
-      for (const a of field.aerodrome || []) poly(a, '#e3d6cb');
-      for (const r of field.roads || []) if (/^(motorway|trunk|primary)/.test(r.kind)) line(r.p, 1, '#d6c6ba');
-      for (const a of field.aprons || []) poly(a.p, '#cbbdb3');
-      for (const t of field.taxiways || []) line(t.p, Math.max(0.8, 23 * MAP.s), '#cdbfb5');
-      for (const r of field.runways || []) line(r.p, Math.max(2, (r.width || 46) * MAP.s), '#5f5458');
+      for (const a of field.aerodrome || []) poly(a, ink.field);
+      for (const r of field.roads || []) if (/^(motorway|trunk|primary)/.test(r.kind)) line(r.p, 1, ink.road);
+      for (const a of field.aprons || []) poly(a.p, ink.apron);
+      for (const t of field.taxiways || []) line(t.p, Math.max(0.8, 23 * MAP.s), ink.taxi);
+      for (const r of field.runways || []) line(r.p, Math.max(2, (r.width || 46) * MAP.s), ink.runway);
       const area = (p) => { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]); return Math.abs(s / 2); };
       for (const b of field.buildings || []) {
         if (!b.p || b.p.length < 3) continue;
         const c = b.p[0];
         if (c[0] < MAP.x0 || c[0] > MAP.x1 || c[1] < MAP.z0 || c[1] > MAP.z1) continue;
-        if (b.aeroway === 'terminal') poly(b.p, '#3b3236');
-        else if (area(b.p) > 1800) poly(b.p, '#b4a69f');
+        if (b.aeroway === 'terminal') poly(b.p, ink.terminal);
+        else if (area(b.p) > 1800) poly(b.p, ink.building);
       }
     }
     const mapCtx = els.map.getContext('2d');
@@ -437,7 +443,7 @@
       g.drawImage(mapBase, 0, 0);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       if(operations && selected) drawRoute(g);
-      g.fillStyle = '#326592';
+      g.fillStyle = AUS.LOOK.lean ? '#7fd3ea' : '#326592';
       for (const it of movingItems) {
         const [x,z] = toMap(it.center.x, it.center.z);
         g.beginPath(); g.arc(x,z,2.25,0,2*Math.PI); g.fill();
@@ -565,7 +571,12 @@
             }
           }))]);
         }
-        if (m.spots.length) groups.push(['Places', m.spots.slice(0, 5).map(placeRow)]);
+        if (m.spots.length) {
+          const spots=['Places', m.spots.slice(0,5).map(placeRow)];
+          // A search for UT otherwise puts every Southwest plane first.
+          if (/^ut\b/.test(m.query)) groups.unshift(spots);
+          else groups.push(spots);
+        }
         if (!groups.length) {
           const msg = live ? 'No matching aircraft in the latest ADS-B report.' : snapshot ? `No plotted flight matches “${esc(q)}” in this snapshot.`
             : FLIGHT_NO.test(q) ? 'Explore uses simulated flight numbers. Try an airline or gate.'
@@ -594,7 +605,7 @@
     function leaveSearch() { els.input.blur(); openSearch(false); }
 
     /* ---------- going places ---------- */
-    function goPlace(pl) { leaveSearch(); deselect(); noteMoved(); fly(pl.view, { snap: pl.id === 'arrivals' || pl.id === 'departures' || pl.id === 'walkway' }); }
+    function goPlace(pl) { leaveSearch(); deselect(); noteMoved(); fly(pl.view, { snap: ['stadium','uttower','utathletics','downtown','arrivals','departures','walkway'].includes(pl.id) }); }
     function goGate(g) {
       leaveSearch(); deselect(); noteMoved();
       // Approach each vacant bridge from the apron side of the building.
@@ -1107,9 +1118,15 @@
         }
         placeLabel(pl.el, pl.x, pl.y, pl.z, a, true);
       }
-      for (const g of gates) {
-        const d = camera.position.distanceTo(tmp.set(g.x, 14, g.z));
-        placeLabel(g.el, g.x, 14, g.z, (1 - smooth(380, 560, d)) * smooth(15, 30, d) * high * (selected && selected.gate === g.ref ? 0 : 1), false);
+      // gate numbers give way to the names and to nearer gates, so they never stack
+      for (const g of gates) g.d = camera.position.distanceTo(tmp.set(g.x, 14, g.z));
+      for (const g of gates.slice().sort((a, b) => a.d - b.d)) {
+        let a = (1 - smooth(380, 560, g.d)) * smooth(15, 30, g.d) * high * (selected && selected.gate === g.ref ? 0 : 1);
+        if (a > 0.02) {
+          const s = screenOf(g.x, 14, g.z);
+          if (s) { const r = [s[0] - 15, s[1] - 12, s[0] + 15, s[1] + 12], on = hit(r); if (kept.some(on) || zones.some(on)) a = 0; else kept.push(r); }
+        }
+        placeLabel(g.el, g.x, 14, g.z, a, false);
       }
       positionTag();
       if (ring.visible) ringMat.opacity = settled ? 0.85 : 0.75 + 0.2 * Math.sin(time * 2.4);

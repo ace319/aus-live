@@ -81,9 +81,21 @@
       sunElev: 13, sun: '#ffc48e', sunInt: 3.5, hemiSky: '#c8cde4', hemiGround: '#c69c86', hemiInt: 0.95, fog: '#f3b998', fogMax: 0.0003,
       sky: [[90, '#27508f'], [45, '#4b79b8'], [22, '#8aa6d0'], [11, '#c9bfd0'], [5, '#f2bfa6'], [1.5, '#f8b07c'], [0, '#f5a877'], [-3, '#d49878'], [-25, '#957a6c'], [-90, '#72635c']],
       cloud: '255,214,190,0.42', glow: [[560, '255,150,90,0.4'], [220, '255,190,130,0.6'], [56, '255,236,206,0.95']], grass: [1.35, 1.4, -0.1, 0.62, 0.1], grassFlat: 0.3 },
+    /* The cinematic look. sky is the side of the sky toward the sun and skyAway the side opposite; the haze takes its
+       color from the same two, so the far ground always meets the sky without a line. lean pays for it: an ordinary
+       depth buffer, a smaller and coarser landscape (farReach, farDetail, tilePx) and fewer parked cars (cars).
+       slabEven evens out the concrete, sheen is how much the low sun and the sky show in the pavement. */
+    d: { name: 'Coastal sunset', tone: 'neutral', exposure: 1.2, vib: 0.2, sat: 1.05, contrast: 0.34, lean: true,
+      sunElev: 14, sun: '#ffc08c', sunInt: 5.4, hemiSky: '#b9bfd6', hemiGround: '#b59a86', hemiInt: 0.75, fog: '#f0a58c', fogMax: 0.00015,
+      sky: [[90, '#1f4f94'], [50, '#3a79b8'], [32, '#6fa3cd'], [21, '#a9b6cd'], [13, '#e3b7b0'], [6, '#ffb287'], [0, '#ffc78c'], [-3, '#d9a07a'], [-25, '#8f7666'], [-90, '#6a5f58']],
+      skyAway: [[90, '#1f4f94'], [50, '#2f69a8'], [32, '#4c86bd'], [21, '#7b9fca'], [13, '#a9a6c8'], [6, '#cba6bd'], [0, '#cfa9b4'], [-3, '#a58a92'], [-25, '#7d6e70'], [-90, '#6a5f58']],
+      cloud: '255,214,190,0.42', glow: [[240, '255,170,100,0.26'], [70, '255,196,130,0.34'], [15, '255,240,214,1']], grass: [1.02, 1.25, -0.05, 0.56, 0.08], grassFlat: 0.45,
+      slabEven: 0.35, sheen: 1, relief: 0.55, cars: 0.6, farReach: 14000, farDetail: 1 / 3, tilePx: 384,
+      home: { pos: [262, 88, 214], at: [-330, 1, -60] } },
   };
   const look = typeof location !== 'undefined' && new URLSearchParams(location.search).get('look');
   AUS.LOOK = Object.prototype.hasOwnProperty.call(AUS.LOOKS, look) ? AUS.LOOKS[look] : AUS.LOOKS.a;
+  if (typeof document !== 'undefined') document.body?.classList.toggle('cinematic', !!AUS.LOOK.lean);   // ui.css dresses the interface to match
 
   // The east apron uses explicit stand indices from data.stands, even for
   // gates left empty in the simulation. West stands follow the bridge lines.
@@ -167,8 +179,8 @@
     [-704, -42.1, -1, 2.3, ['cartC','cartE','tractor','cartE','cartB']],
     [-685, -42.5, -1, 2.85, ['tug','tractor',null,'cartC']],
     [-658, -43.5, -1, 2.3, ['cartC','cartC','cartE']],
-    [-647.6, -68, -1, 3.25, ['van','pickup','tractor']],
-    [-637, -48, -1, 3.2, ['pickup','van','tug']],
+    [-642, -68, -1, 3.25, ['van','pickup','tractor']],
+    [-637, -44.4, -1, 3.2, ['pickup','van','tug']],
     [-606, -4.7, 1, 2.35, ['cartE','tractor','cartB','cartE']],
     [-797, -0.3, 1, 2.35, ['tractor','cartC','cartE','cartB',null,'cartE']],
     [-779, -0.6, 1, 2.85, ['tug','tractor','cartC']],
@@ -494,8 +506,11 @@
   // Tie the perimeter service lane into the apron access road at the
   // west fork. The airport fence stays on the airfield side of the lane.
   AUS.westDrive = fillet([[-783.4,-198.2],[-773.2,-193],[-718.4,-178.4],
-    [-713.6,-175.5],[-638.3,-78.3],[-616,-57.2],[-615.6,-43]],8,1.5);
-  AUS.westFence = offset(AUS.westDrive,-3.45);
+    [-713.6,-175.5],[-638.3,-78.3],[-624,-65],[-624,-53],[-645.7,-53],[-652,-64]],9,1);
+  AUS.westAisle = fillet([[-692.2,-109.2],[-687.4,-108.9],[-680.8,-108.4],[-678.8,-107.4],
+    [-674.7,-102.7],[-672.1,-99],AUS.westDrive.at(-1)],7,1);
+  // End the security fence at the checkpoint before the apron turn.
+  AUS.westFence = offset(AUS.westDrive,-3.45).slice(0,AUS.westDrive.findIndex(([x])=>x>-637));
   AUS.westBlast = [[-711,-154.4],[-779,-153.1]];
   AUS.util = { garageDrive, dist, segDist, inside, length, at, resample, fillet, offset, rand, fromAerial, toAerial, fromImage, toImage, fromLatLon };
 })();

@@ -156,6 +156,14 @@
     return !list || list.every(({a,b,radius})=>AUS.util.segDist(p,a,b)>=radius+extra);
   }
 
+  /* Blades with a low sun behind them let some of it through: a warm sheen that grows toward the sun and toward the
+     horizon, and goes out in shadow. In shadow the blue sky turns green grass teal, so that light is warmed. Goes after lights_fragment_end; the open ground in horizon.js uses it too. */
+  AUS.grassSheen = `{
+    float gSun = saturate(- dot(geometryViewDir, directLight.direction)), gLow = 1.0 - saturate(dot(geometryViewDir, normalize(vNormal)));
+    reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * vec3(0.22, 0.2, 0.09) * gSun * gSun * gSun * gLow * gLow;
+    reflectedLight.indirectDiffuse *= vec3(1.4, 0.95, 0.85);
+  }`;
+
   AUS.pieces.ground = {
     fieldRoadRuns, taxiSurfaces, clearForMast,
     label: 'Ground',
@@ -349,6 +357,38 @@
         return m;
       }
 
+      /* the lean look's grass: the same noise and grass textures with one more read, used otherwise. Each scale
+         is turned its own way and pushed about by the one above it, so nothing lines up into tiles: fields of drier and
+         greener ground (hundreds of meters), patches (tens) and tufts (one to four). The grass texture itself, nine
+         meters to a tile, is only read as detail near the camera and fades to its mean before its repeat can show.
+         Mowing leaves passes 9 m wide along the runway. Every tint averages to one, so the open ground beyond the
+         fence (horizon.js) still meets it. */
+      function turf(map, layer, opts, mean) {
+        const m = kit.surface(map, layer, opts), f3 = (v) => `vec3(${v.map((q) => q.toFixed(4)).join(', ')})`;
+        m.onBeforeCompile = (sh) => {
+          sh.uniforms.gNoise = { value: noiseTex };
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;').replace('#include <project_vertex>', '#include <project_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nuniform sampler2D gNoise;')
+            .replace('#include <map_fragment>', `
+              float gFar = length(vViewPosition), gNear = exp(-gFar / 60.0), gMid = exp(-gFar / 230.0);
+              vec3 gA = texture2D(gNoise, mat2(0.8, 0.6, -0.6, 0.8) * vGround * 0.00113 + 0.13).rgb;
+              vec3 gB = texture2D(gNoise, mat2(0.28, 0.96, -0.96, 0.28) * vGround * 0.0063 + gA.rg * 0.3).rgb;
+              vec3 gC = texture2D(gNoise, mat2(-0.6, 0.8, -0.8, -0.6) * vGround * 0.047 + gB.rg * 0.1).rgb;
+              gC = mix(vec3(0.5), gC, exp(-gFar / 500.0));
+              vec3 gBlade = texture2D(map, vMapUv).rgb / ${f3(mean)}, gFine = texture2D(map, mat2(-0.45, 0.89, -0.89, -0.45) * vMapUv * 3.3).rgb / ${f3(mean)};
+              gBlade *= mix(vec3(1.0), gFine, 0.8 * exp(-gFar / 14.0));
+              float gTuft = dot(texture2D(map, mat2(0.83, 0.56, -0.56, 0.83) * vMapUv * 0.23 + 0.31).rgb, vec3(0.3, 0.5, 0.2)) / ${mean.reduce((s, v, i) => s + v * [0.3, 0.5, 0.2][i], 0).toFixed(4)};
+              diffuseColor.rgb *= ${f3(mean)} * mix(vec3(1.0), gBlade, 0.7 * gNear + 0.2 * gMid) * mix(1.0, gTuft, 0.8 * gMid * (1.0 - gNear));
+              float gDry = smoothstep(0.4, 0.86, gA.r * 0.4 + gB.g * 0.36 + gC.r * 0.34), gLush = smoothstep(0.45, 0.85, (1.0 - gA.r) * 0.35 + gB.r * 0.5 + gC.g * 0.25);
+              diffuseColor.rgb *= mix(vec3(1.0), vec3(1.5, 1.2, 1.35), gDry) * mix(vec3(1.0), vec3(0.68, 0.86, 0.74), gLush);
+              float gPass = dot(vGround, vec2(0.99975, -0.0225)) * 0.349 + (gB.r - 0.5) * 1.2, gLine = sin(gPass);
+              diffuseColor.rgb *= 1.0 + (gB.g - 0.5) * 0.24 + (gC.g - 0.5) * 0.3 + 0.075 * clamp(gLine * 2.5, -1.0, 1.0) * smoothstep(0.3, 0.55, gA.g) * (1.0 - smoothstep(0.6, 1.6, fwidth(gPass)));`)
+            .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(nonPerturbedNormal, normal, gNear));')
+            .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + AUS.grassSheen);
+        };
+        return m;
+      }
+
       /* concrete slabs: sixteen different slabs in one sheet, each 512 pixels for about six meters. Every slab on
          the ground shows one of them at random, turned or mirrored, so no two neighbors match. */
       const slabTex = (() => {
@@ -526,9 +566,9 @@
 
       /* ---------- materials ---------- */
       const mats = {
-        grass: ground(grassTex.map, L.grass, [0.22, 0.3, 0.16, 0], { vertexColors: true, roughness: 1, normalMap: grassTex.normal, normalScale: new THREE.Vector2(1.1, 1.1) }, grassTex.mean),
-        asphalt: ground(asphaltTex.map, L.pavement, [0.2, 0.28, 0.12, 0.24], { vertexColors: true, roughness: 0.9, normalMap: asphaltTex.normal, normalScale: new THREE.Vector2(0.7, 0.7) }, asphaltTex.mean),
-        slab: ground(slabTex.map, L.pavement, [0.1, 0.12, 0.2, 0.3], { vertexColors: true, roughness: 1, roughnessMap: slabTex.rough, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.9, 0.9) }),
+        grass: AUS.LOOK.lean ? turf(grassTex.map, L.grass, { vertexColors: true, roughness: 1, normalMap: grassTex.normal, normalScale: new THREE.Vector2(0.13, 0.13) }, grassTex.mean) : ground(grassTex.map, L.grass, [0.22, 0.3, 0.16, 0], { vertexColors: true, roughness: 1, normalMap: grassTex.normal, normalScale: new THREE.Vector2(1.1, 1.1) }, grassTex.mean),
+        asphalt: ground(asphaltTex.map, L.pavement, [0.2, 0.28, 0.12, 0.24], { vertexColors: true, roughness: 0.9 - 0.25 * (AUS.LOOK.sheen || 0), normalMap: asphaltTex.normal, normalScale: new THREE.Vector2(0.7, 0.7) }, asphaltTex.mean),
+        slab: ground(slabTex.map, L.pavement, [0.1, 0.12, 0.2, 0.3 + 0.2 * (AUS.LOOK.sheen || 0)], { vertexColors: true, roughness: 1 - 0.36 * (AUS.LOOK.sheen || 0), roughnessMap: slabTex.rough, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.9, 0.9).multiplyScalar(AUS.LOOK.relief || 1) }),
         teal: ground(tealTex, L.pavement, [0.16, 0.14, 0.06, 0.3], { roughness: 0.62 }),
         stain: ground(stainTex, L.patch, [0, 0.2, 0, 0.1], { vertexColors: true, roughness: 0.86 }),
         oil: ground(stainTex, L.patch, [0, 0.2, 0, 0.3], { vertexColors: true, roughness: 0.3 }),
@@ -586,6 +626,7 @@
       })();
 
       /* ---------- grass ---------- */
+      const WORN = [1.55, 1.2, 1.3];
       {
         const T = G.grassTone, tx1 = T.x0 + (T.nx - 1) * T.step, tz1 = T.z0 + (T.nz - 1) * T.step;
         const axis = (a, b, fine0, fine1) => { const out = [-7000, -3200, -1700]; for (let v = a; v < fine0 - 1; v += 30) out.push(v); for (let v = fine0; v <= fine1 + 0.01; v += T.step) out.push(v); for (let v = fine1 + 30; v <= b; v += 30) out.push(v); out.push(1900, 3400, 7000); return out; };
@@ -598,8 +639,10 @@
           return w > 0 ? wild * (1 - w) + tableAt(x, z) * w : wild;
         };
         const color = (V) => { V = 100 + (V - 100) * (1 - (AUS.LOOK.grassFlat || 0)); const v = V / 255, t = clamp((V - 60) / 70, 0, 1); const G = AUS.LOOK.grass; return over(srgb(v * G[0], v * (G[1] + G[2] * t), v * (G[3] + G[4] * t)), grassTex.mean); };
+        // the lean look: worn and dry along the pavement
+        const worn = (x, z) => (AUS.LOOK.lean && x > T.x0 - 40 && x < tx1 + 40 && z > T.z0 - 40 && z < tz1 + 40 && [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].some(([a, b]) => kit.inside([x + a, z + b], pavedRing)) ? WORN : [1, 1, 1]);
         const g = Geo(3), nx = xs.length, K = 9;
-        for (const z of zs) for (const x of xs) g.vert(x, Y.grass, z, x / K, -z / K, color(toneAt(x, z)));
+        for (const z of zs) for (const x of xs) { const w = worn(x, z); g.vert(x, Y.grass, z, x / K, -z / K, color(toneAt(x, z)).map((v, i) => v * w[i])); }
         for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i; g.tri(a, a + 1, a + nx + 1); g.tri(a, a + nx + 1, a + nx); }
         g.mesh(mats.grass, L.grass);
       }
@@ -686,7 +729,8 @@
 
       /* ---------- concrete slabs ---------- */
       const S = Geo(3);
-      const slabColor = (V, jit) => { const v = (V / 255) * (0.985 + jit * 0.03), t = clamp((V - 100) / 90, 0, 1); return over(srgb(v * 1.07, v * 0.99, v * (0.81 + 0.07 * t)), slabTex.mean); };
+      const EVEN = AUS.LOOK.slabEven ?? 1, SHEEN = AUS.LOOK.sheen || 0;
+      const slabColor = (V, jit) => { V = 142 + (V - 142) * EVEN; const v = (V / 255) * (0.985 + jit * 0.03), t = clamp((V - 100) / 90, 0, 1); return over(srgb(v * 1.07, v * 0.99, v * (0.81 + 0.07 * t)), slabTex.mean); };
       function slabs(polyXZ, y) {
         const P = polyXZ.map(toUV);
         let umin = 1e9, umax = -1e9, vmin = 1e9, vmax = -1e9;
@@ -832,6 +876,7 @@
         const polyWidth = (Lp, Rp) => { let s = 0; for (const p of Lp) { let m = 1e9; for (let i = 1; i < Rp.length; i++) m = Math.min(m, kit.segDist(p, Rp[i - 1], Rp[i])); s += m; } return s / Lp.length; };
         const lotRings = F.parking.filter((p) => { const c = p.p[0]; return inField(c[0], c[1]); });
         for(const p of lotRings){
+          if(p===F.parking[19])continue; // diagonal bays and approach are one piece in landside
           const outer=p===F.parking[80];
           aspLots.push(mk(outer||p===F.parking[4]?AUS.roads.rentalLot(F,outer):p.p,4));
         }
@@ -868,9 +913,12 @@
         const strips = [[[[-1306, -612], [-1239, 2425]], 46, true], [[[-925, 1735], [-420, 1225]], 46, true], [[[-901, 1329], [-751, 1504]], 10, false], [[[-583, 500], [-302, 743]], 18, false], [[[-465, 1211], [-200, 1472]], 12, false], [[[-1285, -482], [-1116, -376]], 44, true], [[[-1280, -225], [-1090, -30]], 40, true]];
         for (const [pts, w, c] of strips) { roadFeatures(pts, w + 4, 1, asp); if (c) roadFeatures(pts, w, 1, conc); else roadFeatures(pts, w, 1, asp); }
         const crossing=AUS.roads.boulevardCrossings(F.roads), freeway=AUS.roads.highway(F.roads);
-        const service=AUS.roads.eastService(F.roads);
+        const service=AUS.roads.eastService(F.roads), corridor=AUS.roads.spirit(F.roads);
         for (const r of F.roads) {
-          if (r===service?.south) continue;
+          // The elevated garage approach supplies its own pavement, including
+          // the former parallel spur. Suppress the pale duplicate on the grass.
+          if (corridor.members.has(r) || r===service?.south || r===F.roads[398] || r===F.roads[1427] || r===F.roads[2721] ||
+              r===F.roads[1399] || r===F.roads[1683] || r===F.roads[1684] || r===F.roads[2720])continue;
           if (crossing.members.has(r) || freeway.members.has(r) || freeway.frontage.has(r) || r.bridge || r.layer > 0 || r.kind === 'footway') continue;
           const drive = AUS.util.garageDrive(r);
           const cls = drive ? 2 : roadCls(r), out = cls === 2 ? aspMain : asp;
@@ -951,7 +999,13 @@
         function emitGrass(geo, tu0, tv0) {
           const K = 40, cs = TS / K, ids = new Int32Array((K + 1) * (K + 1)).fill(-1), zin = new Uint8Array((K + 1) * (K + 1));
           for (let j = 0; j <= K; j++) for (let i = 0; i <= K; i++) { const xz = toXZ(tu0 + i * cs, tv0 + j * cs); zin[j * (K + 1) + i] = inField(xz[0], xz[1]) ? 1 : 0; }
-          const vid = (i, j) => { const k = j * (K + 1) + i; if (ids[k] < 0) { const xz = toXZ(tu0 + i * cs, tv0 + j * cs); ids[k] = geo.vert(xz[0], Y.grass, xz[1], xz[0] / 9, -xz[1] / 9, gcolor(grassV(xz[0], xz[1]))); } return ids[k]; };
+          // the lean look: worn and dry along the pavement, as far as it covers the 9 m around a vertex
+          const paved = (px, py) => { const k = clamp(py, 0, MS - 1) * MS + clamp(px, 0, MS - 1); return R.s[k] || R.a[k] || R.c[k] ? 1 : 0; };
+          const worn = (i, j) => { let n = 0; for (let b = -12; b <= 12; b += 6) for (let a = -12; a <= 12; a += 6) n += paved(Math.round((i * cs) / rr) + PAD + a, Math.round((j * cs) / rr) + PAD + b); return Math.min(1, n / 8); };
+          // its tones are averaged around the vertex first: on a 12 m mesh the photograph's grain shows as a lattice
+          const soft = (x, z) => (grassV(x, z) * 2 + grassV(x - 9, z - 9) + grassV(x + 9, z - 9) + grassV(x - 9, z + 9) + grassV(x + 9, z + 9)) / 6;
+          const tone = (i, j, xz) => { if (!AUS.LOOK.lean) return gcolor(grassV(xz[0], xz[1])); const c = gcolor(soft(xz[0], xz[1])), w = worn(i, j); return c.map((v, q) => v * (1 + (WORN[q] - 1) * w)); };
+          const vid = (i, j) => { const k = j * (K + 1) + i; if (ids[k] < 0) { const xz = toXZ(tu0 + i * cs, tv0 + j * cs); ids[k] = geo.vert(xz[0], Y.grass, xz[1], xz[0] / 9, -xz[1] / 9, tone(i, j, xz)); } return ids[k]; };
           for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) {
             if (!(zin[j * (K + 1) + i] || zin[j * (K + 1) + i + 1] || zin[(j + 1) * (K + 1) + i] || zin[(j + 1) * (K + 1) + i + 1])) continue;
             const a = vid(i, j), b = vid(i + 1, j), c = vid(i + 1, j + 1), d = vid(i, j + 1);
@@ -1038,7 +1092,7 @@
 
         /* ---- merge per tile and per material ---- */
         const swaleMat = ground(trackTex(true, 99), L.patch, [0.4, 0.5, 0, 0], { vertexColors: true, roughness: 1 }); swaleMat.polygonOffsetFactor = swaleMat.polygonOffsetUnits = 0;
-        const asphaltF = ground(asphaltTex.map, L.pavement, [0.2, 0.28, 0.12, 0.24], { vertexColors: true, roughness: 0.9, normalMap: asphaltTex.normal, normalScale: new THREE.Vector2(0.7, 0.7) }, asphaltTex.mean);
+        const asphaltF = ground(asphaltTex.map, L.pavement, [0.2, 0.28, 0.12, 0.24], { vertexColors: true, roughness: 0.9 - 0.25 * SHEEN, normalMap: asphaltTex.normal, normalScale: new THREE.Vector2(0.7, 0.7) }, asphaltTex.mean);
         { const base = asphaltF.onBeforeCompile; asphaltF.onBeforeCompile = (sh) => { base(sh); sh.uniforms.gCrack = { value: crackTex }; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D gCrack;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - 0.34 * texture2D(gCrack, vGround / 28.0).a;'); }; }
         /* small layers share a mesh across a 2 x 2 block of tiles when that block holds little, so empty country costs no draw calls */
         for (const [name, lim] of [['sp', 40000], ['cn', 40000], ['st', 6000], ['tr', 6000]]) {

@@ -165,6 +165,7 @@
     plan, TERMINAL_FLOOR,
     build(ctx) {
       const { THREE, kit, group } = ctx;
+      const lean = AUS.LOOK.lean === true;   // the sunset look: warm light in the cab windows and the tunnel mouth
       const bridges = plan(ctx.gates);
       AUS.bridgePlan = bridges;
 
@@ -344,6 +345,14 @@
         for (const c of [0.115, 0.885]) { const gr = g.createLinearGradient((c - 0.1) * w, 0, (c + 0.1) * w, 0); gr.addColorStop(0, 'rgba(24,22,20,0)'); gr.addColorStop(0.5, 'rgba(24,22,20,0.8)'); gr.addColorStop(1, 'rgba(24,22,20,0)'); g.fillStyle = gr; g.fillRect((c - 0.1) * w, 0, 0.2 * w, h); }
       }, { repeat: [1, 1] });
 
+      /* lean: the glass bin (cab side windows, service doors, the mouth of the cab) is lit from inside: bright under
+         the ceiling and dim toward the floor */
+      const litTex = lean && kit.canvasTexture(32, 128, (g, w, h) => {
+        const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#ffd8a0'); gr.addColorStop(0.3, '#c98a50'); gr.addColorStop(1, '#4a2e1c');
+        g.fillStyle = gr; g.fillRect(0, 0, w, h);
+        g.fillStyle = 'rgba(30,16,8,0.35)'; for (let x = 0; x < w; x += 8) g.fillRect(x, h * 0.15, 2, h);
+      });
+
       const std = (o) => new THREE.MeshStandardMaterial(o);
       const mats = {
         wall: std({ map: wallTex, normalMap: wallNormal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.52, metalness: 0.12 }),
@@ -357,10 +366,11 @@
         galv: std({ color: 0xa4a9ad, roughness: 0.55, metalness: 0.6 }),
         hose: std({ map: hoseTex, roughness: 0.8, metalness: 0 }),
         pca: std({ map: pcaTex, roughness: 0.55, metalness: 0.1 }),
-        sign: std({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.22, roughness: 0.6, alphaTest: 0.5 }),
-        beacon: std({ color: 0xffa321, emissive: 0xff8a00, emissiveIntensity: 1.6, roughness: 0.4 }),
+        sign: std({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: lean ? 0.5 : 0.22, roughness: 0.6, alphaTest: 0.5 }),
+        beacon: std({ color: 0xffa321, emissive: 0xff8a00, emissiveIntensity: lean ? 2.4 : 1.6, roughness: 0.4 }),
         cable: std({ color: 0x17181a, roughness: 0.85 }),
-        dark: kit.mats.dark, rubber: kit.mats.rubber, steel: kit.mats.steel, yellow: kit.mats.yellow, concrete: kit.mats.concrete, glass: kit.mats.glass,
+        dark: kit.mats.dark, rubber: kit.mats.rubber, steel: kit.mats.steel, yellow: kit.mats.yellow, concrete: kit.mats.concrete,
+        glass: lean ? std({ color: 0x1a1410, emissive: 0xffffff, emissiveMap: litTex, emissiveIntensity: 0.65, roughness: 0.15, metalness: 0.3 }) : kit.mats.glass,
       };
 
       /* ---------- parts ---------- */
@@ -443,14 +453,14 @@
         quad('under', Mc, [[xa, y0, -zf], [xf, y0, -zf], [xf, y0, zf], [xa, y0, zf]]);
         box('trim', Mc, xf - 0.12, y0, -zf, xf, y1, -1.5); box('trim', Mc, xf - 0.12, y0, 1.5, xf, y1, zf);
         box('trim', Mc, xf - 0.12, 2.55, -1.5, xf + 0.08, y1 + 0.04, 1.5); box('under', Mc, xf - 0.12, y0, -1.5, xf, 0, 1.5);
-        quad('curtain', Mc, [[xf - 0.5, 0, 1.5], [xf - 0.5, 0, -1.5], [xf - 0.5, 2.55, -1.5], [xf - 0.5, 2.55, 1.5]], [[0, 0], [0, 1], [8, 1], [8, 0]]);   // weather door
+        quad(lean ? 'glass' : 'curtain', Mc, [[xf - 0.5, 0, 1.5], [xf - 0.5, 0, -1.5], [xf - 0.5, 2.55, -1.5], [xf - 0.5, 2.55, 1.5]], lean ? [[0, 0], [1, 0], [1, 0.9], [0, 0.9]] : [[0, 0], [0, 1], [8, 1], [8, 0]]);   // weather door
         quad('under', Mc, [[xf - 0.5, 0, -1.5], [xf, 0, -1.5], [xf, 0, 1.5], [xf - 0.5, 0, 1.5]].reverse());
         quad('trim', Mc, [[xf - 0.12, 0, 1.5], [xf - 0.5, 0, 1.5], [xf - 0.5, 2.55, 1.5], [xf - 0.12, 2.55, 1.5]]);      // the recess inside the frame
         quad('trim', Mc, [[xf - 0.5, 0, -1.5], [xf - 0.12, 0, -1.5], [xf - 0.12, 2.55, -1.5], [xf - 0.5, 2.55, -1.5]]);
         quad('trim', Mc, [[xf - 0.5, 2.55, -1.5], [xf - 0.12, 2.55, -1.5], [xf - 0.12, 2.55, 1.5], [xf - 0.5, 2.55, 1.5]]);
         for (const sgn of [1, -1]) {   // side windows
           const zz = sgn * (zf + 0.012), q = [[1.45, 1.15, zz], [2.2, 1.15, zz], [2.2, 1.9, zz], [1.45, 1.9, zz]];
-          quad('glass', Mc, sgn > 0 ? q : q.slice().reverse());
+          quad('glass', Mc, sgn > 0 ? q : q.slice().reverse(), lean ? [[0, 0.6], [1, 0.6], [1, 0.95], [0, 0.95]] : undefined);
           box('dark', Mc, 1.4, 1.1, sgn > 0 ? zf : -zf - 0.01, 2.25, 1.95, sgn > 0 ? zf + 0.01 : -zf);
         }
         box('grey', Mc, 1.2, y1, -0.5, 2.1, y1 + 0.42, 0.5);   // roof unit

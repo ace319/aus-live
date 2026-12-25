@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.window = {};
-for (const file of ['data', 'field', 'kit', 'pieces/roads', 'pieces/context', 'pieces/ground', 'pieces/landside']) {
+for (const file of ['data', 'field', 'kit', 'traffic', 'pieces/roads', 'pieces/context', 'pieces/ground', 'pieces/landside']) {
   await import('../airport/' + file + '.js');
 }
 const { field, pieces, util, zoneOf } = window.AUS;
@@ -745,5 +745,340 @@ test('the eastern roof aisle returns to the through lane and meets the spiral en
       assert.ok(!util.inside(p,well));
       if(p[0]>-216.5)assert.ok(util.inside(p,outline));
     }
+  }
+});
+
+test('west service traffic returns to the apron clear of the terminal facade',()=>{
+  const {westDrive,westFence,westAisle,roads}=window.AUS;
+  assert.deepEqual(westDrive.at(-1),roads.path(field.roads[47],field.roads).at(-1));
+  assert.deepEqual(westDrive.at(-1),westAisle.at(-1));
+  const terminal=field.buildings.find(b=>b.name?.includes('Barbara Jordan Terminal')).p;
+  for(const path of [westDrive,westFence,westAisle]){
+    for(const p of util.resample(path,0.5)){
+      assert.ok(!util.inside(p,terminal));
+      assert.ok(terminal.every((q,i)=>util.segDist(p,q,terminal[(i+1)%terminal.length])>8));
+    }
+  }
+});
+
+test('terminal trips have continuous poses and reset only inside garages or beyond the central roads',()=>{
+  const routes=pieces.context.publicTraffic(util,field.roads).filter(r=>!r.highway);
+  assert.deepEqual(new Set(routes.map(r=>r.garage).filter(Boolean)),new Set(['Red','Blue entry','Rental return']));
+  for(const r of routes){
+    const [x,y,z]=r.pose(0),[X,Y,Z]=r.pose(r.length);
+    assert.ok(z< -800 || (x===-256 && y>15));
+    assert.ok(Z< -800);
+    assert.ok(Math.abs(r.distance(r.period)-r.length)<1e-5);
+    let d=0,p=r.pose(d);
+    for(let t=.25;t<r.period;t+=.25){
+      const next=r.distance(t),q=r.pose(next);
+      assert.ok(next>=d-1e-5 && next-d<3.5);
+      assert.ok(Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])<3.5);
+      d=next;p=q;
+    }
+  }
+});
+
+test('cars keep their separation through the garage forks, curb stops and exit merges',()=>{
+  const cars=[];
+  for(const route of pieces.context.publicTraffic(util,field.roads)){
+    if(route.highway)continue;
+    for(let i=0;i<route.count;i++)cars.push({route,phase:route.phase(i)});
+  }
+  // Sample the full pickup cycle. A 5.7 x 2.28 m envelope also covers
+  // larger vehicles than the small sedans assigned to the garage ramps.
+  for(let tick=0;tick<1320;tick++){
+    const cells=new Map();
+    for(const car of cars){
+      const r=car.route,t=(car.phase+tick/4)%r.period;
+      const [x,y,z,a]=r.pose(r.distance(t));
+      const c=Math.cos(a),s=-Math.sin(a),key=Math.floor(x/8)*10000+Math.floor(z/8);
+      for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
+        const nearby=cells.get(key+10000*j+k);
+        if(!nearby)continue;
+        for(const b of nearby){
+          const u=x-b.x,v=z-b.z;
+          if(Math.abs(u)>6.2||Math.abs(v)>6.2||Math.abs(y-b.y)>2.2)continue;
+          const C=Math.abs(c*b.c+s*b.s),S=Math.abs(s*b.c-c*b.s);
+          const L=2.85*(1+C)+1.14*S,W=1.14*(1+C)+2.85*S;
+          if(Math.abs(c*u+s*v)<L && Math.abs(s*u-c*v)<W &&
+             Math.abs(b.c*u+b.s*v)<L && Math.abs(b.s*u-b.c*v)<W)
+            assert.fail('vehicle overlap at '+[x,z]+' after '+tick/4+' seconds');
+        }
+      }
+      if(!cells.has(key))cells.set(key,[]);
+      cells.get(key).push({x,y,z,c,s});
+    }
+  }
+});
+
+test('the final exit taper and the hotel bridge share both pavement edges',()=>{
+  const roads=window.AUS.roads;
+  const end=roads.sections(field.roads).find(r=>r.road===field.roads[333]);
+  const span=roads.boulevardCrossings(field.roads).runs.find(r=>r.road===field.roads[137]);
+  for(const s of [-1,1]){
+    const p=end.xy(end.pts.length-1,s*end.widths.at(-1));
+    assert.ok(util.dist(p,span.xy(0,span.edge(0,s)))<1e-6);
+  }
+});
+
+test('all rendered vehicle clocks advance across joins and wrap without invalid poses',()=>{
+  const routes=pieces.context.publicTraffic(util,field.roads);
+  assert.ok(routes.some(r=>r.spiral) && routes.some(r=>r.rental) && routes.some(r=>r.highway));
+  for(const r of routes){
+    assert.ok(r.period>0 && r.count>0);
+    for(let i=0;i<r.count;i++){
+      let clock=r.phase(i);
+      assert.ok(clock>=0 && clock<r.period);
+      for(const dt of [0,1/60,.125,5,2*r.period+10]){
+        clock=(clock+dt)%r.period;
+        const d=r.distance(clock);
+        assert.ok(d>=0 && d<=r.length+1e-6);
+        assert.ok(r.pose(d).every(Number.isFinite));
+      }
+    }
+  }
+});
+
+test('exit lanes follow both branches of the Presidential Boulevard fork',()=>{
+  const roads=window.AUS.roads;
+  const surface=roads.sections(field.roads);
+  const bridge=roads.boulevardCrossings(field.roads).runs.find(r=>r.road===field.roads[137]);
+  for(const [id,offset,side] of [[751,-3.55,-1],[777,1.775,1]]){
+    const branch=surface.find(r=>r.road===field.roads[id]);
+    const end=bridge.pts.length-1;
+    assert.ok(util.dist(branch.xy(0,0),bridge.xy(end,offset))<0.001);
+    assert.ok(util.dist(branch.xy(0,side*branch.widths[0]),bridge.xy(end,bridge.edge(end,side)))<0.001);
+  }
+});
+
+test('garage and terminal cars blend speed through changes of road and grade',()=>{
+  for(const route of pieces.context.publicTraffic(util,field.roads)){
+    if(route.highway)continue;
+    let last;
+    for(let t=0;t<route.period-.1;t+=.1){
+      const speed=(route.distance(t+.1)-route.distance(t))*10;
+      if(last!=null)assert.ok(Math.abs(speed-last)<0.4,'abrupt speed change at '+t);
+      last=speed;
+    }
+  }
+});
+
+test('garage approach walls end at the openings and the aisles are reserved for driving',()=>{
+  const {paths,interiors,passage}=pieces.context.parkingPlan(util,field.roads);
+  const byName=name=>paths.find(p=>p.name===name);
+  for(const name of ['Rental return','Blue entry','Blue exit']){
+    const path=byName(name);
+    const changes=path.onDeck.flatMap((v,i,a)=>i>1 && v!==a[i-1]?[i-1]:[]);
+    assert.equal(changes.length,1);
+    const [x,z]=path.pts[changes[0]];
+    const delta=name==='Rental return'?x+425:z+354+(x+713.7)*0.021;
+    assert.ok(Math.abs(delta)<0.03,name+' threshold');
+  }
+  for(const path of interiors){
+    const poly=path.key==='West'?pieces.context.parking.rental.outline:
+      field.buildings.find(b=>b.name?.endsWith(path.key+' Garage')).p;
+    for(const side of [0,-1.2,1.2])
+      for(const p of util.offset(path.pts,side)){
+        assert.ok(util.inside(p,poly),path.name+' outside slab at '+p);
+        assert.ok(passage(path.key,p),path.name+' crosses parking at '+p);
+      }
+    for(let i=1;i<path.pts.length;i++){
+      const ds=util.dist(path.pts[i],path.pts[i-1]);
+      assert.ok(ds>0 && ds<1.6);
+      assert.ok(Math.abs(path.tops[i]-path.tops[i-1])<0.11*ds);
+    }
+  }
+});
+
+test('one car stays on the same journey from the entrance through the garage and out',()=>{
+  const model=pieces.context, trips=model.publicTraffic(util,field.roads);
+  const plan=model.parkingPlan(util,field.roads);
+  for(const [entry,name,rise] of [['Blue entry','Blue circulation',3.7],['Rental return','Rental circulation',11.4]]){
+    const trip=trips.find(r=>r.garage===entry);
+    const path=plan.interiors.find(p=>p.name===name);
+    const {start,finish}=trip.interior;
+    const pose=t=>trip.pose(trip.distance(t));
+    assert.ok(Math.abs(pose(finish)[1]-pose(start)[1]-rise)<0.06);
+    for(const [t,index] of [[start,0],[finish,-1]]){
+      const [x,y,z]=pose(t);
+      assert.ok(util.dist([x,z],path.pts.at(index))<1);
+      assert.ok(Math.abs(y-path.tops.at(index))<0.01);
+    }
+    let prev=pose(start-1);
+    for(let t=start-0.9;t<=finish+1;t+=0.1){
+      const next=pose(t);
+      assert.ok(Math.abs(window.AUS.steer.wrap(next[3]-prev[3]))<0.09);
+      assert.ok(Math.hypot(next[0]-prev[0],next[1]-prev[1],next[2]-prev[2])<0.65);
+      prev=next;
+    }
+  }
+});
+
+test('both edges of the raised Blue exit meet the surface road',()=>{
+  const model=pieces.context, plan=model.parkingPlan(util,field.roads);
+  const exit=plan.paths.find(r=>r.name==='Blue exit');
+  const street=window.AUS.roads.sections(field.roads).find(r=>r.road===field.roads[1290]);
+  for(const side of [-1,1]){
+    const end=util.offset(exit.pts,exit.half*side).at(-1);
+    assert.ok(util.dist(end,street.xy(0,street.widths[0]*side))<1e-5);
+  }
+});
+
+test('Blue frontage stays outside the garage and shares continuous edges through the bend',()=>{
+  const {roads}=window.AUS, runs=roads.sections(field.roads);
+  const byId=i=>runs.find(r=>r.road===field.roads[i]);
+  const corner=byId(1684), red=byId(2720).fork;
+  const blue=field.buildings.find(b=>b.name.endsWith('Blue Garage')).p;
+  const clear=roads.index(field,window.AUS.data).clear;
+  for(const [a,b] of [[1399,1684],[1684,1683],[1683,997]]){
+    const end=byId(a), start=byId(b);
+    for(const side of [-1,1]){
+      assert.ok(util.dist(end.xy(end.pts.length-1,side*end.widths.at(-1)),
+        start.xy(0,side*start.widths[0]))<0.01);
+    }
+    for(const side of [-1,1]){
+      const edge=end.pts.map((_,i)=>end.xy(i,side*end.widths[i]));
+      for(const p of util.resample(edge,0.35)){
+        assert.ok(!util.inside(p,blue));
+        assert.ok(blue.every((q,i)=>util.segDist(p,q,blue[(i+1)%blue.length])>0.7));
+        assert.ok(red.pts.every((q,i)=>!i || util.segDist(p,red.pts[i-1],q)>red.half+0.5));
+        assert.equal(clear(...p,0.1),false);
+      }
+    }
+  }
+  const stripes=pieces.landside.roadPaint(field.roads,runs);
+  assert.equal(stripes.filter(s=>s.road===corner.road).length,2*(corner.pts.length-1));
+  for(const s of stripes.filter(s=>s.road===field.roads[2720])){
+    for(const p of s.corners)assert.ok(red.pts.every((q,i)=>
+      !i || util.segDist(p,red.pts[i-1],q)>red.half-0.1));
+  }
+});
+
+test('each garage has a single marked climb to its roof and a level turn out of the opening',()=>{
+  const {interiors,ramps,passage}=pieces.context.parkingPlan(util,field.roads);
+  for(const [key,{x,z,top,half}] of Object.entries(ramps)){
+    const paths=interiors.filter(p=>p.key===key);
+    const step=key==='Red'?3.2:key==='Blue'?3.7:3.8;
+    const near=(a,b)=>Math.abs(a-b)<0.06;
+    for(let d=1;d<38;d++){
+      const spans=paths.filter(p=>p.pts.some(([a,b],j)=>j && a>=x+d && p.pts[j-1][0]<x+d &&
+        near(b,z) && Math.abs(p.tops[j]-(top-step+step*d/38))<0.2));
+      assert.equal(spans.length,1,key+' slope at '+d);
+      assert.equal(spans[0].half,half);
+    }
+    const landing=paths.find(p=>p.pts.some(([a,b],j)=>near(a,x+38) && near(b,z) && near(p.tops[j],top)) &&
+      near(p.tops.at(-1),top) && Math.abs(p.pts.at(-1)[1]-z)>14);
+    assert.ok(landing,key+' landing');
+    for(const side of [-1,1]){
+      for(const p of util.offset(landing.pts,side*(half-0.2)))assert.ok(passage(key,p));
+    }
+  }
+});
+
+test('the six SH 71 ramps join the outside lane without striping across highway traffic',()=>{
+  const api=window.AUS.roads, roads=field.roads;
+  const hw=api.highway(roads), streets=api.sections(roads);
+  const byId=id=>streets.find(s=>s.road===roads[id]);
+  const markings=pieces.landside.roadPaint(roads,streets);
+  for(const [id,main] of [[9,180],[219,180],[109,180],[10,1489],[1433,1489],[1407,1489]]){
+    const ramp=byId(id), span=hw.runs.find(s=>s.road===roads[main]);
+    const {at,split,count}=ramp.junction, end=split?0:ramp.pts.length-1;
+    assert.equal(span.tops[at],0.018);
+    assert.ok(span.joins.has(split?at:at-1));
+    assert.equal(span.outer[at],count);
+    for(const side of [1,-1]){
+      const actual=ramp.xy(end,side*(ramp.widths[end]-0.6));
+      const expected=span.xy(at,-5.325-(side<0?count*3.55:0));
+      assert.ok(util.dist(actual,expected)<0.01,'misaligned ramp '+id);
+    }
+    const strokes=markings.filter(s=>s.road===roads[id]);
+    assert.ok(strokes.length>20);
+    for(const {corners} of strokes){
+      // The through lanes occupy 5.325 m on each side of the axis.
+      // Include half the width of the painted stripe at the split.
+      const p=corners[0];
+      for(let i=1;i<span.pts.length;i++){
+        if(util.dist(p,span.pts[i])>12)continue;
+        for(const q of corners)assert.ok(util.segDist(q,span.pts[i-1],span.pts[i])>5.2,'ramp '+id);
+      }
+    }
+  }
+  for(const [a,b] of [[1432,1433],[4,1407],[1511,109],[9,499],[10,804]]){
+    const first=byId(a),next=byId(b),j=first.pts.length-1;
+    for(const side of [-1,1])assert.ok(util.dist(first.xy(j,side*first.widths[j]),
+      next.xy(0,side*next.widths[0]))<0.01);
+  }
+});
+
+test('Presidential forks start in separate lanes and Hotel Drive crossings stay unmarked',()=>{
+  const api=window.AUS.roads, roads=field.roads, runs=api.sections(roads);
+  const all=pieces.landside.roadPaint(roads,runs);
+  for(const [id,main,sign] of [[1860,137,1],[571,138,-1]]){
+    const slip=runs.find(r=>r.road===roads[id]);
+    const bridge=api.boulevardCrossings(roads).runs.find(s=>s.road===roads[main]);
+    assert.ok(util.dist(slip.pts[0],bridge.xy(0,sign*7.1))<0.08);
+    for(const p of slip.pts.slice(0,20)){
+      for(let i=1;i<30;i++)assert.ok(util.segDist(p,bridge.pts[i-1],bridge.pts[i])>6.9);
+    }
+  }
+  assert.equal(all.filter(s=>s.road===roads[282]).length,0);
+  for(const [id,end] of [[571,-1],[2590,-1],[1676,-1],[754,0]]){
+    const p=roads[id].p.at(end);
+    for(const line of all.filter(s=>s.road===roads[id]))
+      assert.ok(line.corners.every(q=>util.dist(p,q)>4),'paint across intersection '+id);
+  }
+});
+
+test('SH 71 cars have staggered headways and lane-specific travel times',()=>{
+  const lanes=pieces.context.publicTraffic(util,field.roads).filter(r=>r.highway).slice(0,6);
+  assert.equal(lanes.length,6);
+  assert.equal(new Set(lanes.map(r=>Math.round(r.period*10))).size,6);
+  for(const r of lanes){
+    const times=Array.from({length:r.count},(_,i)=>r.phase(i)).sort((a,b)=>a-b);
+    const gaps=times.map((t,i)=>(times[i+1]??times[0]+r.period)-t);
+    assert.ok(Math.min(...gaps)>3.5);
+    assert.ok(Math.max(...gaps)-Math.min(...gaps)>0.5);
+  }
+});
+
+test('Spirit of Texas and the short Hotel Drive crossing have continuous pavement on both edges',()=>{
+  const roads=field.roads, api=window.AUS.roads, runs=api.sections(roads);
+  const find=id=>runs.find(r=>r.road===roads[id]);
+  const plan=api.spirit(roads);
+  assert.equal(plan.span,roads[1855]);
+  assert.ok(util.length(plan.span.p)<20);
+  const start=plan.hotel.findIndex(p=>util.dist(p,plan.span.p[0])<0.01);
+  assert.deepEqual(plan.hotel.slice(start,start+plan.span.p.length),plan.span.p);
+  for(const road of plan.members) assert.equal(runs.filter(r=>r.road===road).length,1,'missing or doubled '+roads.indexOf(road));
+  for(const chain of [[60,2542,282,284,1856,1855,1676],[73,1679,1677,1678,1760,896,120,1876,196,74,285,1452,1780,1453,1454],[197,106,1471]]){
+    for(let i=1;i<chain.length;i++) {
+      const a=find(chain[i-1]), b=find(chain[i]);
+      for(const side of [-1,1]){
+        const end=a.xy(a.pts.length-1,side*a.widths.at(-1));
+        assert.ok(util.dist(end,b.xy(0,side*b.widths[0]))<0.01,'road join '+chain[i-1]+' / '+chain[i]);
+      }
+    }
+  }
+  const marks=pieces.landside.roadPaint(roads,runs);
+  assert.ok(marks.some(s=>s.road===plan.span && s.yellow));
+  assert.ok(marks.some(s=>s.road===plan.span && !s.yellow));
+  for(const road of plan.unmarked) assert.ok(!marks.some(s=>s.road===road));
+});
+
+test('Spirit of Texas divides at the centerline and Hotel Drive turns meet the curb lanes',()=>{
+  const roads=field.roads, api=window.AUS.roads, runs=api.sections(roads);
+  const parent=runs.find(r=>r.road===roads[197]);
+  for(const [id,side] of [[73,1],[1454,-1]]) {
+    const r=runs.find(run=>run.road===roads[id]), i=id===73?0:r.pts.length-1;
+    assert.ok(util.dist(r.xy(i,r.widths[i]),parent.pts[0])<0.01);
+    assert.ok(util.dist(r.xy(i,-r.widths[i]),parent.xy(0,side*parent.widths[0]))<0.01);
+  }
+  for(const [id,from,to] of [[1674,73,1856],[1675,1856,1678]]){
+    const line=api.path(roads[id],roads);
+    const offset=(road,side)=>util.offset(roads[road].p,side*1.65);
+    assert.ok(util.dist(line[0],from===1856?offset(from,1)[0]:offset(from,-1).at(-1))<0.01);
+    assert.ok(util.dist(line.at(-1),offset(to,-1)[0])<0.01);
+    for(let i=1;i<line.length;i++) assert.ok(util.dist(line[i],line[i-1])<3.5);
   }
 });

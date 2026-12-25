@@ -80,6 +80,31 @@
     return route;
   }
 
+  // A single surface owns Spirit of Texas Drive and its connecting ways,
+  // including the loop outside the field and the two median crossovers.
+  const spiritPlans=new WeakMap();
+  function spirit(roads) {
+    if(spiritPlans.has(roads)) return spiritPlans.get(roads);
+    const members=new Set(), turns=new Set(), unmarked=new Set();
+    const plan={members,turns,unmarked};
+    spiritPlans.set(roads,plan);
+    if(roads[73]?.name!=='Spirit of Texas Drive' || roads[1855]?.name!=='Hotel Drive') return plan;
+    for(const road of roads) if(road.name==='Spirit of Texas Drive' || road.name==='Freight Lane') members.add(road);
+    for(const id of [122,282,284,1856,1676,1674,1675,748,749,801,802,803,951,952,2378]) members.add(roads[id]);
+    for(const id of [1674,1675]) turns.add(roads[id]);
+    for(const id of [282,748,749,801,802,803,2378]) unmarked.add(roads[id]);
+    // This short crossing is flush with the approaches. The elevated
+    // deck generator requires 20 m to climb and descend.
+    const span=roads[1855];
+    if(span.bridge && u.length(span.p)<20 && u.dist(roads[1856].p.at(-1),span.p[0])<0.01 &&
+       u.dist(span.p.at(-1),roads[1676].p[0])<0.01) {
+      plan.span=span;
+      members.add(span);
+      plan.hotel=[284,1856,1855,1676].flatMap((id,i)=>roads[id].p.slice(i?1:0));
+    }
+    return plan;
+  }
+
   const mapped = new WeakMap();
   function centreLines(roads) {
     if (mapped.has(roads)) return mapped.get(roads);
@@ -104,6 +129,17 @@
       tail(1104,1,[atLane(1361,43,-9.4),atLane(1443,5,-7.3),atLane(1443,16,-5.35)]);
       tail(858,1,[atLane(1362,80,-9.8),atLane(1362,92,-7.1)]);
       lines.set(roads[1779],[atLane(1361,24,7.1),...roads[1779].p.slice(1)]);
+      // Three consecutive ways used to run through the SW pier of Blue.
+      // Split one rounded corner at stations on its tangents so the map,
+      // foliage exclusions and pavement all use the same alignment.
+      const corner=u.fillet([[-730,-260],[-724,-247.2],[-719,-238.8],[-699,-238.8]],6,1);
+      tail(1399,4,[corner[0]]);
+      lines.set(roads[1684],corner);
+      lines.set(roads[1683],[corner.at(-1),[-682,-238.4],roads[997].p[0]]);
+      // Sweep off the Red approach, then meet the inter-garage lane
+      // almost parallel, instead of drawing an angled T across both.
+      lines.set(roads[2720],[[-713.2,-225.3],[-705,-219.9],[-694,-221.5],
+        [-679,-235.8],roads[997].p[0]]);
       // Continue the north lot road into the east side of the Blue exit.
       lines.set(roads[237],[[-456,-393],[-444,-392],...roads[237].p.slice(0,2),
         [-309,-396],[-277,-405],[-253,-409.4],[-231,-409.7],[-205,-405],
@@ -133,6 +169,7 @@
       lines.set(roads[2081],[yard,roads[2081].p.at(-1)]);
       lines.set(roads[2082],[roads[2083].p[4],[-794,-201],yard]);
       lines.set(roads[2080],A.westDrive);
+      lines.set(roads[47],[...roads[47].p.slice(0,-3),A.westDrive.at(-1)]);
       // Complete the outer lot loops at their neighbouring cross aisles.
       // Share the same paths with the asphalt, parking rows and clearances.
       // Join the rounded corners inside their original square map nodes.
@@ -180,6 +217,40 @@
         lines.set(r,line);
       }
     }
+    // Give the parking-lot branch its own fourth lane, tangent to
+    // the three-lane bridge. The 333 flare below shares this endpoint.
+    if(roads[1860] && boulevard(roads[333])){
+      const seg=roads[1442].p.slice(0,2);
+      const start=u.at(u.offset(seg,2*lane),0);
+      const end=u.at(roads[1860].p,u.length(roads[1860].p));
+      lines.set(roads[1860],tangentLink(start.p,end.p,start.dir,end.dir));
+    }
+    if(spirit(roads).span) {
+      // The two right turns join the kerbside lanes, rather than the map
+      // node in the middle of the opposing lanes. Share their tangents.
+      const end=(id,off,last)=> {
+        const pts=u.offset(roads[id].p,off);
+        return u.at(pts,last?u.length(pts):0);
+      };
+      const arc=(id,a,b)=>lines.set(roads[id],tangentLink(a.p,b.p,a.dir,b.dir));
+      arc(1674,end(73,-1.65,true),end(1856,-1.65,false));
+      const inbound=end(1856,1.65,false);
+      arc(1675,{p:inbound.p,dir:inbound.dir.map(v=>-v)},end(1678,-1.65,false));
+      // Match the two halves of the undivided road exactly at the fork.
+      const approach=roads[197].p.slice().reverse(), split=u.at(approach,u.length(approach));
+      const half=width(roads[197])/4;
+      for(const [id,side] of [[73,-1],[1454,1]]){
+        const src=id===73?roads[id].p:roads[id].p.slice().reverse();
+        const origin=u.offset(approach,side*half).at(-1);
+        const join=u.at(src,36), curve=tangentLink(origin,join.p,split.dir,join.dir);
+        let d=0;
+        for(let i=1;i<src.length;i++){
+          d+=u.dist(src[i-1],src[i]);
+          if(d>36.5) curve.push(src[i]);
+        }
+        lines.set(roads[id],id===73?curve:curve.reverse());
+      }
+    }
     const service=eastService(roads);
     if(service){
       const join=service.pts.indexOf(service.south.p[0]);
@@ -189,6 +260,17 @@
     return lines;
   }
   function path(r,roads=A.field.roads) { return centreLines(roads).get(r) || r.p; }
+
+  // A cubic connector leaves both roads tangent, including at the first
+  // sample where a straight chord would otherwise cut across the lane.
+  function tangentLink(a,b,start,end){
+    const length=u.dist(a,b), n=Math.ceil(length/2);
+    return Array.from({length:n+1},(_,i)=>{
+      const t=i/n,f=1-t;
+      return a.map((x,k)=>x*f*f*(1+2*t)+b[k]*t*t*(1+2*f)+
+        length*t*f*(f*start[k]-t*end[k]));
+    });
+  }
 
   // The four short bridge ways here describe one crossing of Employee
   // Avenue. Three lanes arrive from the east, with a slip lane on each
@@ -300,10 +382,11 @@
   const highways=new WeakMap();
   function highway(roads) {
     if(highways.has(roads)) return highways.get(roads);
-    const result={members:new Set(),runs:[],traffic:[],tails:new Map(),frontage:new Set()};
+    const result={members:new Set(),runs:[],traffic:[],tails:new Map(),frontage:new Set(),junctions:new Map()};
     highways.set(roads,result);
     if(roads[178]?.name!=='Bastrop Highway' || roads[218]?.name!=='Bastrop Highway') return result;
     const {members,runs,traffic,tails,frontage}=result;
+    const {junctions}=result;
     // Use one surface for the entire frontage road, including the short
     // links whose vertices all fall outside the detailed airport tile.
     for(const road of roads) if(serviceRoad(road)) frontage.add(road);
@@ -340,20 +423,65 @@
       // The parallel express ways use the inside of the main deck at
       // Presidential. At Spirit of Texas the westbound ramp joins on the right.
       const inner=pts.map(([x])=>smooth((x-(west?218:94))/82));
-      const outer=pts.map(([x])=>west?Math.max(smooth((113-x)/60),smooth((x-645)/55)):0);
+      const outer=pts.map(()=>0), joins=new Set();
+      // Open the outside shoulder only along the acceleration/deceleration
+      // lane. Both sides of the nose share a single transverse section.
+      const connect=(id,x,split,reach,taper)=>{
+        const road=roads[id], count=road.lanes||1;
+        const at=pts.reduce((best,p,i)=>Math.abs(p[0]-x)<Math.abs(pts[best][0]-x)?i:best,0);
+        const sign=split?1:-1, source=split?road.p:road.p.slice().reverse();
+        const origin=xy(at,-lane*(1.5+count/2));
+        const tangent=u.at([pts[at],pts[at+sign]],0).dir;
+        const dest=u.at(source,reach);
+        const line=tangentLink(origin,dest.p,tangent,dest.dir);
+        let distance=0;
+        for(let k=1;k<source.length;k++){
+          distance+=u.dist(source[k-1],source[k]);
+          if(distance>reach+0.1)line.push(source[k]);
+        }
+        const route=split?line:line.reverse();
+        tails.set(road,route);
+        junctions.set(road,{at,split,count,normal:xy(at,1).map((v,k)=>v-pts[at][k])});
+        joins.add(split?at:at-1);
+        for(let i=at;i>=0 && i<n;i-=sign){
+          const along=Math.abs(stations[i]-stations[at]);
+          const width=taper?count*smooth((taper+16-along)/taper):count;
+          if(!width)break;
+          outer[i]=Math.max(outer[i],width);
+        }
+      };
+      if(west){
+        connect(10,690,true,101,84);
+        connect(1407,67,false,u.length(roads[1407].p),61);
+        connect(1433,-375,false,165,0);
+      }else{
+        connect(9,-487,true,108,0);
+        connect(219,69,true,153,50);
+        connect(109,753,false,163,82);
+      }
       const edge=(i,sign)=>sign*(lane*(1.5+(sign>0?inner:outer)[i])+0.92);
-      runs.push({road:roads[chain[0]],highway:true,lanes:3,pts,xy,edge,stations,tops,spans,inner,outer});
+      runs.push({road:roads[chain[0]],highway:true,lanes:3,pts,xy,edge,stations,tops,spans,inner,outer,joins});
       for(const off of [-lane,0,lane]){
         traffic.push(pts.map((p,i)=>[...xy(i,off),tops[i]]));
       }
       // Keep the distant continuation anchored to the same physical lane.
       const id=west?2221:2218, p=xy(west?0:n-1,2*lane);
       tails.set(roads[id],west?[roads[id].p[0],p]:[p,...roads[id].p.slice(-2)]);
-      if(west){
-        // Merge at grade before the climb to Spirit of Texas Drive.
-        const exit=roads[1407], at=closest([43,-1422]);
-        tails.set(exit,[exit.p[0],[106,-1392.5],[91,-1401],[78,-1408],xy(at-3,-2*lane),xy(at,-2*lane)]);
-      }
+    }
+    // The exit and the parallel frontage road feed *different* lanes of
+    // the next two-lane street. Join each one tangent to its own lane.
+    const downstream=roads[501].p, dir=u.at(downstream,0).dir;
+    for(const [id,side] of [[219,1],[1435,-1]]){
+      const road=roads[id], line=tails.get(road)||road.p;
+      const d=u.length(line)-46, start=u.at(line,d);
+      const end=u.offset(downstream,side*lane/2)[0];
+      const approach=tangentLink(start.p,end,start.dir,dir);
+      let pos=0;
+      const head=line.filter((p,i)=>{
+        if(i)pos+=u.dist(line[i-1],p);
+        return pos<d-0.1;
+      });
+      tails.set(road,head.concat(approach));
     }
     return result;
   }
@@ -392,7 +520,7 @@
   // Cross sections shared by the asphalt, the edge lines and lane markings.
   // Widen before a lane is added and taper back after a lane is dropped.
   function sections(roads) {
-    const runs=[], crossing=boulevardCrossings(roads), freeway=highway(roads);
+    const runs=[], crossing=boulevardCrossings(roads), freeway=highway(roads), corridor=spirit(roads);
     // Ground-level garage circulators, the rental facility, parking exits
     // and connecting streets. Elevated and internal aisles use their decks.
     const aisles=new Set([598,599,600,601,602,603,604,605,606,607,608,609,610,611,613,614,615,
@@ -402,7 +530,8 @@
       244,299,592,716,717,718,719,1673,1808,1835,2081,2082,2083,2589,1715,1716,1742,1779,2196,2197,2198,2174,2357,2720,2781].map(i=>roads[i]));
     for (const road of roads) {
       if(crossing.members.has(road) || freeway.members.has(road)) continue;
-      if (road.bridge || road.layer>0) continue;
+      const onSpirit=corridor.members.has(road);
+      if ((road.bridge || road.layer>0) && road!==corridor.span) continue;
       const garage=u.garageDrive(road) || road===roads[1540] || road===roads[1542];
       const approach=road.oneway && boulevard(road) && road!==roads[332]; // raised curb ramp
       const local=road.name && ['Hotel Drive','Spirit of Texas Drive','Employee Avenue','Spirit of Austin Lane','Rental Car Lane'].includes(road.name) &&
@@ -410,20 +539,37 @@
       const aisle=aisles.has(road);
       const link=aisle || access.has(road) || (road.kind==='secondary_link' &&
         road.p.every(p=>A.zoneOf(...p)==='landside' && p[1]<-400));
-      if (!garage && !approach && !local && !link && !freeway.frontage.has(road)) continue;
+      if (!onSpirit && !garage && !approach && !local && !link && !freeway.frontage.has(road)) continue;
       const line=freeway.tails.get(road)||path(road,roads);
       // End of the raised departures deck. Its paint meets this road at grade.
       const start=line.findIndex(([x,z])=>x===-169.4 && z===-171.6);
       const points=start<0 ? line : line.slice(start);
-      const raw=u.fillet(points,7,1.5);
+      const junction=freeway.junctions?.get(road);
+      const raw=junction?points:u.fillet(points,7,1.5);
       const pts=u.resample(raw,aisle?4:2);
-      const lanes=road.lanes || (approach || !road.oneway ? 2 : 1);
-      const half=road===roads[1742]?4.15:road===roads[858]?2.75:aisle?3:width(road)/2;
-      runs.push({road,pts,lanes,half,local,link,garage,aisle});
+      // The bridge ends in three lanes. Start each branch under its
+      // own vehicles, then ease back onto its mapped centre line.
+      if(road===roads[751] || road===roads[777]){
+        const span=crossing.runs.find(r=>r.road===roads[137]);
+        const start=span.xy(span.pts.length-1,road===roads[751]?-3.55:1.775);
+        const shift=start.map((v,k)=>v-pts[0][k]);
+        for(let i=0;i<Math.min(12,pts.length);i++){
+          const t=i/12;
+          pts[i]=pts[i].map((v,k)=>v+shift[k]*(1-t*t*(3-2*t)));
+        }
+      }
+      const lanes=road.lanes || (approach || !road.oneway || road.name==='Spirit of Texas Drive' ? 2 : 1);
+      const half=corridor.turns.has(road)?2.28:onSpirit && road.kind==='residential'?lanes*lane/2+0.4:
+        road===roads[1742]?4.15:road===roads[858]?2.75:aisle?3:width(road)/2;
+      runs.push({road,pts,lanes,half,local,link,garage,aisle,junction,onSpirit});
     }
+    let blueExit;
     if(A.pieces.context && roads[294]){
       const {paths}=A.pieces.context.parkingPlan(u,roads);
+      const spur=runs.find(r=>r.road===roads[2720]);
+      if(spur)spur.fork=paths.find(p=>p.name==='Red entry');
       const red=paths.find(p=>p.name==='Red exit');
+      blueExit=paths.find(p=>p.name==='Blue exit');
       // Only the sloped part is built with the garage. Paint the flush
       // section together with the boulevard so the shoulder opens up.
       runs.push({road:roads[294],pts:red.pts.slice(red.flat),half:red.half,lanes:1,garage:true});
@@ -433,11 +579,17 @@
       const left=u.offset(pts,1);
       const normals=left.map(([x,z],i)=>[x-pts[i][0],z-pts[i][1]]);
       const widths=pts.map(()=>half);
+      // Freight Lane becomes Hotel Drive across the divided highway.
+      // These map boundaries are not intersections for the shoulder paint.
+      if(run.onSpirit) run.continuations=new Set();
       for(const end of [0,last]) {
         const next=runs.find(r=>r!==run && u.dist(r.pts[end===0?r.pts.length-1:0],pts[end])<0.1 &&
-          ((r.road.name===road.name && (serviceRoad(road) || r.road.kind===road.kind)) ||
+          ((r.road.name===road.name && (serviceRoad(road) || (run.onSpirit && road.name) ||
+            (r.road.kind===road.kind && !corridor.turns.has(road)))) ||
+           (road===roads[2542] && r.road===roads[282]) || (road===roads[282] && r.road===roads[2542]) ||
            (road===roads[10] && r.road===roads[804]) || (road===roads[804] && r.road===roads[10])));
         if (!next) continue;
+        run.continuations?.add(next.road);
         const before=end===0 ? next.pts.at(-2) : pts[last-1];
         const after=end===0 ? pts[1] : next.pts[1];
         const len=u.dist(before,after);
@@ -445,11 +597,49 @@
         // The extra lane starts after the bend, where the spiral merges.
         if(road===roads[1716] && next.road===roads[1742])continue;
         const extra=next.half-half;
-        if(extra<=0 || !(boulevard(road) || freeway.frontage.has(road) || (run.link && !next.aisle && !run.aisle) || run.garage)) continue;
+        if(extra<=0 || !(run.onSpirit || boulevard(road) || freeway.frontage.has(road) || (run.link && !next.aisle && !run.aisle) || run.garage)) continue;
         const count=Math.min(Math.floor(last/2),Math.ceil(extra*9));
         for(let k=0;k<count;k++) {
           const t=k/count;
           widths[end===0?k:last-k]+=extra*(1-t*t*(3-2*t));
+        }
+      }
+      if(run.onSpirit && (road===roads[73] || road===roads[1454])){
+        const outgoing=road===roads[73], parent=roads[197];
+        const dir=u.at(parent.p,0).dir, sign=outgoing?-1:1;
+        normals[outgoing?0:last]=[dir[1]*sign,-dir[0]*sign];
+        for(let k=0;k<=last;k++){
+          const i=outgoing?k:last-k;
+          const t=Math.min(1,u.dist(pts[i],pts[outgoing?0:last])/34);
+          if(t===1) break; // retain the turn pocket at the other end
+          widths[i]=width(parent)/4+(half-width(parent)/4)*t*t*(3-2*t);
+        }
+      }
+      if(run.junction){
+        const {split,count,normal}=run.junction, end=split?0:last;
+        normals[end]=normal;
+        for(let i=0;i<=last;i++){
+          const t=Math.min(1,Math.abs(i-end)/18);
+          widths[i]=count*lane/2+0.6+(widths[i]-count*lane/2-0.6)*t*t*(3-2*t);
+        }
+      }
+      if(road===roads[219] || road===roads[1435] || road===roads[501]){
+        const dir=u.at(roads[501].p,0).dir, downstream=road===roads[501];
+        const end=downstream?0:last, target=downstream?lane+0.6:lane/2+0.6;
+        normals[end]=[dir[1],-dir[0]];
+        for(let k=0;k<=Math.min(last,15);k++){
+          const j=downstream?k:last-k, t=k/15;
+          widths[j]=target+(widths[j]-target)*t*t*(3-2*t);
+        }
+      }
+      // Single-file pinch point between the Red slip lane and Blue.
+      // Match the edge tangents and taper on both sides of the bend.
+      if(road===roads[1399] || road===roads[1684] || road===roads[1683]){
+        const corner=path(roads[1684],roads);
+        for(let j=0;j<=last;j++){
+          const d=road===roads[1684]?0:u.dist(pts[j],road===roads[1399]?corner[0]:corner.at(-1));
+          const t=Math.min(1,d/16);
+          widths[j]=2.05+0.7*t*t*(3-2*t);
         }
       }
       // A turn out of the rental structure picks up a second lane
@@ -464,7 +654,56 @@
         run.turn=pts.map(p=>hotelFlare(p,road));
         for(let i=0;i<pts.length;i++) widths[i]=3.8+1.7*run.turn[i];
       }
+      // Street and viaduct use the same terminal cross section. Their
+      // mapped centerlines meet here at slightly different angles.
+      if(road===roads[1290] && blueExit){
+        const end=blueExit.pts.at(-1),prev=blueExit.pts.at(-2);
+        const len=u.dist(end,prev);
+        normals[0]=[(end[1]-prev[1])/len,(prev[0]-end[0])/len];
+        for(let i=0;i<Math.min(7,pts.length);i++){
+          const t=i/7;
+          widths[i]=half+(blueExit.half-half)*(1-t*t*(3-2*t));
+        }
+      }
+      // The ground approach and the hotel bridge have different tangents.
+      // Share the final cross section to close the wedge at the left edge.
+      if(road===roads[571] || road===roads[1860]){
+        const hotel=road===roads[571];
+        const base=hotel?roads[572].p:roads[1442].p.slice(0,2);
+        const dir=u.at(base,u.length(base)).dir;
+        normals[0]=[dir[1],-dir[0]];
+        for(let i=0;i<=last;i++){
+          const t=Math.min(1,i/20);
+          widths[i]=lane/2+0.6+(half-lane/2-0.6)*t*t*(3-2*t);
+        }
+      }
+      if(road===roads[333]){
+        const bridge=crossing.runs.find(r=>r.road===roads[137]);
+        normals[last]=bridge.xy(0,1).map((v,k)=>v-pts[last][k]);
+        for(let i=last;i>=0;i--){
+          const t=u.dist(pts[i],pts[last])/40;
+          if(t>=1)break;
+          widths[i]=half+(bridge.edge(0,1)-half)*(1-t*t*(3-2*t));
+        }
+      }
+      if(road===roads[751] || road===roads[777]){
+        const span=crossing.runs.find(r=>r.road===roads[137]),j=span.pts.length-1;
+        normals[0]=span.xy(j,1).map((v,k)=>v-span.pts[j][k]);
+        const initial=road===roads[751]?2.375:4.15;
+        for(let i=0;i<Math.min(12,pts.length);i++){
+          const t=i/12;
+          widths[i]=initial+(half-initial)*t*t*(3-2*t);
+        }
+      }
       const xy=(i,offset)=>[pts[i][0]+normals[i][0]*offset,pts[i][1]+normals[i][1]*offset];
+      if(road===roads[333]){
+        // Keep the through-deck edges intact. The fourth lane fans out
+        // along the left as the three through lanes align with the bridge.
+        run.flare=widths.map(w=>2*(half-w));
+        const start=widths.findIndex(w=>w<half)-1;
+        const edge=widths.map((w,i)=>xy(i,w+run.flare[i]));
+        run.pavement=edge.slice(start).concat(widths.map((w,i)=>xy(i,w-0.1)).slice(start).reverse());
+      }
       Object.assign(run,{xy,widths});
     }
     // Use the moving cars' curve until the arrivals exit meets the
@@ -553,9 +792,8 @@
       const line=path(r,field.roads);
       if(line!==r.p) add(line,half);
     }
-    const service=eastService(field.roads);
-    if(service) add(service.pts,service.half+0.75);
-    for(const {pts,widths} of sections(field.roads)) {
+    for(const {pts,widths,fork} of sections(field.roads)) {
+      if(fork)add(fork.pts,fork.half+0.9);
       for(let i=1;i<pts.length;i++) add([pts[i-1],pts[i]],Math.max(widths[i-1],widths[i])+0.65);
     }
     for(const {pts,edge} of [...boulevardCrossings(field.roads).runs,...highway(field.roads).runs]){
@@ -603,5 +841,5 @@
     network ??= index(A.field,A.data);
     return network.clear(x,z,r);
   }
-  A.roads={width,path,rentalLot,eastService,highway,surfaceLane,boulevardCrossings,sections,medians,lampSite,index,clear,radius};
+  A.roads={width,path,spirit,rentalLot,eastService,highway,surfaceLane,boulevardCrossings,sections,medians,lampSite,index,clear,radius};
 })();

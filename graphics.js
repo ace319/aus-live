@@ -33,7 +33,7 @@ window.startAUS = async function (build) {
       }, { once: true });
       try {
         renderer = new THREE.WebGLRenderer({
-          canvas, antialias: !lite, logarithmicDepthBuffer: true,
+          canvas, antialias: !lite, logarithmicDepthBuffer: !window.AUS?.LOOK?.lean,   // a lean look fits its depth range to the view instead
           powerPreference: lite ? 'low-power' : 'default',
         });
         canvas.addEventListener('webglcontextlost', retry, {once:true});

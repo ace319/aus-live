@@ -25,6 +25,7 @@
          tan; the airport's own grass is drawn green by the look, so at the fence a green field met a tan one along a
          hard line. Ground that reads as earth or vegetation on the photograph (warmer in red than blue; pavement and
          roofs are gray and are left alone) takes the same green, by the same rule, from its own lightness. */
+      const LEAN = !!(AUS.LOOK && AUS.LOOK.lean), SHEEN = (LEAN && AUS.grassSheen) || '';
       const GL = (AUS.LOOK && AUS.LOOK.grass) || null, GF = (AUS.LOOK && AUS.LOOK.grassFlat) || 0;
       const regreen = (o) => {
         if (!GL) return;
@@ -93,20 +94,22 @@
           else if (h1 < 0.5) { ur = 84 + h1 * 40; ug = 100 + h1 * 30; ub = 62; }
           else if (h1 < 0.86) { const k = (h1 - 0.5) * 2.2; ur = 112 + k * 40; ug = 102 + k * 30; ub = 92 + k * 24; }
           else { ur = 150; ug = 140; ub = 120; }
-          if (hash(Math.floor(x / 380), Math.floor(z / 380)) < 0.07 && us > 0.5) { ur = 178; ug = 174; ub = 164; }
+          if (!LEAN && hash(Math.floor(x / 380), Math.floor(z / 380)) < 0.07 && us > 0.5) { ur = 178; ug = 174; ub = 164; }
           r = mix(r, ur, us); g = mix(g, ug, us); b = mix(b, ub, us);
         }
         const k = 0.9 + 0.2 * n3, e = sm(19000, 26500, Math.hypot(x - FC[0], z - FC[1]));
         o[0] = r * k; o[1] = g * k; o[2] = b * k; regreen(o);   // the far country too, before it fades into the haze at the rim
         o[0] = mix(o[0], FLOOR[0], e); o[1] = mix(o[1], FLOOR[1], e); o[2] = mix(o[2], FLOOR[2], e);
       }
+      const city = AUS.downtown.plan(kit);
       function farH(x, z) {
         const dx = Math.max(NEAR.x0 - x, 0, x - NEAR.x1), dz = Math.max(NEAR.z0 - z, 0, z - NEAR.z1), d = Math.hypot(dx, dz);
         if (d <= 0) return 0;
         const base = 26 * (fbm(x / 7000 + 60, z / 7000 + 2, 3) - 0.5) * 2 + 9 * (fbm(x / 1900 + 4, z / 1900 + 44, 3) - 0.5) * 2;
         const west = sm(-6000, -23000, x + 0.25 * z) * (95 + 60 * fbm(x / 9000, z / 9000, 2));
         const v = (base + west + 8) / 5;
-        return sm(0, 3200, d) * (1 - sm(21000, 27000, Math.hypot(x - FC[0], z - FC[1]))) * Math.log(1 + Math.exp(v)) * 5;
+        const terrain = sm(0, 3200, d) * (1 - sm(21000, 27000, Math.hypot(x - FC[0], z - FC[1]))) * Math.log(1 + Math.exp(v)) * 5;
+        return mix(AUS.downtown.level, terrain, sm(3320, 4450, Math.hypot(x-DT[0],z-DT[1])));
       }
 
       /* ---- geometry accumulator: flat-shaded triangles with vertex colors ---- */
@@ -147,14 +150,14 @@
       }
       const UP = [0, 1, 0], DOWN = [0, -1, 0];
 
-      /* ---- palettes ---- */
+      /* ---- palettes (the lean look's trees match its oaks in landside.js) ---- */
       const WALL_H = ['#e6dfd2', '#d8cdb8', '#c9b79c', '#b9a78f', '#cfc7bb', '#a9876c', '#d9d2c4', '#bfb4a2'].map(C);
       const WALL_I = ['#cfc9bb', '#bdb7aa', '#d6d2c8', '#b8b2a3', '#c4c0b6'].map(C);
       const WALL_A = ['#b9a78f', '#a98f78', '#c9bfae', '#9c8b78'].map(C);
       const ROOF_S = ['#6d645c', '#5a554f', '#7a6a5c', '#8a5a48', '#4d5057', '#625a52', '#746a60'].map(C);
       const ROOF_F = ['#d8d4cb', '#9a9892', '#6f6f6b', '#b4b8ba', '#c4c0b6'].map(C);
       const CONC = C('#a9a59c'), CONC2 = C('#6d6b66'), ASPH = C('#434346'), LINE = C('#cfcfc8');
-      const TREE_C = ['#3f5130', '#35502f', '#566535', '#6a7a3a', '#4a5a30', '#7d7a3c'].map(C), TRUNK = C('#4a3a2c');
+      const TREE_C = (LEAN ? ['#56602c', '#4a582c', '#5f692f', '#687236', '#565f2d', '#6c6c36'] : ['#3f5130', '#35502f', '#566535', '#6a7a3a', '#4a5a30', '#7d7a3c']).map(C), TRUNK = C('#4a3a2c');
 
       /* ---- trees ---- */
       function addTree(A, x, z, h, r, col, rot) {
@@ -265,11 +268,11 @@
         if (link) w = Math.max(w, 5.2);
         return w;
       }
-      const roads = [], freeway=AUS.roads.highway(F.roads);
+      const roads = [], freeway=AUS.roads.highway(F.roads), corridor=AUS.roads.spirit(F.roads);
       for (const source of F.roads) {
         // The near-field highway spans both tiles. Only the express
         // continuation beyond the detailed corridor belongs to this layer.
-        if(freeway.frontage.has(source) || (freeway.members.has(source) && !freeway.tails.has(source))) continue;
+        if(corridor.members.has(source) || freeway.frontage.has(source) || (freeway.members.has(source) && !freeway.tails.has(source))) continue;
         const r=freeway.tails.has(source)?{...source,p:freeway.tails.get(source)}:source;
         if (RANK[r.kind.replace('_link', '')] === undefined || r.p.length < 2) continue;
         const out = []; let any = false;
@@ -305,7 +308,7 @@
       }
 
       /* ---- tiles ---- */
-      const TS = 750, NTX = 8, NTZ = 11, TPX = 640, S = TPX / TS;
+      const TS = 750, NTX = 8, NTZ = 11, TPX = AUS.LOOK?.tilePx || 640, S = TPX / TS;
       const tiles = new Map();
       for (let tx = 0; tx < NTX; tx++) for (let tz = 0; tz < NTZ; tz++) {
         const x0 = NEAR.x0 + tx * TS, z0 = NEAR.z0 + tz * TS;
@@ -543,6 +546,7 @@
         const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.95, metalness: 0 });
         m.onBeforeCompile = (sh) => {
           sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n diffuseColor *= mix( sampledDiffuseColor, vec4( 1.0 ), step( vMapUv.x, -0.5 ) );\n#endif');
+          if (SHEEN) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif ( vMapUv.x > -0.5 ) ' + SHEEN);
         };
         m.customProgramCacheKey = () => 'horizon-tile';
         return m;
@@ -610,6 +614,8 @@
             sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHzW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHzW = (modelMatrix * vec4( position, 1.0 )).xyz;');
             sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHzW;\nuniform sampler2D hzDetail;')
               .replace('#include <map_fragment>', '#include <map_fragment>\n{ float dd = length( vHzW - cameraPosition ); float fa = 1.0 - smoothstep( 600.0, 6000.0, dd );\n float n1 = texture2D( hzDetail, vHzW.xz / 23.0 ).r, n2 = texture2D( hzDetail, vHzW.xz / 140.0 ).r; diffuseColor.rgb *= mix( 1.0, 0.55 + 0.9 * n1, fa ) * mix( 1.0, 0.75 + 0.5 * n2, fa ); }');
+            // the lean look: the detail at larger scales, one of them turned, so its repeat does not show from the air
+            if (LEAN) sh.fragmentShader = sh.fragmentShader.replace('vHzW.xz / 23.0', 'vHzW.xz / 167.0').replace('vHzW.xz / 140.0', 'mat2( 0.8, 0.6, -0.6, 0.8 ) * vHzW.xz / 1270.0').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + SHEEN);
           };
           m.customProgramCacheKey = () => 'horizon-far';
           return m;
@@ -620,7 +626,9 @@
             lastPaint = performance.now();
           }
           const x0 = FX0 + ti * FT, z0 = FX0 + tj * FT, cxm = x0 + FT / 2, czm = z0 + FT / 2;
-          const res = Math.hypot(cxm - FC[0], czm - FC[1]) < 9500 ? 768 : 384;
+          const away = Math.hypot(cxm - FC[0], czm - FC[1]);
+          if (away > (AUS.LOOK?.farReach || Infinity)) continue;   // beyond this the haze has closed
+          const res = Math.round((away < 9500 ? 768 : 384) * (AUS.LOOK?.farDetail || 1));
           const cv = document.createElement('canvas'); cv.width = cv.height = res;
           const g = cv.getContext('2d'), img = g.createImageData(res, res), d = img.data, o = [0, 0, 0], k = res / FT;
           for (let j = 0; j < res; j++) {
@@ -647,7 +655,9 @@
           const geo = new THREE.BufferGeometry();
           geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); geo.setIndex(idx);
           geo.computeVertexNormals();
-          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+          const downtown = DT[0] >= x0 && DT[0] < x0+FT && DT[1] >= z0 && DT[1] < z0+FT;
+          const tex = new THREE.CanvasTexture(downtown ? city.paint(cv,x0,z0,FT) : cv);
+          tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
           const m = new THREE.Mesh(geo, farMat(tex));
           m.receiveShadow = false; m.name = 'far';
           group.add(m);
@@ -658,19 +668,19 @@
       const beaconPts = beacons.slice();
       {
         const facade = kit.canvasTexture(512, 512, (g) => {
-          g.fillStyle = '#7f8993'; g.fillRect(0, 0, 512, 512);
-          const r = kit.rand(5), cols = ['#222d3a', '#2a3846', '#314050', '#26323f'];
-          for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { g.fillStyle = cols[Math.floor(r() * 4)]; g.fillRect(x * 32 + 4, y * 32 + 6, 24, 21); }
+          g.fillStyle = '#97a7ac'; g.fillRect(0, 0, 512, 512);
+          const r = kit.rand(5), cols = ['#57758d', '#66849b', '#7393a6', '#638599'];
+          for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { g.fillStyle = cols[Math.floor(r() * 4)]; g.fillRect(x * 32 + 1, y * 32 + 2, 30, 24); g.fillStyle='#465c73'; g.fillRect(x*32, y*32+26, 32, 3); }
         }, { repeat: [1, 1] });
         const lit = kit.canvasTexture(512, 512, (g) => {
           g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512);
           const r = kit.rand(9), warm = ['#ffcf8a', '#ffe2b0', '#ffbf70', '#ffd9a0', '#d4e4ff'];
-          for (let y = 0; y < 16; y++) { const rowOn = r() < 0.5 ? 0.72 : 0.08; for (let x = 0; x < 16; x++) if (r() < rowOn) { g.fillStyle = warm[Math.floor(r() * 5)]; g.fillRect(x * 32 + 4, y * 32 + 6, 24, 21); } }
+          for (let y = 0; y < 16; y++) { const rowOn = r() < 0.35 ? 0.48 : 0.07; for (let x = 0; x < 16; x++) if (r() < rowOn) { g.fillStyle = warm[Math.floor(r() * 5)]; g.fillRect(x * 32 + 1, y * 32 + 2, 30, 24); g.fillStyle='#465c73'; g.fillRect(x*32, y*32+26, 32, 3); } }
         }, { repeat: [1, 1] });
-        const wallMat = new THREE.MeshStandardMaterial({ map: facade, emissiveMap: lit, emissive: 0xffffff, emissiveIntensity: 0.62, vertexColors: true, roughness: 0.35, metalness: 0.25 });
+        const wallMat = new THREE.MeshStandardMaterial({ map: facade, emissiveMap: lit, emissive: 0xffffff, emissiveIntensity: LEAN ? 0.12 : 0.026, vertexColors: true, roughness: 0.42, metalness: 0.09 });
         const topMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.1 });
         const SW = new Acc(), ST = new Acc();
-        const TINT = ['#97a9bb', '#aab4be', '#cfc7b8', '#8794a2', '#b7bcc1', '#9fb0c0'].map(C), ROOF = C('#5a5e63'), PEN = C('#7b7f84');
+        const ROOF = C('#879298');
         const cell = [52.8, 62.4];
         function prism(cx, cz, w, d, ang, y0, hs, tint, uo) {   // hs: heights above y0 at the four corners
           const ca = Math.cos(ang), sa = Math.sin(ang), hx = w / 2, hz = d / 2, P = (x, z, y) => [cx + x * ca - z * sa, y, cz + x * sa + z * ca];
@@ -679,77 +689,19 @@
           for (let i = 0; i < 4; i++) {
             const j = (i + 1) % 4, a = cs[i], b = cs[j], L = lens[i], ui = along / cell[0], uj = (along + L) / cell[0];
             const ya = y0, yb = y0, ta = y0 + hs[i], tb = y0 + hs[j];
-            SW.quad(P(a[0], a[1], ya), P(b[0], b[1], yb), P(b[0], b[1], tb), P(a[0], a[1], ta), tint, tint, [Math.cos(ang) * (b[1] - a[1]) , 0, -Math.sin(ang) * 0 + 0], [ui, ya / cell[1] + uo[1]], [uj, yb / cell[1] + uo[1]], [uj, tb / cell[1] + uo[1]], [ui, ta / cell[1] + uo[1]]);
+            SW.quad(P(a[0], a[1], ya), P(b[0], b[1], yb), P(b[0], b[1], tb), P(a[0], a[1], ta), tint, tint, [(b[1]-a[1])*ca+(b[0]-a[0])*sa, 0, (b[1]-a[1])*sa-(b[0]-a[0])*ca], [ui, ya / cell[1] + uo[1]], [uj, yb / cell[1] + uo[1]], [uj, tb / cell[1] + uo[1]], [ui, ta / cell[1] + uo[1]]);
             along += L;
           }
           ST.quad(P(cs[0][0], cs[0][1], y0 + hs[0]), P(cs[1][0], cs[1][1], y0 + hs[1]), P(cs[2][0], cs[2][1], y0 + hs[2]), P(cs[3][0], cs[3][1], y0 + hs[3]), ROOF, ROOF, UP);
         }
-        // the quad hint for walls: recompute outward per face with the reference at the prism center
-        const oldQuad = SW.quad.bind(SW);
-        SW.quad = function (a, b, c, d, c0, c1, h, ua, ub, uc, ud) {
-          const cx = (a[0] + b[0] + c[0] + d[0]) / 4, cz = (a[2] + b[2] + c[2] + d[2]) / 4;
-          return oldQuad(a, b, c, d, c0, c1, [cx - this.ref[0], 0, cz - this.ref[1]], ua, ub, uc, ud);
-        };
-        SW.ref = [0, 0];
-        const ground = (x, z) => farH(x, z) - 4;
-        function tower(cx, cz, w, d, ang, h, tiers, tint, seed, crown) {
-          SW.ref = [cx, cz];
-          const y0 = ground(cx, cz), uo = [hash(seed, 1) * 3, hash(seed, 2) * 3];
-          let yb = 0;
-          for (const [f, s] of tiers) {
-            const hh = h * f;
-            if (f === tiers[tiers.length - 1][0] && crown === 'slant') prism(cx, cz, w * s, d * s, ang, y0 + yb, [hh, hh, hh * 0.9, hh * 0.9], tint, uo);
-            else prism(cx, cz, w * s, d * s, ang, y0 + yb, [hh, hh, hh, hh], tint, uo);
-            yb += hh;
-          }
-          if (crown === 'spire') ST.box(cx, y0 + yb, cz, 1.2, 1.2, h * 0.12, ang, PEN);
-          if (crown === 'pen') ST.box(cx, y0 + yb, cz, w * 0.4, d * 0.4, 7, ang, PEN);
-          return y0 + yb + (crown === 'spire' ? h * 0.12 : 0);
-        }
-        const gridAng = 0.05, at = (lat, lon) => kit.fromLatLon(lat, lon);
-        const placed = [];
-        const named = [
-          ['ind', 30.2706, -97.7437, 27, 30, 211, [[0.93, 1], [0.07, 0.6]], 'spire', 1],
-          ['aus', 30.2652, -97.7447, 38, 38, 178, [[0.74, 1], [0.18, 0.78], [0.08, 0.5]], 'spire', 2],
-          ['frost', 30.2689, -97.7428, 38, 38, 157, [[1, 1]], 'slant', 3],
-          ['360', 30.2690, -97.7498, 30, 30, 170, [[0.94, 1], [0.06, 0.7]], 'pen', 4],
-          ['google', 30.2684, -97.7466, 56, 44, 150, [[0.7, 1], [0.3, 0.65]], 'pen', 5],
-          ['fairmont', 30.2615, -97.7405, 70, 50, 135, [[0.72, 1], [0.28, 0.7]], 'pen', 6],
-          ['chase', 30.2693, -97.7458, 34, 34, 125, [[1, 1]], 'pen', 7],
-          ['bank', 30.2672, -97.7425, 40, 36, 115, [[0.8, 1], [0.2, 0.6]], 'pen', 8],
-          ['hotel', 30.2640, -97.7432, 46, 30, 105, [[1, 1]], 'pen', 9],
-          ['condo', 30.2655, -97.7478, 34, 34, 130, [[0.9, 1], [0.1, 0.6]], 'pen', 10],
-          ['office', 30.2705, -97.7410, 44, 40, 118, [[1, 1]], 'pen', 11],
-          ['ut', 30.2862, -97.7394, 22, 22, 94, [[0.86, 1], [0.14, 0.7]], 'pen', 12],
-        ];
-        for (const [n, lat, lon, w, d, h, tiers, crown, seed] of named) {
-          const [x, z] = at(lat, lon); placed.push([x, z, Math.max(w, d)]);
-          const top = tower(x, z, w, d, gridAng, h, tiers, TINT[seed % TINT.length], seed, crown);
-          if (h >= 125 || n === 'ut') beaconPts.push([x, top + 1, z]);
-        }
-        // the Capitol: a long granite block and its dome
-        {
-          const [x, z] = at(30.2747, -97.7404); SW.ref = [x, z];
-          const y0 = ground(x, z);
-          ST.box(x, y0, z, 120, 44, 18, gridAng, C('#b58a76'), C('#a07c6a'));
-          ST.box(x, y0 + 18, z, 40, 30, 14, gridAng, C('#b58a76'));
-          const ring = (y, r) => Array.from({ length: 14 }, (_, i) => [x + Math.cos((i / 14) * 6.283) * r, y, z + Math.sin((i / 14) * 6.283) * r]);
-          const levels = [[32, 11], [34, 10.6], [40, 9], [46, 6.8], [50, 4], [52, 1.2]];
-          for (let k = 0; k < levels.length - 1; k++) { const a = ring(y0 + levels[k][0], levels[k][1]), b = ring(y0 + levels[k + 1][0], levels[k + 1][1]); for (let i = 0; i < 14; i++) { const j = (i + 1) % 14; ST.quad(a[i], a[j], b[j], b[i], C('#c4bdb2'), C('#d4cdc2'), [a[i][0] - x, 0.4, a[i][2] - z]); } }
-          ST.box(x, y0 + 50, z, 1.2, 1.2, 8, 0, C('#c9c4ba'));
-        }
-        // fill: mid-rise blocks around the towers, on the city grid
-        const [ax, az] = at(30.2683, -97.7440);
-        let n = 0;
-        for (let i = -7; i <= 7; i++) for (let j = -6; j <= 6; j++) {
-          const r1 = hash(i + 50, j + 90);
-          if (r1 > 0.72) continue;
-          const bx = ax + i * 96 + (hash(i, j) - 0.5) * 20, bz = az + j * 96 + (hash(j + 3, i) - 0.5) * 20;
-          if (placed.some((p) => Math.hypot(p[0] - bx, p[1] - bz) < p[2] * 0.9 + 30)) continue;
-          const fall = 1 - Math.min(1, Math.hypot(i * 96, j * 96) / 800), h = 22 + 85 * Math.pow(hash(i * 3, j * 7), 2.2) * (0.35 + fall) , w = 36 + hash(i, j * 5) * 34, d = 34 + hash(j, i * 5) * 30;
-          const top = tower(bx, bz, w, d, gridAng, h, h > 60 && hash(i, j + 1) < 0.5 ? [[0.85, 1], [0.15, 0.7]] : [[1, 1]], TINT[(i * 5 + j * 3 + 100) % TINT.length], 100 + n++, 'pen');
-          if (h > 95 && hash(i, j + 4) < 0.5) beaconPts.push([bx, top + 1, bz]);
-        }
+        city.build({ST, prism, C, beaconPts});
+        const campus = new Acc();
+        AUS.campus.build({mesh:campus, city, C});
+        const school = new THREE.Mesh(campus.geometry(), new THREE.MeshStandardMaterial({
+          map: kit.canvasTexture(2048,1024,AUS.campus.paint), vertexColors:true, roughness:0.86
+        }));
+        school.name = 'ut-austin';
+        group.add(school);
         const wm = new THREE.Mesh(SW.geometry(), wallMat); wm.name = 'skyline'; group.add(wm);
         const tm = new THREE.Mesh(ST.geometry(), topMat); tm.name = 'skyline-tops'; group.add(tm);
       }

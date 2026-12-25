@@ -753,12 +753,13 @@
           line([corner(i,-2.9),corner(i,3.1)],0.16,'white',{wear:0.25});
         line([corner(0,3.1),corner(types.length,3.1)],0.19,'red',{wear:0.25});
       }
-      // The diagonal service aisle turns south alongside Gate 25.
-      const aisle = U.fillet([[-674.7,-102.7],[-672.1,-99],[-644.5,-50.8],[-644.5,-39]],7,1);
+      // Continue the edge lines through the turn back onto the apron.
+      const aisle = AUS.westAisle;
       for (const side of [-1,1]) {
-        line(U.offset(aisle,side*3.25),0.18,'white',{wear:0.37});
+        line(U.offset(aisle,side*3.02),0.18,'white',{wear:0.37});
         line(U.offset(AUS.westDrive,side*3.02),0.15,'white',{wear:0.35});
       }
+      line(aisle,0.15,'white',{wear:0.42,dash:[2.8,5.1]});
       line(AUS.westDrive,0.15,'white',{wear:0.42,dash:[2.8,5.1]});
       // Hatched clear strip between the staging bays and perimeter.
       const clear=[[-710,-151],[-633,-66]];

@@ -82,6 +82,10 @@
     const { THREE, kit, group } = ctx;
     const D = ctx.data;
     const rnd = kit.rand(20190227);
+    /* the lean look is at sunset: the lights inside are just coming on. Its painters draw from their own generator
+       (lr) and burn the numbers the plain ones would have used, so the building itself is the same in every look. */
+    const lean = AUS.LOOK.lean === true, lr = kit.rand(1745);
+    const burn = (n) => { while (n--) rnd(); };
     const C0 = Math.cos(EXT_TH), S0 = Math.sin(EXT_TH);
     const E = (u, v) => [EXT_O[0] + u * C0 + v * S0, EXT_O[1] - u * S0 + v * C0];
 
@@ -150,11 +154,39 @@
     T.hallMap = kit.canvasTexture(HG.w, HG.h, (g, w, h) => {
       for (let r = 0; r < 5; r++) for (let c = 0; c < 8; c++) {
         const k = rnd() * 20, y0 = hy(HG.rows[r + 1]), y1 = hy(HG.rows[r]);
-        g.fillStyle = r === 1 ? `rgb(${150 + k * 0.4},${156 + k * 0.4},${150 + k * 0.4})` : `rgb(${44 + k},${66 + k},${78 + k})`;
+        g.fillStyle = r === 1 ? `rgb(${150 + k * 0.4},${156 + k * 0.4},${150 + k * 0.4})` : lean ? `rgb(${60 + k},${70 + k},${92 + k})` : `rgb(${44 + k},${66 + k},${78 + k})`;
         g.fillRect(c * 128, y0, 128, y1 - y0);
       }
     }, { repeat: [1, 1] });
-    T.hallGlow = kit.canvasTexture(HG.w, HG.h, (g, w, h) => {  // the lit hall: timber ceiling, steel trusses, the mezzanine
+    /* lean interiors: one glow tile covers several bays (the maps' repeat), so no two neighbors are lit alike */
+    const warm = (k, a = 1) => `rgba(${Math.round(255 * Math.min(1, k * 1.15))},${Math.round(166 * k)},${Math.round(98 * k)},${a})`;
+    const fill = (g, x, y, w, h, top, bot) => { const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, top); gr.addColorStop(1, bot); g.fillStyle = gr; g.fillRect(x, y, w, h); };
+    const person = (g, x, foot, sx, sy) => {                   // head and shoulders; sx, sy are the tile's pixels to a meter
+      const oval = (y, rx, ry) => { g.beginPath(); g.ellipse(x, foot - y * sy, rx * sx, ry * sy, 0, 0, 7); g.fill(); };
+      g.fillStyle = 'rgba(14,8,6,0.8)'; g.fillRect(x - 0.2 * sx, foot - 1.25 * sy, 0.4 * sx, 1.25 * sy); oval(1.25, 0.25, 0.2); oval(1.62, 0.13, 0.15);
+    };
+    const hallLean = (g, w, h) => {
+      burn(54);
+      g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+      const bay = w / 4, floor = hy(HALL.sill);
+      [0.8, 0.5, 1, 0.62].forEach((k, b) => {
+        const x = b * bay;
+        fill(g, x, 0, bay, hy(13.9), warm(0.62 * k), warm(0.22 * k));                   // the timber ceiling, falling into shade
+        fill(g, x, hy(13.4), bay, floor - hy(13.4), warm(0.66 * k), warm(0.3 * k));     // the concourse under the mezzanine
+        for (let c = 0; c < 8; c++) if (lr() < 0.3) { g.fillStyle = `rgba(10,6,4,${0.25 + lr() * 0.4})`; g.fillRect(x + c * 32, 0, 32, hy(13.9)); }
+        for (const [y, n] of [[18.8, 11], [17.3, 7]]) for (let i = 0; i < n; i++) { g.fillStyle = warm(1, 0.5 + 0.5 * k); g.fillRect(x + 6 + (i * (bay - 12)) / n, hy(y), ((bay - 12) / n) * 0.6, 6); }
+        fill(g, x + 4, hy(13.35), bay - 8, 9, warm(1), warm(0.9));                      // the bright line under the mezzanine
+      });
+      g.strokeStyle = 'rgba(26,14,8,0.6)'; g.lineWidth = 2.5; g.beginPath();            // trusses
+      g.moveTo(0, hy(18.3)); g.lineTo(w, hy(18.3)); g.moveTo(0, hy(16.4)); g.lineTo(w, hy(16.4));
+      for (let x = 0; x < w; x += 64) { g.moveTo(x, hy(16.4)); g.lineTo(x + 32, hy(18.3)); g.lineTo(x + 64, hy(16.4)); }
+      g.stroke();
+      for (let i = 0; i < 30; i++) { const x = lr() * w, k = 0.85 + lr() * 0.2; person(g, x, floor, 21 * k, 60 * k); if (lr() < 0.4) person(g, x + 14, floor, 19, 54); }
+      g.fillStyle = 'rgba(14,8,6,0.8)'; g.fillRect(0, hy(11.6), w, 3);
+      for (let b = 0; b <= 4; b++) g.fillRect(b * bay - 7, 0, 14, h);
+      g.fillStyle = '#000'; g.fillRect(0, hy(13.9), w, hy(13.4) - hy(13.9));
+    };
+    T.hallGlow = kit.canvasTexture(HG.w, HG.h, lean ? hallLean : (g, w, h) => {  // the lit hall: timber ceiling, steel trusses, the mezzanine
       g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
       let gr = g.createLinearGradient(0, 0, 0, hy(13.9));
       gr.addColorStop(0, 'rgb(255,188,112)'); gr.addColorStop(0.5, 'rgb(226,150,78)'); gr.addColorStop(1, 'rgb(150,96,52)');
@@ -185,11 +217,29 @@
     T.boxMap = kit.canvasTexture(512, 512, (g, w, h) => {
       for (let r = 0; r < 6; r++) for (let c = 0; c < 4; c++) {
         const k = rnd() * 18, y0 = by(BROWS[r + 1]), y1 = by(BROWS[r]);
-        g.fillStyle = r === 0 || r === 5 ? `rgb(${62 + k * 0.4},${90 + k * 0.4},${88 + k * 0.4})` : `rgb(${38 + k},${64 + k},${70 + k})`;
+        g.fillStyle = lean ? (r === 0 || r === 5 ? `rgb(${78 + k * 0.4},${84 + k * 0.4},${102 + k * 0.4})` : `rgb(${58 + k},${66 + k},${90 + k})`) : r === 0 || r === 5 ? `rgb(${62 + k * 0.4},${90 + k * 0.4},${88 + k * 0.4})` : `rgb(${38 + k},${64 + k},${70 + k})`;
         g.fillRect(c * 128, y0, 128, y1 - y0);
       }
     }, { repeat: [1, 1] });
-    T.boxGlow = kit.canvasTexture(512, 512, (g, w, h) => {     // hold rooms: back wall, ceiling lights, seats and people
+    const boxLean = (g, w, h) => {                             // 24 m of hold rooms, a bay to every 3 m
+      burn(6);
+      g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+      const top = by(9.7), bot = by(4.2), bay = w / 8;
+      [0.75, 1, 0.4, 0.62, 0.95, 0.3, 0.8, 0.55].forEach((k, b) => {
+        const x = b * bay;
+        fill(g, x, top, bay, bot - top, warm(0.5 * k), warm(0.25 * k));
+        fill(g, x, by(9.45), bay, 70, warm(0.85 * k, 0.9), warm(0.5 * k, 0));          // light washing down from the ceiling
+        g.fillStyle = warm(1, 0.45 + 0.55 * k);
+        g.fillRect(x + 8, by(9.4), bay - 16, 8);                                        // the ceiling line
+        g.fillRect(x + 20, by(6.95), bay * 0.55, 6);                                    // a lower line over the desks
+        if (lr() < 0.6) { g.fillStyle = warm(1, 0.35); g.fillRect(x + 14 + lr() * 40, by(6.4), 34 + lr() * 30, bot - by(6.4)); }
+        for (let i = 0; i < 3; i++) if (lr() < 0.6) { const k = 0.85 + lr() * 0.2; person(g, x + 14 + lr() * (bay - 28), bot, 43 * k, 64 * k); }
+        g.fillStyle = 'rgba(14,8,6,0.75)';
+        for (let c = 0; c < 4; c++) if (lr() < 0.8) g.fillRect(x + 12 + c * 28, bot - 46, 22, 46);
+        g.fillRect(x - 5, top, 10, bot - top);
+      });
+    };
+    T.boxGlow = kit.canvasTexture(lean ? 1024 : 512, 512, lean ? boxLean : (g, w, h) => {     // hold rooms: back wall, ceiling lights, seats and people
       g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
       const top = by(9.7), bot = by(4.2);
       const gr = g.createLinearGradient(0, top, 0, bot);
@@ -240,12 +290,26 @@
       g.fillStyle = gr; g.fillRect(800, 18, 192, 238); g.fillStyle = '#8f9496'; g.fillRect(790, 10, 212, 8); g.fillRect(790, 10, 10, 246); g.fillRect(992, 10, 10, 246);
       g.fillStyle = 'rgba(255,224,170,0.85)'; g.fillRect(830, 26, 132, 7);
     });
-    T.doorGlow = kit.canvasTexture(1024, 256, (g) => { g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 256); const gr = g.createLinearGradient(0, 20, 0, 256); gr.addColorStop(0, '#b08a58'); gr.addColorStop(0.35, '#3a2c1c'); gr.addColorStop(1, '#120e0a'); g.fillStyle = gr; g.fillRect(800, 18, 192, 238); g.fillStyle = '#fff0cc'; g.fillRect(830, 26, 132, 7); });
+    T.doorGlow = kit.canvasTexture(1024, 256, (g) => { g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 256); const gr = g.createLinearGradient(0, 20, 0, 256); gr.addColorStop(0, lean ? '#ffc27a' : '#b08a58'); gr.addColorStop(0.35, lean ? '#a8703c' : '#3a2c1c'); gr.addColorStop(1, lean ? '#4a2e18' : '#120e0a'); g.fillStyle = gr; g.fillRect(800, 18, 192, 238); g.fillStyle = '#fff0cc'; g.fillRect(830, 26, 132, 7); });
     T.signs = kit.canvasTexture(512, 512, (g) => {             // gate numbers, 1 to 16, white on blue as at AUS
       for (let n = 1; n <= 16; n++) { const x = ((n - 1) % 4) * 128, y = Math.floor((n - 1) / 4) * 128; g.fillStyle = '#eef2f6'; g.fillRect(x, y, 128, 128); g.fillStyle = '#1d5fb4'; g.fillRect(x + 7, y + 7, 114, 114); g.fillStyle = '#fff'; g.font = '700 86px "Helvetica Neue", Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), x + 64, y + 69); }
     });
 
     /* ------------------------------------------------------------------ materials, one mesh each */
+    /* lean: a sign shows its own color and takes little from the low sun, which washed it out to lilac */
+    function signGlow(m) { m.color.set(0x404040); m.emissiveIntensity = 0.75; m.roughness = 0.85; }
+    /* lean: pools of warm light on the walls at the foot of the building (and, for the piers, under the curbside
+       canopies), shaded in the wall's own material: no lights, no extra draws */
+    function footGlow(m, k, upper) {
+      m.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace('#include <project_vertex>', '#include <project_vertex>\nvFoot = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float foot = smoothstep( 0.0, 3.3, vFoot.y ) * ( 1.0 - step( 3.95, vFoot.y ) )${upper ? ' + smoothstep( 6.0, 11.0, vFoot.y ) * ( 1.0 - step( 11.6, vFoot.y ) )' : ''};
+        float pool = 0.12 + 0.88 * pow( 0.5 + 0.5 * sin( ( vFoot.x + vFoot.z ) * 0.69 ), 4.0 );
+        totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.56, 0.24 ) * ( foot * pool * ${k.toFixed(2)} );`);
+      };
+      m.customProgramCacheKey = () => 'foot' + k + (upper ? 'u' : '');
+    }
     const std = (o) => new THREE.MeshStandardMaterial(o);
     const M = {
       panel: std({ map: T.panel, roughness: 0.62, metalness: 0.05 }),
@@ -274,6 +338,13 @@
       yellow: kit.mats.yellow,
       screen: std({ color: 0x9cc0c6, transparent: true, opacity: 0.24, roughness: 0.05, metalness: 0.6, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.4 }),
     };
+    if (lean) {
+      T.hallGlow.repeat.x = 0.25; T.boxGlow.repeat.x = 0.25;
+      M.hall.emissiveIntensity = 0.62; M.box.emissiveIntensity = 0.6; M.door.emissiveIntensity = 0.8;
+      M.shade.emissive.set(0x5c3a20);                                                // lit soffits: canopies, the east end
+      signGlow(M.sign);
+      footGlow(M.cmu, 0.9); footGlow(M.conc, 0.9); footGlow(M.cmuD, 2.2);
+    }
     const TS = { panel: [3.048, 3.048], cmu: [1.6, 1.6], cmuD: [1.6, 1.6], conc: [6, 6], roof: [8, 8], seam: [2.4, 2.4], louver: [0.6, 0.6], deck: [2, 2], equip: [2, 2], plant: [1, 1] };
 
     /* ------------------------------------------------------------------ geometry batches */
@@ -736,8 +807,21 @@
         for (let c = 0; c < 4; c++) { g.fillStyle = 'rgba(120,118,110,0.25)'; g.fillRect(c * 64, 0, 1, h); }
       }, { repeat: [1, 1] });
       /* the clerestory glass: a 6.096 m tile, four panes across; inside, the steel deck and pipe trusses of the 1999 roof */
-      T.lensMap = kit.canvasTexture(512, 512, (g) => { for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { const k = rnd() * 20; g.fillStyle = `rgb(${44 + k},${62 + k},${74 + k})`; g.fillRect(c * 128, r * 128, 128, 128); } }, { repeat: [1, 1] });
-      T.lensGlow = kit.canvasTexture(512, 512, (g, w, h) => {
+      T.lensMap = kit.canvasTexture(512, 512, (g) => { for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { const k = rnd() * 20; g.fillStyle = lean ? `rgb(${58 + k},${68 + k},${90 + k})` : `rgb(${44 + k},${62 + k},${74 + k})`; g.fillRect(c * 128, r * 128, 128, 128); } }, { repeat: [1, 1] });
+      const lensLean = (g, w, h) => {                          // 12 m of the old roof from inside, four lit unevenly
+        g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+        [0.9, 0.55, 1, 0.4].forEach((k, b) => {
+          const x = (b * w) / 4;
+          fill(g, x, 0, w / 4, h, warm(0.5 * k), warm(0.2 * k));
+          fill(g, x, 190, w / 4, 120, warm(0.75 * k, 0.8), warm(0.4 * k, 0));
+          g.fillStyle = warm(1, 0.5 + 0.5 * k);
+          for (let c = 0; c < 4; c++) { g.fillRect(x + c * 64 + 12, 188, 40, 9); g.fillRect(x + c * 64 + 24, 64, 16, 6); }
+        });
+        g.strokeStyle = 'rgba(30,18,10,0.55)'; g.lineWidth = 5;
+        for (let x = 0; x < w; x += 256) { g.beginPath(); g.moveTo(x, 70); g.lineTo(x + 256, 70); g.moveTo(x, 170); g.lineTo(x + 256, 170); for (let s = 0; s < 4; s++) { g.moveTo(x + s * 64, 170); g.lineTo(x + s * 64 + 32, 70); g.lineTo(x + s * 64 + 64, 170); } g.stroke(); }
+        g.fillStyle = 'rgba(16,10,8,0.85)'; for (let x = 0; x <= w; x += 256) g.fillRect(x - 7, 0, 14, h);
+      };
+      T.lensGlow = kit.canvasTexture(lean ? 1024 : 512, 512, lean ? lensLean : (g, w, h) => {
         g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
         let gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgb(168,156,138)'); gr.addColorStop(0.45, 'rgb(118,108,94)'); gr.addColorStop(1, 'rgb(52,44,36)');
         g.fillStyle = gr; g.fillRect(0, 0, w, h);
@@ -760,6 +844,7 @@
         sky: std({ color: 0x30404b, roughness: 0.08, metalness: 0.85, envMapIntensity: 1.4 }),
         sign2: std({ map: T.signs2, emissive: 0xffffff, emissiveMap: T.signs2, emissiveIntensity: 0.45, roughness: 0.5 }),
       });
+      if (lean) { T.lensGlow.repeat.x = 0.5; M.lens.emissiveIntensity = 0.55; signGlow(M.sign2); footGlow(M.gran, 1.1, true); }
       Object.assign(TS, { apanel: [3.048, 3.048], gran: [1.2, 1.2], roofD: [8, 8], roofW: [8, 8] });
 
       /* --- what was measured (ref/terminal2/west.jpg, zoom 19, read with tools-terminal2/profile.js and grid.js) */

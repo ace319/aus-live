@@ -127,6 +127,8 @@
 <script src="pieces/context.js"></script>
 <script src="pieces/airside.js"></script>
 <script src="pieces/landside.js"></script>
+<script src="pieces/campus.js"></script>
+<script src="pieces/downtown.js"></script>
 <script src="pieces/horizon.js"></script>
 <script src="../plane/at-aus.js"></script>
 <script src="commercial.js"></script>
@@ -190,6 +192,21 @@ if (!software && LOOK.tone === 'neutral') {
 } else renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = LOOK.exposure;
 
+/* the cinematic haze: the same fog, colored by where you look. Toward the sun it glows, away from it it cools, and it
+   meets the sky at the horizon because both read the same colors. A few instructions, no extra pass. */
+const skyAt0 = (stops) => new THREE.Color().setStyle(stops.find((s) => s[0] === 0)[1], THREE.LinearSRGBColorSpace).toArray().map((v) => v.toFixed(4)).join(', ');
+if (LOOK.lean && !software) {
+  const S = Math.hypot(0.9, 0.436), C = THREE.ShaderChunk;
+  C.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth;\n varying vec3 vFogRay;\n#endif';
+  C.fog_vertex = '#ifdef USE_FOG\n vFogDepth = - mvPosition.z;\n vFogRay = mvPosition.xyz * mat3( viewMatrix );\n#endif';
+  C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth;\n varying vec3 vFogRay;');
+  C.fog_fragment = `#ifdef USE_FOG
+    float fogDist = length( vFogRay ), fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogDist * fogDist );
+    float toSun = 0.5 + 0.5 * dot( vFogRay.xz / max( 1e-3, length( vFogRay.xz ) ), vec2( ${(-0.9 / S).toFixed(4)}, ${(0.436 / S).toFixed(4)} ) );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( vec3( ${skyAt0(LOOK.skyAway)} ), vec3( ${skyAt0(LOOK.sky)} ), toSun * toSun ), fogFactor );
+  #endif`;
+}
+
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(new THREE.Color(LOOK.fog), LOOK.fogMax);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 60000);
@@ -197,7 +214,64 @@ const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 60000);
 /* golden hour: a low sun in the west-southwest. +x is east and +z is south. */
 const ELEV = THREE.MathUtils.degToRad(LOOK.sunElev);
 const SUN = new THREE.Vector3(-0.9 * Math.cos(ELEV), Math.sin(ELEV), 0.436 * Math.cos(ELEV)).normalize();
+/* The cinematic sky: two gradients mixed by the direction of the sun, a high broken layer in perspective and a bank of
+   cumulus on the horizon, both lit from the sun's side. Painted once; the reported cloud cover sets how much. */
+function makeCinematicSky(report) {
+  const W = 4096, H = 2048, c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = W; c.height = H;
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const ramp = (stops) => { const s = stops.map(([d, h]) => [d, rgb(h)]); return (deg) => { for (let i = 1; i < s.length; i++) if (deg >= s[i][0]) { const [d0, a] = s[i - 1], [d1, b] = s[i], t = (d0 - deg) / (d0 - d1); return a.map((v, k) => v + (b[k] - v) * t); } return s.at(-1)[1]; }; };
+  const near = ramp(LOOK.sky), away = ramp(LOOK.skyAway), sunAz = Math.atan2(SUN.z, SUN.x);
+  const toSun = (u) => { const t = 0.5 + 0.5 * Math.cos((u - 0.5) * 2 * Math.PI - sunAz); return t * t; };
+  { // the clear sky, small and smooth, then enlarged
+    const w = 512, h = 1024, s = document.createElement('canvas'), k = s.getContext('2d'), im = k.createImageData(w, h);
+    s.width = w; s.height = h;
+    const warm = Array.from({ length: w }, (_, i) => toSun((i + 0.5) / w));
+    let sd = 7;
+    for (let j = 0, o = 0; j < h; j++) { const deg = 90 - ((j + 0.5) / h) * 180, a = near(deg), b = away(deg); for (let i = 0; i < w; i++, o += 4) { sd = (sd * 16807) % 2147483647; const n = sd / 2147483647 - 0.5; for (let q = 0; q < 3; q++) im.data[o + q] = b[q] + (a[q] - b[q]) * warm[i] + n; im.data[o + 3] = 255; } }
+    k.putImageData(im, 0, 0);
+    g.imageSmoothingQuality = 'high'; g.drawImage(s, 0, 0, W, H);
+  }
+  const sx = (sunAz / (2 * Math.PI) + 0.5) * W, sy = H * (0.5 - THREE.MathUtils.radToDeg(Math.asin(SUN.y)) / 180);
+  const glow = (list) => { g.globalCompositeOperation = 'lighter'; for (const [r0, rgba] of list) { const r = r0 * W / 2048; for (const dx of [-W, 0, W]) { const gr = g.createRadialGradient(sx + dx, sy, 0, sx + dx, sy, r); gr.addColorStop(0, `rgba(${rgba})`); gr.addColorStop(1, 'rgba(255,160,100,0)'); g.fillStyle = gr; g.fillRect(sx + dx - r, sy - r, r * 2, r * 2); } } g.globalCompositeOperation = 'source-over'; };
+  { // clouds, from the horizon to 50 degrees
+    const TOP = 50, rows = Math.round(H * TOP / 180), w = W / 2, h = Math.round(rows * 0.75), s = document.createElement('canvas'), k = s.getContext('2d'), im = k.createImageData(w, h), d = im.data;
+    s.width = w; s.height = h;
+    const N = 256, nt = new Float32Array(N * N); { let sd = 41; for (let i = 0; i < nt.length; i++) nt[i] = (sd = (sd * 16807) % 2147483647) / 2147483647; }
+    const vn = (x, y, p) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), x0 = ((xi % p) + p) % p, x1 = (x0 + 1) % p, y0 = (yi & 255) * N, y1 = ((yi + 1) & 255) * N, a = nt[y0 + (x0 & 255)], b = nt[y0 + (x1 & 255)], e = nt[y1 + (x0 & 255)], f = nt[y1 + (x1 & 255)]; return a + (b - a) * ux + (e - a) * uy + (a - b - e + f) * ux * uy; };
+    const fbm = (x, y, p, o) => { let v = 0, a = 0.5, t = 0; for (let i = 0; i < o; i++) { v += a * vn(x, y + i * 17, p); t += a; x *= 2; y *= 2; p *= 2; a *= 0.52; } return v / t; };
+    const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const cover = Math.max(0, ...(report?.clouds || []).map((q) => ({ FEW: 0.42, SCT: 0.52, BKN: 0.66, OVC: 0.9, VV: 0.9 })[q.cover] || 0)) || (report ? 0.3 : 0.5);
+    const cut = 0.8 - 0.55 * cover;
+    const LIT = [255, 214, 176], ROSE = [244, 150, 138], SHADE = [128, 112, 156];
+    for (let j = 0, o = 0; j < h; j++) {
+      const el = TOP * (1 - (j + 0.5) / h), dist = 1 / Math.tan((el + 3.5) * Math.PI / 180);
+      for (let i = 0; i < w; i++, o += 4) {
+        const u = (i + 0.5) / w, warm = toSun(u);
+        // the bank: tall heads that thin out by about 13 degrees
+        const bank = (x, e) => fbm(x * 28, e * 0.17 + 3, 28, 6) - 0.021 * e + 0.05;
+        const hump = 0.3 * (vn(u * 9, 2.5, 9) - 0.5);
+        let a1 = 0, l1 = 0;
+        if (el < 20) { const b0 = bank(u, el) + hump; a1 = step(cut - 0.09, cut + 0.01, b0) * step(0, 1.6, el); if (a1 > 0.01) l1 = Math.min(1, Math.max(0, 0.45 + (b0 - bank(u, el + 1.3) - hump) * 5)); }
+        // the high layer: ripples that close up toward the horizon
+        const az = u * 2 * Math.PI, px = Math.cos(az) * dist * 2.1 + 40, pz = Math.sin(az) * dist * 2.1 + 40;
+        const b2 = el > 6 ? fbm(px * 1.2, pz * 2.6, 256, 5) : 0, a2 = 0.62 * step(cut + 0.03, cut + 0.24, b2) * step(6, 15, el) * (1 - step(36, 50, el));
+        const a = a1 + a2 * (1 - a1); if (a < 0.004) continue;
+        const lit = a1 > 0.01 ? l1 * (0.55 + 0.45 * warm) : 0.75, k1 = Math.min(1, lit * 2), k2 = Math.max(0, lit * 2 - 1), dim = 0.86 + 0.14 * warm;
+        for (let q = 0; q < 3; q++) { const v = SHADE[q] + (ROSE[q] - SHADE[q]) * k1; d[o + q] = (v + (LIT[q] - v) * k2) * dim; }
+        d[o + 3] = 255 * a * (0.72 + 0.2 * step(0, 6, el));
+      }
+    }
+    k.putImageData(im, 0, 0);
+    g.drawImage(s, 0, 0, w, h, 0, H / 2 - rows, W, rows);
+  }
+  glow(LOOK.glow);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
+  return t;
+}
 function makeSky(report) {
+  if (LOOK.lean && !lite) return makeCinematicSky(report);
   const W = lite ? 1024 : 2048, H = W / 2, c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -404,7 +478,7 @@ AUS.aircraftNear = (x,z,r) => movers.some(m => m.pose && m.pose.height<2 &&
   Math.hypot(m.pose.x-x,m.pose.z-z) < r+Math.max(m.spec.length,m.dims.span)*0.5);
 
 /* build the pieces, each in its own group; one failing does not stop the rest */
-const status = {}, updaters = new Map(), groups = { aircraft: fleet };
+const steadied = new Set(), status = {}, updaters = new Map(), groups = { aircraft: fleet };
 // The texture-heavy ground is built last in full mode.
 for (const name of buildOrder) {
   const piece = AUS.pieces[name], reason = skipReason(name);
@@ -417,6 +491,12 @@ for (const name of buildOrder) {
   await progress(name);
   if (stopped()) return;
   await buildLayer(name,piece,false);
+}
+/* The flat layers are pulled toward the camera so paint wins over pavement. The logarithmic buffer ignored that; an
+   ordinary one applies it, and at a distance the slope part is enough to pull a parking lot over its cars. Keep the
+   constant part, which orders the layers, and most of the slope part off. */
+function steadyLayers(group) {
+  group.traverse((o) => { for (const m of [].concat(o.material || [])) if (m.polygonOffset && !steadied.has(m)) { steadied.add(m); m.polygonOffsetFactor *= 0.08; } });
 }
 async function buildLayer(name,piece,deferred) {
   const group = new THREE.Group();
@@ -438,6 +518,7 @@ async function buildLayer(name,piece,deferred) {
       const out = await piece.build(ctx);
       if (out?.update) updaters.set(name, out.update);
     }
+    if (LOOK.lean) steadyLayers(group);
     if (deferred && !stopped()) scene.add(group);
     status[name] = 'ok';
   } catch (e) {
@@ -499,6 +580,12 @@ const VIEWS = {
   west18: { pos: [-1610, 28, -1580], at: [-1590, 0, -900], fov: 30 },
   outward: { pos: [-318, 74, 642], at: [-1200, 10, -2600], fov: 40 },
 };
+if (!skipReason('horizon')) {
+  VIEWS.downtown = AUS.downtown.view;
+  VIEWS.stadium = AUS.campus.view;
+  VIEWS.uttower = AUS.campus.tower;
+}
+if (LOOK.home) Object.assign(VIEWS.home, LOOK.home);
 let mode = null, flight = null, ortho = null;
 /* Camera moves: an eased glide from here to there, lifted into an arc when the straight line would skim the
    ground. Any drag takes over at once. v is { pos, at, fov }. */
@@ -881,7 +968,8 @@ function dispatch() {
   if (!ops.available(clearedPath,0,movers)) return retry();
   plane.flight=job.flight||p.flight;
   const gate=gates.find(g=>g.ref===p.gate);
-  const tug=AUS.departures.tug(THREE);
+  const tug=homeTugs.get(p.gate) || AUS.departures.tug(THREE);
+  homeTugs.delete(p.gate);
   tug.name='Pushback tug · Gate '+p.gate;
   fleet.add(tug);
   plane.departure={path:clearedPath,t:0,tug,stand:p,disconnect:groups.bridges?.userData.disconnect?.(p.gate)};
@@ -937,9 +1025,15 @@ function parkArrival(plane) {
   ui?.parked(plane,p);
   delete plane.arrival; delete plane.flight;
   rebuildRamp(['vehicles']);
+  // The stand's own equipment can bring a tug to the same spot.
+  const tug=homeTugs.get(p.gate);
+  if (tug && groups.vehicles?.userData.tugs?.some(([x,z])=>Math.hypot(x-tug.position.x,z-tug.position.z)<12)) { releaseGroup(tug); homeTugs.delete(p.gate); }
   if(demo) enqueue({gate:p.gate,due:clock+1400});
   renderer.shadowMap.needsUpdate=true;
 }
+// Pushback tugs wait in front of their stand between departures.
+const homeTugs=new Map();
+function placeTug(tug,x,z,yaw) { tug.position.set(x,0,z); tug.rotation.y=yaw; }
 function advanceDeparture(plane,dt) {
   const d=plane.departure;
   d.t=Math.min(d.t+dt,d.path.duration);
@@ -950,12 +1044,19 @@ function advanceDeparture(plane,dt) {
   }
   if (d.tug) {
     if (pose.tug) {
-      const offset=plane.spec.origin-plane.spec.gear[0].s+pose.disconnect*10;
-      d.tug.position.set(pose.x+Math.cos(pose.yaw)*offset,0,pose.z-Math.sin(pose.yaw)*offset);
-      d.tug.rotation.y=pose.yaw;
+      const offset=plane.spec.origin-plane.spec.gear[0].s;
+      placeTug(d.tug,pose.x+Math.cos(pose.yaw)*offset,pose.z-Math.sin(pose.yaw)*offset,pose.yaw);
     } else {
-      releaseGroup(d.tug);
+      d.returning=d.tug;
       d.tug=null;
+    }
+  }
+  if (d.returning) {   // unhooked: back to the gate it came from
+    const home=d.path.home;
+    if (home) { const at=home.sample(d.t); placeTug(d.returning,at.x,at.z,at.yaw); }
+    if (!home || d.t>=home.end) {
+      if (home) homeTugs.set(d.stand.gate,d.returning); else releaseGroup(d.returning);
+      d.returning=null;
     }
   }
   return pose;
@@ -1110,6 +1211,12 @@ function frame(idleCheck = false) {
     }
     if (camera.position.y < 0.5) camera.position.y = 0.5;
     const away = camera.position.distanceTo(controls.target);
+    if (LOOK.lean) {
+      // Fit the depth range to the view, so an ordinary depth buffer keeps painted lines steady at every height.
+      const near = THREE.MathUtils.clamp(Math.min(camera.position.y * 0.12, away * 0.1), 0.3, 200);
+      if (Math.abs(near - camera.near) > camera.near * 0.1) { camera.near = near; camera.far = 45000; camera.updateProjectionMatrix(); }
+      scene.fog.density = haze * LOOK.fogMax * Math.min(1, 1700 / (away + 700));
+    } else
     scene.fog.density = haze * Math.min(LOOK.fogMax, (LOOK.fogMax / 0.00055) * 0.9 / (away * 3 + 600));   // haze thins as the view widens, so the far side of the field shows
     // At a distance the moving shadows cover very few pixels.
     const shadowInterval = away < 250 ? (paceNow === 'busy' ? 45 : 0) : Math.min(100, Math.max(50,away / 12));

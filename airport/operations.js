@@ -56,8 +56,7 @@
       if (!isFinite(D[to])) return null;
       const out = []; for (let u = to; u !== -1; u = prev[u]) out.push(nodes[u].p); return out.reverse();
     }
-    const tidy = (pts) => pts.filter((p, i) => !i || dist(p, pts[i - 1]) > 0.5);
-    const makePath = (pts, radius) => { const p = tidy(U.fillet(tidy(pts), radius || 30, 3)), d = [0]; for (let i = 1; i < p.length; i++) d.push(d[i - 1] + dist(p[i], p[i - 1])); return { p, d, L: d[d.length - 1], i: 1 }; };
+    const smooth = x => { const t=Math.max(0,Math.min(1,x)); return t*t*(3-2*t); };
     const exit = runway.sample(runway.events.exit);
     const exitNode = nearestNode([exit.x,exit.z],5);
     // Intersect the stand lead-in with the first transverse taxilane.
@@ -69,27 +68,28 @@
       const pts=dest<0 ? null : route(exitNode,dest);
       if (!pts || pts.length<2) return null;
       while (pts.length>2 && dist(pts.at(-2),crossing)<dist(pts.at(-2),pts.at(-1))) pts.pop();
-      const path=makePath([...pts,crossing,origin],p.span>48 ? 38 : 27);
-      const begin=exit.t, brake=13, slow=targetDock>0?12:0;
-      // Ease off the exit speed and aim for the estimated in-block time.
-      // Keep moving even when the board assigns a long taxi allowance.
-      const speed=slow ? Math.max(3,Math.min(exit.speed,
-        (path.L-exit.speed*slow/2)/Math.max(1,targetDock-begin-(slow+brake)/2))) : exit.speed;
-      const extra=(exit.speed-speed)*slow/2;
-      const dock=begin+(path.L-extra)/speed+brake/2, duration=dock+7;
+      // Rounded bends all the way, starting on the curve the aircraft is already on when it leaves the runway.
+      const {track,drive,wrap}=AUS.steer, big=p.span>48;
+      const aside=AUS.departures.abreast(p,crossing)[1]-crossing[1], turn=crossing.map((n,i)=>n+p.dir[i]*aside/(p.dir[1]||1));
+      const line=track([...(runway.before||[]),...pts.map(q=>AUS.departures.abreast(p,q)),turn,origin],{radius:big?38:30,ease:9,keep:20});
+      const begin=exit.t;
+      let from=0;
+      for (let s=0,best=1e9;s<Math.min(line.length,160);s+=0.5) { const q=line.pose(s), d=(q.x-exit.x)**2+(q.z-exit.z)**2; if (d<best) { best=d; from=s; } }
+      const first=line.pose(from), last=line.pose(line.length);
+      // Aim for the estimated in-block time when there is one, and creep onto the stand.
+      const plan=drive(line,{from,to:line.length,v0:exit.speed,cruise:11,duration:targetDock>0?Math.max(1,targetDock-begin):0,
+        accel:0.5,brake:0.5,caps:[[line.length-45,3.5]]});
+      const dock=begin+plan.duration, duration=dock+7;
       const events={landing:runway.events.landing,taxi:begin+3,dock};
       function sample(t) {
         if (t<begin) return runway.sample(t);
-        const left=Math.max(0,dock-t);
-        const dt=t-begin;
-        const rolling=dt<slow ? exit.speed-(exit.speed-speed)*dt/slow : speed;
-        const s=left<brake ? path.L-speed*left**2/(2*brake)
-          : dt<slow ? dt*(exit.speed+rolling)/2 : dt*speed+extra;
-        const at=U.at(path.p,Math.max(0,Math.min(s,path.L)));
-        const yaw=-Math.atan2(at.dir[1],at.dir[0]);
+        const left=Math.max(0,dock-t), {s,v}=plan.at(t-begin), at=line.pose(s);
+        // Ease out what is left between the two curves, and square up on the stand.
+        const f=1-smooth((t-begin)/5), g=smooth(1-(line.length-s)/12);
+        const yaw=at.yaw+wrap(exit.yaw-first.yaw)*f+wrap(p.rotY-last.yaw)*g;
         const phase=left>0 ? 'Taxiing to Gate '+p.gate : p.bridge ? 'Connecting jet bridge' : 'Parking at Gate '+p.gate;
-        return {x:at.p[0],z:at.p[1],yaw,t,phase,height:0,pitch:0,gear:true,
-          speed:rolling*Math.min(1,left/brake),engine:Math.max(0,Math.min(1,(duration-t)/7))};
+        return {x:at.x+(exit.x-first.x)*f,z:at.z+(exit.z-first.z)*f,yaw,t,phase,height:0,pitch:0,gear:true,
+          speed:v,engine:Math.max(0,Math.min(1,(duration-t)/7))};
       }
       return {sample,duration,events};
     }

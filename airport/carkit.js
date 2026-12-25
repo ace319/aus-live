@@ -1,9 +1,9 @@
 /* The car kit: what every car on the field is built with. Designs live one per file in cars/ and register on
-   AUS.carDesigns; cars/HOWTO.md is how to make one, cars/index.html shows them.
+   AUS.carDesigns. Each is a short list of measurements that draw(), below, turns into a car.
 
-   A design is code that draws one car twice, with the builder below:
-     build(b)  the car up close: shell, glass, lights, grille, mirrors, wheels. Up to 2,000 triangles.
-     low(b)    the same car from far away, the same outline and glass line. Up to 150 triangles.
+   A design draws one car twice:
+     build(b)  the car up close: body, glass, lights, grille, mirrors, wheels. About 2,000 triangles.
+     low(b)    the same car from far away, the same outline and glass line. Under 100 triangles.
    The field holds about 14,000 cars, so only the nearest few hundred are drawn with build(); the rest use low().
 
    Every car is one geometry and one shared material: a painted texture sheet (the atlas) tinted by vertex color.
@@ -26,7 +26,6 @@
   /* ---------------------------------------------------------------- the atlas: 1024 by 1024 */
   // Tiles marked paint take the copy's color. Everything else keeps its own.
   const PAINT = new Set(['paint', 'paintLow', 'paintTwo']);
-  const WHOLE = new Set(['glass', 'glassF', 'glassRoof']);   // tiles a shell lays once over all its faces of that tile
   function atlas(THREE) {
     const SIZE = 1024, TILES = {}, mats = [], glow = [], R = rand(23);
     const map = canvasTexture(THREE, SIZE, SIZE, (g) => {
@@ -49,11 +48,8 @@
       // glass: dark, with the sky in its upper part and a soft diagonal reflection. glassF is the windshield
       // glass reads as glass, not a hole: the sky in its upper half, a horizon line, the cabin dark below it. Only partly
       // metallic, so this picture shows: fully metallic glass showed nothing but the ground it reflected, which is dark
-      tile('glass', 384, 0, 128, 128, 0.1, 0.35, (w, h) => {
-        vgrad(w, h, [[0, '#b7c7d4'], [0.3, '#7e93a5'], [0.48, '#56687a'], [0.52, '#2c3742'], [1, '#161c23']]);
-        g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.moveTo(w * 0.1, h); g.lineTo(w * 0.5, 0); g.lineTo(w * 0.66, 0); g.lineTo(w * 0.26, h); g.fill();
-      });
-      tile('glassF', 512, 0, 128, 128, 0.1, 0.35, (w, h) => { vgrad(w, h, [[0, '#c3d0da'], [0.45, '#73879a'], [0.6, '#3b4855'], [1, '#1b2128']]); g.fillStyle = 'rgba(10,10,12,0.5)'; g.fillRect(0, h * 0.84, w, h * 0.16); });
+      tile('glass', 384, 0, 128, 128, 0.08, 0.45, (w, h) => vgrad(w, h, [[0, '#6f8291'], [0.22, '#46545f'], [0.6, '#222b33'], [1, '#12171c']]));
+      tile('glassF', 512, 0, 128, 128, 0.08, 0.45, (w, h) => vgrad(w, h, [[0, '#7a8d9b'], [0.3, '#4a5964'], [0.75, '#252f37'], [1, '#11161a']]));
       // a glass roof: tinted nearly black, with a little of the sky in it
       tile('glassRoof', 896, 128, 128, 128, 0.08, 0.4, (w, h) => { vgrad(w, h, [[0, '#3a4654'], [0.5, '#1e252d'], [1, '#12161b']]); });
       // black plastic trim: bumpers, cladding, mirror caps, window surrounds
@@ -68,26 +64,26 @@
         draw(c, disc);
       });
       rim('rim5', 128, 128, (c, disc) => {   // a silver five-spoke alloy
-        disc(0.68, '#b8bec4'); disc(0.6, '#2b2d30');
-        g.fillStyle = '#c3c9ce'; for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.283; g.save(); g.translate(c, c); g.rotate(a); g.beginPath(); g.moveTo(-0.07 * c, 0); g.lineTo(0.07 * c, 0); g.lineTo(0.13 * c, 0.6 * c); g.lineTo(-0.13 * c, 0.6 * c); g.fill(); g.restore(); }
+        disc(0.74, '#d2d7db'); disc(0.69, '#24262a');
+        g.fillStyle = '#c3c9ce'; for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.283; g.save(); g.translate(c, c); g.rotate(a); g.beginPath(); g.moveTo(-0.07 * c, 0); g.lineTo(0.07 * c, 0); g.lineTo(0.14 * c, 0.7 * c); g.lineTo(-0.14 * c, 0.7 * c); g.fill(); g.restore(); }
         disc(0.16, '#d3d8dc'); disc(0.07, '#6b7075');
       });
       rim('rimB', 256, 128, (c, disc) => {   // a dark multi-spoke alloy
-        disc(0.68, '#3a3d41'); disc(0.6, '#151618');
-        g.fillStyle = '#4a4e53'; for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283; g.save(); g.translate(c, c); g.rotate(a); g.fillRect(-0.035 * c, 0, 0.07 * c, 0.6 * c); g.restore(); }
+        disc(0.74, '#55595f'); disc(0.69, '#131416');
+        g.fillStyle = '#6a6f75'; for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283; g.save(); g.translate(c, c); g.rotate(a); g.fillRect(-0.04 * c, 0, 0.08 * c, 0.7 * c); g.restore(); }
         disc(0.15, '#55595e');
       });
       rim('rimS', 384, 128, (c, disc) => {   // a plain silver wheel cover: fleet cars, vans
-        disc(0.68, '#aeb3b8'); disc(0.62, '#c6cbd0'); g.strokeStyle = '#80868c'; g.lineWidth = 2; for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; g.beginPath(); g.moveTo(c + Math.cos(a) * 0.25 * c, c + Math.sin(a) * 0.25 * c); g.lineTo(c + Math.cos(a) * 0.6 * c, c + Math.sin(a) * 0.6 * c); g.stroke(); } disc(0.14, '#8d9399');
+        disc(0.74, '#aeb3b8'); disc(0.68, '#c6cbd0'); g.strokeStyle = '#80868c'; g.lineWidth = 2; for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; g.beginPath(); g.moveTo(c + Math.cos(a) * 0.25 * c, c + Math.sin(a) * 0.25 * c); g.lineTo(c + Math.cos(a) * 0.6 * c, c + Math.sin(a) * 0.6 * c); g.stroke(); } disc(0.14, '#8d9399');
       });
       rim('rimT', 512, 128, (c, disc) => {   // a truck wheel: six lugs, deep dish
-        disc(0.7, '#9da3a9'); disc(0.56, '#6e747a'); disc(0.36, '#b9bec3');
+        disc(0.74, '#c3c8cd'); disc(0.6, '#6e747a'); disc(0.36, '#b9bec3');
         g.fillStyle = '#3c4044'; for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; g.beginPath(); g.arc(c + Math.cos(a) * 0.25 * c, c + Math.sin(a) * 0.25 * c, 0.04 * c, 0, 7); g.fill(); }
         for (let i = 0; i < 6; i++) { const a = (i / 6 + 1 / 12) * 6.283; g.fillStyle = '#2a2d30'; g.beginPath(); g.ellipse(c + Math.cos(a) * 0.46 * c, c + Math.sin(a) * 0.46 * c, 0.07 * c, 0.035 * c, a, 0, 7); g.fill(); }
       });
       // lights. head and tail glow at dusk; amber is the side marker and indicator
-      tile('head', 640, 128, 128, 64, 0.1, 0.5, (w, h) => { fill('#2a2d31', w, h); vgrad(w, h, [[0, '#d9dee2'], [1, '#7d848a']]); g.fillStyle = '#fffdf4'; g.fillRect(w * 0.08, h * 0.25, w * 0.84, h * 0.22); g.fillStyle = 'rgba(30,32,36,0.7)'; g.fillRect(w * 0.08, h * 0.6, w * 0.84, h * 0.25); });
-      tile('tail', 640, 192, 128, 64, 0.15, 0.2, (w, h) => { fill('#3a0b0c', w, h); g.fillStyle = '#d8191f'; g.fillRect(0, h * 0.2, w, h * 0.45); g.fillStyle = '#ff4a3f'; g.fillRect(0, h * 0.3, w, h * 0.12); g.fillStyle = '#e9e6e0'; g.fillRect(w * 0.42, h * 0.7, w * 0.16, h * 0.2); });
+      tile('head', 640, 128, 128, 64, 0.08, 0.4, (w, h) => { vgrad(w, h, [[0, '#f4f8fa'], [0.3, '#dfe7ec'], [0.36, '#5b646c'], [0.7, '#3a4148'], [1, '#22272c']]); });
+      tile('tail', 640, 192, 128, 64, 0.12, 0.2, (w, h) => { vgrad(w, h, [[0, '#6d0a0f'], [0.3, '#b3121a'], [0.46, '#ee3a34'], [0.56, '#ee3a34'], [0.7, '#a00f16'], [1, '#4d070b']]); });
       tile('amber', 768, 128, 64, 64, 0.2, 0.1, (w, h) => fill('#ff9c14', w, h));
       tile('drl', 832, 128, 64, 64, 0.2, 0.1, (w, h) => fill('#f6fbff', w, h));   // a daytime running light strip
       // grilles: black mesh for cars and crossovers, a bar grille for trucks and big SUVs
@@ -105,7 +101,7 @@
       tile('tShuttle', 256, 384, 512, 64, 0.4, 0.1, label('AIRPORT PARKING SHUTTLE', '#1d3a7a', 0.55));
       tile('tHotel', 768, 384, 256, 64, 0.4, 0.1, label('HOTEL SHUTTLE', '#3b3e44', 0.55));
       tile('tRental', 0, 448, 512, 64, 0.4, 0.1, label('RENTAL CAR SHUTTLE', '#1f6b45', 0.55));
-      glow.push(['head', '#3c3a30'], ['tail', '#5a0606'], ['amber', '#7a4004'], ['drl', '#6e7070']);
+      glow.push(['head', '#3c3a30'], ['tail', '#3c0404'], ['amber', '#7a4004'], ['drl', '#6e7070']);
     });
     const K = 4, small = SIZE / K;
     const orm = canvasTexture(THREE, small, small, (g) => { g.fillStyle = 'rgb(0,200,20)'; g.fillRect(0, 0, small, small); for (const [x, y, w, h, r, m] of mats) { g.fillStyle = `rgb(0,${Math.round(r * 255)},${Math.round(m * 255)})`; g.fillRect(x / K, y / K, w / K, h / K); } }, false);
@@ -131,28 +127,58 @@
     return m;
   }
 
-  /* ---------------------------------------------------------------- the shell's shape, for laying things on it */
-  const ringDefaults = (r) => ({ x: r.x, y0: r.y0, y1: r.y1, w: r.w, wt: r.wt == null ? r.w : r.wt, e: r.e || 4, yw: r.yw == null ? (r.y0 + r.y1) / 2 : r.yw });
-  /** the shell's ring at station x, interpolated between its neighbors (rings rear to front) */
-  function ringAt(rings, x) {
-    const R = rings.map(ringDefaults); if (x <= R[0].x) return R[0]; if (x >= R[R.length - 1].x) return R[R.length - 1];
-    for (let i = 1; i < R.length; i++) if (x <= R[i].x) { const a = R[i - 1], b = R[i], t = (x - a.x) / (b.x - a.x || 1), m = (k) => a[k] + (b[k] - a[k]) * t; return { x, y0: m('y0'), y1: m('y1'), w: m('w'), wt: m('wt'), e: m('e'), yw: m('yw') }; }
-    return R[R.length - 1];
-  }
-  /** a point on a ring's right half: k from 0 (bottom center) to sides (top center), the shell's own formula */
-  function section(r, k, sides) {
-    const t = -Math.PI / 2 + (Math.PI * k) / sides, cs = Math.cos(t), sn = Math.sin(t), hb = r.yw - r.y0, ht = r.y1 - r.yw;
-    const yy = sn < 0 ? r.yw - hb * Math.pow(-sn, 2 / r.e) : r.yw + ht * Math.pow(sn, 2 / r.e), f = sn > 0 ? Math.pow(sn, 2 / r.e) : 0;
-    return [r.x, yy, (r.w + (r.wt - r.w) * f) * Math.pow(Math.abs(cs), 2 / r.e)];
-  }
-  /** a point [x, y, z] on the shell's right side at station x and section index k (0 bottom center to sides, top center) */
-  function surface(rings, sides, x, k) { return section(ringAt(rings, x), k, sides); }
-  /** the shell's half width at station x and height y: where a door handle or a mirror's stalk meets the body */
-  function halfWidth(rings, x, y) {
-    const r = ringAt(rings, x);
-    if (y <= r.yw) { const s = Math.min(1, (r.yw - y) / (r.yw - r.y0 || 1)); return r.w * Math.pow(Math.max(0, 1 - Math.pow(s, r.e)), 1 / r.e); }   // the section below its widest point: y falls as (-sin)^(2/e), so -sin is s^(e/2) and cos^2 is 1 - s^e
-    const sn = Math.pow(Math.min(1, (y - r.yw) / (r.y1 - r.yw || 1)), r.e / 2), f = Math.pow(sn, 2 / r.e), cs = Math.sqrt(Math.max(0, 1 - sn * sn));
-    return (r.w + (r.wt - r.w) * f) * Math.pow(cs, 2 / r.e);
+  /* ---------------------------------------------------------------- skins, wheels and mirrors */
+  /** The curved shapes draw() is made of, on top of any builder's tri(), tile mapper and box(). The ramp vehicles in
+      pieces/vehicles.js use them too, with their own texture sheet. */
+  function skins(THREE, tri, mapper, box) {
+    const S = {
+    /** A grid of points P[i][j] with normals N[i][j], drawn as one smooth skin. tileOf(i, j) names each cell's tile, or
+        null to leave it open; uvOf(i, j) places the corners in the tile, 0 to 1. flat shades each face by itself. Faces turn to match their normals. */
+    sheet(P, N, tileOf, uvOf, flat) {
+      const p = new THREE.Vector3(), q = new THREE.Vector3();
+      const face = (a, b, c, tile, uv) => {
+        const A3 = P[a[0]][a[1]], B3 = P[b[0]][b[1]], C3 = P[c[0]][c[1]], n = N[a[0]][a[1]], m = N[b[0]][b[1]], l = N[c[0]][c[1]];
+        p.set(B3[0] - A3[0], B3[1] - A3[1], B3[2] - A3[2]); q.set(C3[0] - A3[0], C3[1] - A3[1], C3[2] - A3[2]); p.cross(q);
+        if (p.length() < 1e-5) return;   // closed up, as where the body meets an arch
+        const t = (k) => (uvOf ? uv(...uvOf(k[0], k[1])) : uv(0.5, 0.5));
+        if (p.x * (n[0] + m[0] + l[0]) + p.y * (n[1] + m[1] + l[1]) + p.z * (n[2] + m[2] + l[2]) < 0) tri(A3, C3, B3, t(a), t(c), t(b), '#ffffff', tile, flat ? null : n, l, m);
+        else tri(A3, B3, C3, t(a), t(b), t(c), '#ffffff', tile, flat ? null : n, m, l);
+      };
+      for (let i = 0; i + 1 < P.length; i++) for (let j = 0; j + 1 < P[i].length; j++) {
+        const tile = tileOf(i, j); if (!tile) continue;
+        const uv = mapper(tile); face([i, j], [i + 1, j], [i + 1, j + 1], tile, uv); face([i, j], [i + 1, j + 1], [i, j + 1], tile, uv);
+      }
+    },
+    /** four corners in order, all facing n */
+    flat(q, n, tile) { S.sheet([[q[0], q[3]], [q[1], q[2]]], [[n, n], [n, n]], () => tile, (i, j) => [i, j]); },
+    /** A road wheel at axle x, its face at side z: a tire with a rounded shoulder and the rim's picture on a dished face. */
+    roadWheel(x, z, r, w, rim, sides = 18) {
+      const s = Math.sign(z), uvT = mapper('tread'), uvR = mapper(rim), prof = [[r * 0.97, w, 0.3], [r, w, 0.05], [r, w * 0.14, 0.12], [r * 0.93, 0, 0.75]];
+      const at = (a, [q, d, k]) => [[x + Math.cos(a) * q, r + Math.sin(a) * q, z - s * d], [Math.cos(a) * (1 - k), Math.sin(a) * (1 - k), s * k]];
+      for (let i = 0; i < sides; i++) {
+        const a = (i / sides) * 6.2832, e = ((i + 1) / sides) * 6.2832;
+        for (let j = 1; j < 3; j++) {
+          const [p0, n0] = at(a, prof[j]), [p1, n1] = at(e, prof[j]), [p2, n2] = at(e, prof[j + 1]), [p3, n3] = at(a, prof[j + 1]), t = uvT(0.5, 0.1);
+          if (s < 0) { tri(p0, p2, p1, t, t, t, '#ffffff', 'tread', n0, n2, n1); tri(p0, p3, p2, t, t, t, '#ffffff', 'tread', n0, n3, n2); } else { tri(p0, p1, p2, t, t, t, '#ffffff', 'tread', n0, n1, n2); tri(p0, p2, p3, t, t, t, '#ffffff', 'tread', n0, n2, n3); }
+        }
+        const [p, n] = at(a, prof[3]), [q, m] = at(e, prof[3]), f = [0, 0, s], c = [x, r, z - s * 0.012], u = (g) => uvR(0.5 + 0.48 * Math.cos(g), 0.5 + 0.48 * Math.sin(g));
+        if (s > 0) tri(c, p, q, uvR(0.5, 0.5), u(a), u(e), '#ffffff', rim, f, f, f); else tri(c, q, p, uvR(0.5, 0.5), u(e), u(a), '#ffffff', rim, f, f, f);
+      }
+    },
+    /** Both door mirrors: a slim rounded housing on a short arm, its glass facing back. */
+    sideMirror(x, y, zBody, k = 1) {
+      const ring = (z, m) => [[-0.045, -0.045], [0.03, -0.05], [0.07, -0.01], [0.045, 0.04], [-0.045, 0.048]].map(([a, c]) => [x + a * k * m, y + c * k * m, z]);
+      const zs = [[0.03, 0.7], [0.06, 1], [0.03 + 0.105 * k, 0.94], [0.03 + 0.13 * k, 0.6]];
+      for (const s of [1, -1]) {
+        const R3 = zs.map(([d, m]) => ring(s * (zBody + d), m)); for (const q of R3) q.push(q[0]);
+        const N3 = R3.map((q, i) => q.map((p) => { const a = p[0] - x, c = p[1] - y, e = s * [-0.03, 0, 0.03, 0.12][i], l = Math.hypot(a, c, e) || 1; return [a / l, c / l, e / l]; }));
+        S.sheet(R3, N3, (i, j) => (j === 4 ? 'glass' : 'paint'));
+        for (const [i, f] of [[0, -s], [3, s]]) for (let j = 1; j < 4; j++) { const q = R3[i], u = mapper('paint')(0.5, 0.5), n = [0, 0, f]; if (f > 0) tri(q[0], q[j], q[j + 1], u, u, u, '#ffffff', 'paint', n, n, n); else tri(q[0], q[j + 1], q[j], u, u, u, '#ffffff', 'paint', n, n, n); }
+        box(x, y - 0.045 * k, s * (zBody + 0.03), 0.06, 0.03, 0.09, '#ffffff', 'trim');
+      }
+    },
+    };
+    return S;
   }
 
   /* ---------------------------------------------------------------- the builder */
@@ -215,8 +241,6 @@
           }
         }
       },
-      /** a road wheel at axle x, its outer face at side z (+ right, - left): tire radius r, width w, a rim tile */
-      carWheel(x, z, r, w, rim = 'rim5', sides = 16) { B.at(x, r, z - Math.sign(z) * w / 2, 0, 0, 0, () => B.cyl(r, w, '#ffffff', 'tread', rim, sides)); },
       /** A wheel for the far-away version: only its outer face, a six-sided disc of four triangles in place of a drum of
           about twenty-four. Seen from the side it is the same wheel; from above the body hides it either way. The wheels
           were two thirds of every far-away car, and there are fourteen thousand of those on screen. */
@@ -224,24 +248,6 @@
         const uv = mapper(rim), s = Math.sign(z) || 1, v = [];
         for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.2832; v.push([[x + Math.cos(a) * r, r + Math.sin(a) * r, z], uv(0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a))]); }
         for (let i = 1; i < 5; i++) { const a = v[0], c = v[i], d = v[i + 1]; if (s > 0) tri(a[0], c[0], d[0], a[1], c[1], d[1], '#ffffff', rim); else tri(a[0], d[0], c[0], a[1], d[1], c[1], '#ffffff', rim); }
-      },
-      /** the dark liner inside a wheel arch, so the arch does not show daylight: a half drum over the wheel at axle x,
-          radius ra (the arch), from the body side at |z| = zo inward by depth, on both sides */
-      wheelWell(x, ra, zo, depth, sides = 8) {
-        const uv = mapper('under');
-        for (const s of [1, -1]) for (let i = 0; i < sides; i++) {
-          const a0 = (i / sides) * Math.PI, a1 = ((i + 1) / sides) * Math.PI, p = (a, z) => [x + Math.cos(a) * ra, ra * 0.92 + Math.sin(a) * ra * 0.9, z];
-          const zo1 = s * zo, zi = s * (zo - depth);
-          const q0 = p(a0, zi), q1 = p(a1, zi), q2 = p(a1, zo1), q3 = p(a0, zo1);
-          if (s > 0) { tri(q0, q2, q1, uv(0, 0), uv(1, 1), uv(1, 0), '#ffffff', 'under'); tri(q0, q3, q2, uv(0, 0), uv(0, 1), uv(1, 1), '#ffffff', 'under'); }
-          else { tri(q0, q1, q2, uv(0, 0), uv(1, 0), uv(1, 1), '#ffffff', 'under'); tri(q0, q2, q3, uv(0, 0), uv(1, 1), uv(0, 1), '#ffffff', 'under'); }
-        }
-        // and a dark wall across the liner's inner end, so the arch does not show daylight from the far side of the car
-        for (const s of [1, -1]) {
-          const zi = s * (zo - depth), y0 = ra * 0.66, y1 = ra * 1.82,   /* from below the axle up: under that the tire hides it, and on a tall truck a lower wall showed under the body */ c = [[x - ra, y0, zi], [x + ra, y0, zi], [x + ra, y1, zi], [x - ra, y1, zi]];
-          if (s > 0) { tri(c[0], c[1], c[2], uv(0, 0), uv(1, 0), uv(1, 1), '#ffffff', 'under'); tri(c[0], c[2], c[3], uv(0, 0), uv(1, 1), uv(0, 1), '#ffffff', 'under'); }
-          else { tri(c[0], c[2], c[1], uv(0, 0), uv(1, 1), uv(1, 0), '#ffffff', 'under'); tri(c[0], c[3], c[2], uv(0, 0), uv(0, 1), uv(1, 1), '#ffffff', 'under'); }
-        }
       },
       /** a shape turned about the vertical axis: [[radius, height]...] from the bottom up */
       lathe(prof, sides, color, tile) {
@@ -276,112 +282,6 @@
         B.quad(q[0], q[1], q[2], q[3], tile, color);
       },
       both(tile, x, y, zHalf, w, h, color) { B.decal(tile, x, y, zHalf, w, h, 'r', color); B.decal(tile, x, y, -zHalf, w, h, 'l', color); },
-      /** A rounded body, symmetric about z = 0, lofted through cross-sections along x (rear to front).
-          Each ring: { x, y0 bottom, y1 top, w half width at its widest, wt half width at the top (tumblehome),
-          e squareness (2 is an ellipse, 4 to 6 is a car's boxy section, default 4), yw height of the widest point
-          (default the middle) }. A ring with y1 <= y0 closes the shell to a point.
-          o.sides: points around a half section (default 10); o.tile(xMid, yMid, side, ring index, k) chooses the
-          tile for each face, so one shell can be paint below the beltline and glass above it;
-          o.color; o.caps: close the two ends. Smooth normals, so it shades round. */
-      shell(rings, o = {}) {
-        const S = o.sides || 10, nr = rings.length, grid = [];
-        const sec = (r, k) => {   // k from 0 (bottom center) through S (top center), the right half
-          const t = -Math.PI / 2 + (Math.PI * k) / S, e = r.e || 4, cs = Math.cos(t), sn = Math.sin(t);
-          const yw = r.yw == null ? (r.y0 + r.y1) / 2 : r.yw, hb = yw - r.y0, ht = r.y1 - yw;
-          const yy = sn < 0 ? yw - hb * Math.pow(-sn, 2 / e) : yw + ht * Math.pow(sn, 2 / e);
-          const f = sn > 0 ? Math.pow(sn, 2 / e) : 0, half = r.w + ((r.wt == null ? r.w : r.wt) - r.w) * f;
-          return [r.x, yy, half * Math.pow(Math.abs(cs), 2 / e)];
-        };
-        for (let i = 0; i < nr; i++) { const row = []; for (let k = 0; k <= S; k++) row.push(sec(rings[i], k)); grid.push(row); }
-        const fwd = rings[nr - 1].x >= rings[0].x ? 1 : -1;   // rings should run rear to front; either way works
-        /* Glass is one picture laid over all the glass of the shell (each kind of glass over its own extent), so a
-           window reads dark at the sill and light at the top once, whatever the number of faces. Mapped face by face,
-           every face repeated the whole picture and a glass roof looked quilted. Other tiles stay face by face. */
-        const pick = (i, k, side) => { const a = grid[i][k], c = grid[i + 1][k + 1], ch = o.tile ? o.tile((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, side, i, k) : null; return ch; };
-        const ext = {};
-        for (const side of [1, -1]) for (let i = 0; i + 1 < nr; i++) for (let k = 0; k < S; k++) {
-          const ch = pick(i, k, side), tl = (Array.isArray(ch) ? ch[0] : ch) || 'paint'; if (!WHOLE.has(tl)) continue;
-          const e = ext[tl] || (ext[tl] = { xa: Infinity, xb: -Infinity, ya: Infinity, yb: -Infinity });
-          for (const p of [grid[i][k], grid[i + 1][k], grid[i + 1][k + 1], grid[i][k + 1]]) { e.xa = Math.min(e.xa, p[0]); e.xb = Math.max(e.xb, p[0]); e.ya = Math.min(e.ya, p[1]); e.yb = Math.max(e.yb, p[1]); }
-        }
-        const nrm = (i, k, side) => {   // the outward normal: along x crossed with around, on the right half, then mirrored
-          const dk = [grid[i][Math.min(S, k + 1)], grid[i][Math.max(0, k - 1)]], di = [grid[Math.min(nr - 1, i + 1)][k], grid[Math.max(0, i - 1)][k]];
-          const u = [dk[0][0] - dk[1][0], dk[0][1] - dk[1][1], dk[0][2] - dk[1][2]], w = [(di[0][0] - di[1][0]) * fwd, (di[0][1] - di[1][1]) * fwd, (di[0][2] - di[1][2]) * fwd];
-          let nx = w[1] * u[2] - w[2] * u[1], ny = w[2] * u[0] - w[0] * u[2], nz = w[0] * u[1] - w[1] * u[0];
-          const L = Math.hypot(nx, ny, nz) || 1;
-          return [nx / L, ny / L, (nz / L) * side];
-        };
-        for (const side of [1, -1]) for (let i = 0; i + 1 < nr; i++) for (let k = 0; k < S; k++) {
-          const q = (ii, kk) => { const p = grid[ii][kk]; return [p[0], p[1], p[2] * side]; };
-          const p00 = q(i, k), p10 = q(i + 1, k), p11 = q(i + 1, k + 1), p01 = q(i, k + 1);
-          const xm = (p00[0] + p11[0]) / 2, ym = (p00[1] + p11[1]) / 2, ch = o.tile ? o.tile(xm, ym, side, i, k) : null;
-          const tl = (Array.isArray(ch) ? ch[0] : ch) || 'paint', color = (Array.isArray(ch) && ch[1]) || o.color || '#ffffff', uv = mapper(tl);
-          const ys = [p00[1], p10[1], p11[1], p01[1]], y0 = Math.min(...ys), y1 = Math.max(...ys) || 1;
-          const E = ext[tl], tt = E ? (p) => uv((p[0] - E.xa) / (E.xb - E.xa || 1), (p[1] - E.ya) / (E.yb - E.ya || 1)) : (p, u) => uv(u, (p[1] - y0) / (y1 - y0 || 1));
-          const n00 = nrm(i, k, side), n10 = nrm(i + 1, k, side), n11 = nrm(i + 1, k + 1, side), n01 = nrm(i, k + 1, side);
-          if (side > 0) { tri(p00, p10, p11, tt(p00, 0), tt(p10, 1), tt(p11, 1), color, tl, n00, n10, n11); tri(p00, p11, p01, tt(p00, 0), tt(p11, 1), tt(p01, 0), color, tl, n00, n11, n01); }
-          else { tri(p00, p11, p10, tt(p00, 0), tt(p11, 1), tt(p10, 1), color, tl, n00, n11, n10); tri(p00, p01, p11, tt(p00, 0), tt(p01, 0), tt(p11, 1), color, tl, n00, n01, n11); }
-        }
-        if (o.caps) for (const [i, dir] of [[0, -1], [nr - 1, 1]]) {
-          const row = grid[i], cx = row[0][0], cy = (row[0][1] + row[S][1]) / 2, tl = o.capTile || 'paint', uv = mapper(tl), nn = [dir, 0, 0];
-          for (const side of [1, -1]) for (let k = 0; k < S; k++) {
-            const p0 = [row[k][0], row[k][1], row[k][2] * side], p1 = [row[k + 1][0], row[k + 1][1], row[k + 1][2] * side], c0 = [cx, cy, 0];
-            // wound so each cap faces out of its end (they faced in, and the culled tail looked hollow)
-            if (dir * side > 0) tri(c0, p1, p0, uv(0.5, 0.5), uv(1, 1), uv(0, 0), o.color || '#ffffff', tl, nn, nn, nn); else tri(c0, p0, p1, uv(0.5, 0.5), uv(0, 0), uv(1, 1), o.color || '#ffffff', tl, nn, nn, nn);
-          }
-        }
-      },
-      /** A tile laid on a shell's surface, following its curve: between stations x0..x1 and section indices k0..k1
-          (the same k as the shell's tile callback, 0 bottom center to sides top center), on side +1 (right) or -1
-          (left). rings and sides must be the ones the shell was built with. For headlights, tail lights, door seams,
-          trim strips. o.nx, o.nk: grid of quads (default 3 by 2); o.lift: meters off the surface (default 0.004). */
-      shellPatch(rings, sides, x0, x1, k0, k1, tile, side, o = {}) {
-        const NX = o.nx || 3, NK = o.nk || 2, lift = o.lift == null ? 0.004 : o.lift, uv = mapper(tile);
-        const pt = (x, k) => { const r = ringAt(rings, x), p = section(r, k, sides), cy = (r.y0 + r.y1) / 2, dy = p[1] - cy, dz = p[2], l = Math.hypot(dy * 0.6, dz) || 1; return [p[0], p[1] + (dy * 0.6 / l) * lift, (p[2] + (dz / l) * lift) * side]; };
-        for (let i = 0; i < NX; i++) for (let j = 0; j < NK; j++) {
-          const xa = x0 + ((x1 - x0) * i) / NX, xb = x0 + ((x1 - x0) * (i + 1)) / NX, ka = k0 + ((k1 - k0) * j) / NK, kb = k0 + ((k1 - k0) * (j + 1)) / NK;
-          const q = [pt(xa, ka), pt(xb, ka), pt(xb, kb), pt(xa, kb)], t = [uv(i / NX, j / NK), uv((i + 1) / NX, j / NK), uv((i + 1) / NX, (j + 1) / NK), uv(i / NX, (j + 1) / NK)];
-          // wound to face outward on either side
-          if (side > 0) { tri(q[0], q[1], q[2], t[0], t[1], t[2], '#ffffff', tile); tri(q[0], q[2], q[3], t[0], t[2], t[3], '#ffffff', tile); }
-          else { tri(q[0], q[2], q[1], t[0], t[2], t[1], '#ffffff', tile); tri(q[0], q[3], q[2], t[0], t[3], t[2], '#ffffff', tile); }
-        }
-      },
-      /** A door mirror: a rounded housing in paint with its glass facing back, on a short black stalk. (x, y) is the
-          housing's center, zBody the body's half width where the stalk meets it (halfWidth() finds it), side +1 or -1.
-          About 30 triangles. o.w: how far it reaches out (default 0.2), o.h height (0.13), o.d depth (0.12). */
-      mirror(x, y, zBody, side, o = {}) {
-        const w = o.w || 0.2, h = o.h || 0.13, d = o.d || 0.12, z0 = zBody + 0.05, z1 = zBody + 0.05 + w;
-        const pts = [[-d / 2, -h / 2], [d * 0.25, -h * 0.54], [d / 2, -h * 0.2], [d * 0.52, h * 0.18], [d * 0.3, h / 2], [-d / 2, h * 0.52]].map(([px, py]) => [x + px, y + py]);
-        const segs = [['paint'], ['paint'], ['paint'], ['paint'], ['paint'], ['glass']];
-        if (side > 0) B.prism(pts, z0, z1, '#ffffff', 'paint', segs, ['paint', 'trim']); else B.prism(pts, -z1, -z0, '#ffffff', 'paint', segs, ['trim', 'paint']);
-        B.box(x - d * 0.1, y - h * 0.25, side * (zBody + 0.03), d * 0.5, h * 0.35, 0.08, '#ffffff', 'trim');
-      },
-      /** A roof rail that follows the roof: a bar from station x0 to x1 along section index k of the shell (the roof's
-          shoulder is about sides - 1.5), standing o.h (default 0.045 m) off the surface on a foot at each end, on
-          side +1 or -1. rings and sides are the glasshouse shell's. About 40 triangles. o.r: bar radius (0.016),
-          o.n: segments (4), o.tile ('trim'). It cannot float: every point is measured from the roof under it. */
-      roofRail(rings, sides, x0, x1, k, side, o = {}) {
-        const n = o.n || 4, h = o.h == null ? 0.045 : o.h, r = o.r || 0.016, tile = o.tile || 'trim';
-        const on = (x, lift) => { const p = surface(rings, sides, x, k); return [p[0], p[1] + lift, p[2] * side]; };
-        const pts = [on(x0, -0.01)]; for (let i = 0; i <= n; i++) pts.push(on(x0 + ((x1 - x0) * i) / n, h)); pts.push(on(x1, -0.01));
-        B.tube(pts, r, '#ffffff', tile, 4);
-      },
-      /** A roof lip (spoiler): the roof carried on past station x by len meters toward the rear, dropping o.drop
-          (default 0.02), o.t thick (0.03), across the top of the section from index k on one side to k on the other.
-          rings and sides are the glasshouse shell's; x should be a station where the roof is still full height.
-          It starts on the roof's own surface, so it cannot stand clear of it. About 2 * (sides - k) * 6 triangles. */
-      roofLip(rings, sides, x, len, k, o = {}) {
-        const drop = o.drop == null ? 0.02 : o.drop, t = o.t || 0.03, tile = o.tile || 'paint', color = o.color || '#ffffff', K = Math.max(1, Math.ceil(sides - k));
-        const row = []; for (const side of [1, -1]) for (let j = 0; j <= K; j++) { const kk = side > 0 ? k + ((sides - k) * j) / K : sides - ((sides - k) * j) / K, p = surface(rings, sides, x, kk); if (side < 0 && j === 0) continue; row.push([p[0], p[1], p[2] * side]); }
-        for (let i = 0; i + 1 < row.length; i++) {   // row runs from the right edge over the top to the left edge
-          const a = row[i], c = row[i + 1], a1 = [a[0] - len, a[1] - drop, a[2]], c1 = [c[0] - len, c[1] - drop, c[2]], dn = (p) => [p[0], p[1] - t, p[2]];
-          B.quad(a, c, c1, a1, tile, color);                          // top
-          B.quad(dn(a), dn(a1), dn(c1), dn(c), 'trim', '#ffffff');    // underside
-          B.quad(dn(c1), dn(a1), a1, c1, tile, color);                // the trailing edge
-        }
-        const e0 = row[0], e1 = row[row.length - 1];
-        for (const [p, flip] of [[e0, false], [e1, true]]) { const q = [p[0] - len, p[1] - drop, p[2]], d = (v) => [v[0], v[1] - t, v[2]]; if (flip) B.quad(p, d(p), d(q), q, tile, color); else B.quad(p, q, d(q), d(p), tile, color); }
-      },
       get triangles() { return tris; },
       geometry() {
         const g = new THREE.BufferGeometry();
@@ -391,7 +291,188 @@
         g.computeBoundingSphere(); return g;
       },
     };
-    return B;
+    return Object.assign(B, skins(THREE, tri, mapper, B.box));
+  }
+
+  /* ---------------------------------------------------------------- a whole car from a short list of measurements */
+  /* draw(b, c, low) draws the car c describes, up close or (low) far away. The body and the cabin are each one smooth
+     skin that runs all the way round the car, corners included, so the panels, windows, lamps and seams share one
+     surface and their edges stay straight. Places on a skin are (T, v): T runs from the middle of the tail (-2) round
+     the rear corner (-1), along the side, round the front corner (1) to the middle of the nose (2); v runs from the
+     bottom edge (0) to the top edge (1). Meters, +x forward.
+       L W H     length, width, height          XF XR R   axles, tire radius        sill    bottom edge
+       edge      [[x, y]] the shoulder line: deck, belt and hood edges               crown   how far the hood rises to the middle
+       side nose tail   [[v, inset]] how the side, the nose and the tail curve inward
+       cf cr ef er      corner lengths and squareness, front and rear
+       cab       { b, t: [rear x, front x] at the base and the roof; w: [base, roof] half widths; roof [[x, drop]];
+                   posts [[T, T]]; cp, ap: where the side glass ends; solid: no side glass behind this T; glass [v, v]; kr kf corner lengths }
+       opt       clad, bed, grille, head, tail, seams, handles, rails, sign, rim, glassRoof */
+  const curve = (tab, x) => {   // through every point, with no overshoot
+    const n = tab.length; if (x <= tab[0][0]) return tab[0][1]; if (x >= tab[n - 1][0]) return tab[n - 1][1];
+    let i = 1; while (x > tab[i][0]) i++;
+    const slope = (k) => (tab[k][1] - tab[k - 1][1]) / (tab[k][0] - tab[k - 1][0]);
+    const tan = (k) => { if (k === 0) return slope(1); if (k === n - 1) return slope(n - 1); const a = slope(k), b = slope(k + 1); return a * b <= 0 ? 0 : 2 * a * b / (a + b); };
+    const [x0, y0] = tab[i - 1], [x1, y1] = tab[i], h = x1 - x0, t = (x - x0) / h, m0 = tan(i - 1) * h, m1 = tan(i) * h;
+    return y0 + t * (m0 + t * (3 * (y1 - y0) - 2 * m0 - m1 + t * (m0 + m1 - 2 * (y1 - y0))));
+  };
+  const mix = (a, b, t) => a + (b - a) * t, HALF_PI = Math.PI / 2;
+  const SIDE = [[0, 0.075], [0.14, 0.03], [0.5, 0], [0.74, 0.006], [0.92, 0.035], [1, 0.085]];
+  function draw(b, c, low) {
+    const o = c.opt || {}, hw = c.W / 2, end = c.L / 2, cf = c.cf || 0.72, cr = c.cr || 0.5, ef = c.ef || 2.7, er = c.er || 3.2;
+    const side = c.side || SIDE, nose = c.nose || [[0, 0.1], [0.25, 0.01], [0.5, 0], [0.8, 0.06], [1, 0.2]], tail = c.tail || [[0, 0.12], [0.3, 0.01], [0.55, 0], [0.85, 0.04], [1, 0.1]];
+    const edge = (x) => curve(c.edge, x), crown = c.crown == null ? 0.05 : c.crown;
+    const corner = (T, E) => { const a = Math.min(1, Math.abs(T) - 1) * HALF_PI; return [Math.pow(Math.sin(a), 2 / E), Math.pow(Math.max(0, Math.cos(a)), 2 / E)]; };
+    const plan = (T, v) => {
+      const half = hw - curve(side, v), xr = -end + cr, xf = end - cf;
+      if (Math.abs(T) <= 1) return [mix(xr, xf, (T + 1) / 2), half];
+      const front = T > 0, [s, z] = corner(T, front ? ef : er), tip = end - curve(front ? nose : tail, v);
+      return [front ? xf + (tip - xf) * s : xr - (tip + xr) * s, half * z];
+    };
+    const body = (T, v) => { const [x, z] = plan(T, v), y = edge(plan(T, 1)[0]), lift = Math.abs(T) > 1 ? (Math.abs(T) - 1) * (T > 0 ? 0.03 : 0.07) : 0; return [x, mix(c.sill + lift, y, v), z]; };
+    const TofX = (x) => { const xr = -end + cr, xf = end - cf; return ((x - xr) / (xf - xr)) * 2 - 1; };
+    const lid = (T, f) => { const p = body(T, 1), room = Math.min(1, Math.max(0, (end - 0.1 - Math.abs(p[0])) / 0.55)); return [p[0], p[1] + crown * Math.sqrt(room) * (1 - Math.pow(f, 2.4)), p[2] * f]; };
+    // the cabin
+    const k = c.cab, kr = k.kr || 0.3, kf = k.kf || 0.42;
+    const cab = (T, v) => {
+      const at = (w) => {
+        const xr = mix(k.b[0], k.t[0], w) - (k.bow || 0.02) * 4 * w * (1 - w), xf = mix(k.b[1], k.t[1], w) + 0.03 * 4 * w * (1 - w), half = mix(k.w[0], k.w[1], w) + 0.014 * 4 * w * (1 - w);
+        if (Math.abs(T) <= 1) return [mix(xr + kr, xf - kf, (T + 1) / 2), half];
+        const [s, z] = corner(T, T > 0 ? 2.5 : 3); return [T > 0 ? xf - kf + kf * s : xr + kr - kr * s, half * z];
+      };
+      const [x, z] = at(v); return [x, mix(edge(at(0)[0]) - 0.012, c.H - 0.05 - curve(k.roof, at(1)[0]), v), z];
+    };
+    const roof = (T, f) => { const p = cab(T, 1); return [p[0], p[1] + 0.05 * Math.sqrt(Math.min(1, (2 - Math.abs(T)) / 0.7)) * (1 - Math.pow(f, 2.2)), p[2] * f]; };
+    // the outward normal of a skin, measured on the skin itself
+    const normal = (fn, T, v, up) => {
+      if (up) T = Math.max(-1.9, Math.min(1.9, T));   // the skins close to a point at the very ends
+      const d = 0.004, a = fn(Math.min(2, T + d), v), e = fn(Math.max(-2, T - d), v), g = fn(T, Math.min(1, v + d)), h = fn(T, Math.max(0, v - d));
+      const p = [a[0] - e[0], a[1] - e[1], a[2] - e[2]], q = [g[0] - h[0], g[1] - h[1], g[2] - h[2]];
+      let n = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]; const l = Math.hypot(...n);
+      if (l < 1e-9) return up ? [0, 1, 0] : [Math.sign(T), 0, 0];
+      n = n.map((q) => q / l);
+      const out = up ? n[1] : Math.abs(T) > 1 ? n[0] * Math.sign(T) + n[2] : n[2];
+      return out < 0 ? n.map((q) => -q) : n;
+    };
+    const soft = (m, n) => { const s = [m[0] + n[0], m[1] + n[1], m[2] + n[2]], l = Math.hypot(...s) || 1; return s.map((q) => q / l); };
+    const both = (P, N, tile, uv) => { b.sheet(P, N, tile, uv, low); b.sheet(P.map((r) => r.map(([x, y, z]) => [x, y, -z])), N.map((r) => r.map(([x, y, z]) => [x, y, -z])), tile, uv, low); };
+    const skin = (fn, Ts, vs, tile, uv) => both(Ts.map((T) => vs.map((v) => fn(T, v))), Ts.map((T) => vs.map((v) => normal(fn, T, v))), tile, uv);
+
+    /* the body's sides, nose and tail; the wheel arches are cut out of the bottom edge */
+    const Ra = c.R + (o.gap || 0.055), NA = 8, arches = [];
+    const cols = [];   // [T, lowest v]
+    const mids = low ? [] : o.mids || [mix(c.XR, c.XF, 0.36), mix(c.XR, c.XF, 0.64)];
+    if (low) for (const T of [-2, -1.4, TofX(Math.max(k.b[0], -end + cr)), TofX(Math.min(k.b[1], end - cf - 0.05)), 1.4, 2]) cols.push([T, 0]);
+    else {
+      for (const T of [-2, -1.8, -1.62, -1.45, -1.28, -1.12]) cols.push([T, 0]);
+      for (const T of [1.12, 1.28, 1.45, 1.62, 1.8, 2]) cols.push([T, 0]);
+      for (const x of mids) cols.push([TofX(x), 0]);
+    }
+    // where a skin column stands above x (the corner columns bend with height, so look it up)
+    const Tat = (x, v) => { let lo = -2, hi = 2; for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; if (plan(m, v)[0] < x) lo = m; else hi = m; } return (lo + hi) / 2; };
+    if (!low) for (const xw of [c.XR, c.XF]) {
+      const ring = [];   // a half circle over the wheel, then straight down to the sill
+      for (let i = 0; i <= NA; i++) {
+        const a = Math.PI * (1 - i / NA), x = xw + Math.cos(a) * Ra, y = c.R + Math.sin(a) * Ra;
+        let v = 0, T = Tat(x, 0); for (let n = 0; n < 6; n++) { const lo = body(T, 0)[1], hi = body(T, 1)[1]; v = Math.max(0, (y - lo) / (hi - lo)); T = Tat(x, v); }
+        if (i === 0) ring.push([T, 0]);
+        ring.push([T, v]);
+        if (i === NA) ring.push([T, 0]);
+      }
+      arches.push(ring);
+      for (let i = cols.length - 1; i >= 0; i--) if (cols[i][0] > ring[0][0] - 0.03 && cols[i][0] < ring.at(-1)[0] + 0.03) cols.splice(i, 1);
+      cols.push(...ring);
+    }
+    cols.sort((p, q) => p[0] - q[0]);
+    const rows = low ? [0, 1] : [0, 0.14, 0.42, 0.7, 0.9, 1], clad = o.clad || 0;
+    {
+      const P = [], N = [];
+      for (const [T, v0] of cols) { P.push(rows.map((v) => body(T, Math.max(v, v0)))); N.push(rows.map((v) => { const n = normal(body, T, Math.max(v, v0)); return v === 1 ? soft(n, normal(lid, T, 0.96, true)) : n; })); }
+      both(P, N, (i, j) => (j === 0 && !low && (clad || o.skirt) ? 'trim' : 'paint'));
+    }
+    /* hood, shoulders and deck */
+    const bed = o.bed, inBed = (x0, x1) => bed && (x0 + x1) / 2 < bed[1];
+    {
+      const Ts = cols.map((q) => q[0]);
+      if (bed) Ts.push(Tat(bed[1], 1)); Ts.sort((p, q) => p - q);
+      const fs = low ? [1, 0] : [1, 0.94, 0.5, 0], P = Ts.map((T) => fs.map((f) => lid(T, f))), N = Ts.map((T) => fs.map((f) => (f === 1 ? soft(normal(body, T, 1), normal(lid, T, 0.96, true)) : normal(lid, T, Math.max(f, 0.02), true))));
+      both(P, N, (i, j) => (inBed(P[i][0][0], P[i + 1][0][0]) || (!low && j > 0 && P[i][0][0] > k.b[0] + 0.32 && P[i + 1][0][0] < k.b[1] - 0.45) ? null : 'paint'));
+    }
+    if (bed) {   // an open bed: rails all round, liner inside
+      const [x0, x1, floor] = bed, zo = hw - curve(side, 1), zi = zo - 0.075, y = edge((x0 + x1) / 2), xa = -end + curve(tail, 1), up = [0, 1, 0], q4 = [up, up, up, up];
+      for (const s of [1, -1]) { const e = [[xa, y, s * zi], [xa, y, s * zo], [x1, y, s * zo], [x1, y, s * zi]]; b.flat(e, up, 'paint'); b.flat([[x0, y, s * zi], [x1, y, s * zi], [x1, floor, s * zi], [x0, floor, s * zi]], [0, 0, -s], 'bed'); }
+      b.flat([[xa, y, zi], [x0, y, zi], [x0, y, -zi], [xa, y, -zi]], up, 'paint');
+      b.flat([[x0, floor, zi], [x1, floor, zi], [x1, floor, -zi], [x0, floor, -zi]], up, 'bed');
+      b.flat([[x0, y, zi], [x0, floor, zi], [x0, floor, -zi], [x0, y, -zi]], [1, 0, 0], 'bed');
+      b.flat([[x1, y + 0.02, zi], [x1, floor, zi], [x1, floor, -zi], [x1, y + 0.02, -zi]], [-1, 0, 0], 'bed');
+    }
+
+    /* the cabin: glass all the way round between slim pillars, then the roof */
+    const g = k.glass || [0.05, 0.9], posts = low ? [] : k.posts || [], cp = k.cp == null ? -0.86 : k.cp, ap = k.ap == null ? 1.12 : k.ap, solid = k.solid ? [k.solid] : [], rg = k.rg || -1.42, fg = k.fg || 1.4;
+    const cuts = low ? [-2, rg, fg, 2] : [-2, -1.75, rg, -1.2, cp, ...solid, ...posts.flat(), 0.98, ap, fg, 1.62, 1.8, 2];
+    const Tc = [...new Set(cuts)].sort((p, q) => p - q), inPost = (T) => posts.some(([p, q]) => T > p && T < q);
+    const vc = low ? [0, 1] : [0, g[0], (g[0] + g[1]) / 2, g[1], 1];
+    const tileAt = (i, j) => {
+      if (low) return i === 1 ? 'glass' : i ? 'glassF' : k.blind ? 'paint' : 'glass';
+      const T = (Tc[i] + Tc[i + 1]) / 2, sill = !low && j === 0, head = !low && j === vc.length - 2;
+      if (T > fg) return head && g[1] < 0.8 ? 'paint' : head ? 'trim' : 'glassF';
+      if (T < rg) return head ? 'paint' : k.blind ? 'paint' : 'glass';
+      if (T > ap || T < Math.max(cp, k.solid || -2)) return 'paint';
+      return sill || head ? (head ? 'paint' : 'trim') : inPost(T) ? (k.paintPosts ? 'paint' : low ? 'glass' : 'under') : 'glass';
+    };
+    {
+      const P = Tc.map((T) => vc.map((v) => cab(T, v))), N = Tc.map((T) => vc.map((v) => (v === 1 ? soft(normal(cab, T, 1), normal(roof, T, 0.95, true)) : normal(cab, T, v))));
+      const span = g[1] - g[0], uv = (i, j) => [(Tc[i] + 2) / 4, low ? j : Math.max(0, Math.min(1, (vc[j] - g[0]) / span))];
+      both(P, N, tileAt, uv);
+      const fs = low ? [1, 0] : [1, 0.88, 0], Q = Tc.map((T) => fs.map((f) => roof(T, f))), M = Tc.map((T) => fs.map((f) => (f === 1 ? soft(normal(cab, T, 1), normal(roof, T, 0.95, true)) : normal(roof, T, Math.max(f, 0.02), true))));
+      both(Q, M, (i, j) => (o.glassRoof && (low || j > 0) ? 'glassRoof' : 'paint'));
+    }
+
+    /* things laid on the skins. Their grids share the skin's own columns and rows, so they follow every bend. */
+    const nodes = (a, z, list) => [a, ...list.filter((q) => q > a + 0.012 && q < z - 0.012), z];
+    if (low) {   // far away the lamps sit on the simplified corner itself
+      const on = (T, v) => { let i = 1; while (i < cols.length - 1 && cols[i][0] < T) i++; const [a] = cols[i - 1], [e] = cols[i], t = (T - a) / (e - a), at = (u) => { const g = body(u, 0), h = body(u, 1); return g.map((q, n) => mix(q, h[n], v)); }, p = at(a), q = at(e), s = Math.sign(T); return [mix(p[0], q[0], t) + s * 0.015, mix(p[1], q[1], t), mix(p[2], q[2], t) + 0.01]; };
+      for (const [tile, T0, T1, v0, v1] of o.lamps || []) if (/head|tail/.test(tile)) {
+        const [a, e] = tile === 'head' ? [Math.max(T0, 1.4), Math.max(T1, 1.68)] : [Math.min(T0, -1.68), Math.min(T1, -1.4)], n = [Math.sign(a), 0, 0.2];
+        both([[on(a, v0), on(a, v1)], [on(e, v0), on(e, v1)]], [[n, n], [n, n]], () => tile, (i, j) => [i, j]);
+      }
+      for (const x of [c.XF, c.XR]) for (const z of [1, -1]) b.wheelDisc(x, z * (hw + 0.012), c.R, o.rim || 'rim5');
+      return;
+    }
+    const patch = (tile, T0, T1, v0, v1, lift = 0.007, fn = body, bend = 0) => {
+      const Ts = nodes(T0, T1, fn === body ? cols.map((q) => q[0]) : Tc), vs = nodes(v0, v1, fn === body ? rows : vc);
+      const at = (T, v) => { const w = v + bend * (T - T0) / (T1 - T0), p = fn(T, w), n = normal(fn, T, w); return [p.map((q, i) => q + n[i] * lift), n]; };
+      const G = Ts.map((T) => vs.map((v) => at(T, v)));
+      both(G.map((r) => r.map((q) => q[0])), G.map((r) => r.map((q) => q[1])), () => tile, (i, j) => [(Ts[i] - T0) / (T1 - T0), (vs[j] - v0) / (v1 - v0)]);
+    };
+    for (const [tile, T0, T1, v0, v1, bend] of o.lamps || []) patch(tile, T0, T1, v0, v1, /head|tail/.test(tile) ? 0.011 : 0.007, body, bend || 0);
+    const Rw = c.R, zw = hw - 0.02;
+
+    for (const x of o.seams || []) {
+      const T = TofX(x), w = 0.006 / (c.L / 2); let v = 0.15;
+      for (const xw of [c.XR, c.XF]) { const d = Ra + clad + 0.01, dx = Math.abs(x - xw); if (dx < d) v = Math.max(v, (c.R + Math.sqrt(d * d - dx * dx) - c.sill) / (edge(x) - c.sill)); }
+      patch('under', T - w, T + w, v, 0.99, 0.003);
+    }
+    for (const [x, v] of o.handles || []) { const T = TofX(x); patch('trim', T, T + 0.13 / (c.L / 2), v, v + 0.03, 0.012); }
+    // arches: a dark liner inside, and a trim ring where the car has cladding
+    for (let w = 0; w < 2; w++) {
+      const ring = arches[w], xw = w ? c.XF : c.XR, P = ring.map(([T, v]) => { const p = body(T, v); return [p, [p[0], p[1], p[2] - 0.05], [p[0], p[1], 0.42]]; });
+      both(P, P.map((r) => r.map(([x, y]) => { const l = Math.hypot(xw - x, c.R - y) || 1; return [(xw - x) / l, (c.R - y) / l, 0]; })), (i, j) => (j ? 'under' : clad ? 'trim' : 'paint'));
+      for (const s of [1, -1]) b.flat([[xw - Ra, c.sill, s * 0.42], [xw + Ra, c.sill, s * 0.42], [xw + Ra, c.R + Ra, s * 0.42], [xw - Ra, c.R + Ra, s * 0.42]], [0, 0, s], 'under');
+      if (clad) {
+        const G = ring.map(([T, v]) => { const p = body(T, v), l = Math.hypot(p[0] - xw, p[1] - c.R) || 1, x = p[0] + ((p[0] - xw) / l) * clad, y = p[1] + ((p[1] - c.R) / l) * clad; let u = Tat(x, v), lo = body(u, 0)[1], hi = body(u, 1)[1], m = Math.max(0, (y - lo) / (hi - lo)); u = Tat(x, m); const lift = (t, q) => { const a = body(t, q), n = normal(body, t, q); return [a.map((e, i) => e + n[i] * 0.012), n]; }; return [lift(T, v), lift(u, m)]; });
+        both(G.map((r) => r.map((q) => q[0])), G.map((r) => r.map((q) => q[1])), () => 'trim');
+      }
+      for (const s of [1, -1]) b.roadWheel(xw, s * zw, Rw, c.TW, o.rim || 'rim5');
+    }
+    // mirrors: a slim housing in the car's color, set off the door on a short arm
+    const mx = o.mirror ? o.mirror[0] : k.b[1] - 0.62, my = edge(mx) + (o.mirror ? o.mirror[1] : 0.085);
+    b.sideMirror(mx, my, k.w[0] + 0.01, o.mirrorSize || 1);
+    if (o.rails) for (const s of [1, -1]) { const [x0, x1] = o.rails, zr = k.w[1] - 0.07, at = (x) => [x, c.H - 0.05 - curve(k.roof, x) + 0.055, s * zr]; const n = [0, 1, 2, 3].map((i) => at(mix(x0, x1, i / 3))); n[0][1] -= 0.03; n[3][1] -= 0.03; b.tube([n[0], at(mix(x0, x1, 0.06)), n[1], n[2], at(mix(x0, x1, 0.94)), n[3]], 0.016, '#ffffff', 'trim', 4); }
+    if (o.sign) for (const s of [1, -1]) {   // lettering above the windows, readable from both sides
+      const p = (T, v) => { const [x, y, z] = cab(T, v); return [x, y, s * (z + 0.012)]; }, [T0, T1] = s > 0 ? [-0.36, 0.36] : [0.36, -0.36];
+      b.flat([p(T0, 0.73), p(T1, 0.73), p(T1, 0.9), p(T0, 0.9)], [0, 0, s], o.sign);
+    }
+    if (o.plate !== false) { const v = o.plate || 0.5, p = body(-2, v); b.decal('plate', p[0] - 0.016, p[1], 0, 0.31, 0.155, 'b'); }
   }
 
   /* ---------------------------------------------------------------- one shared set per page */
@@ -403,7 +484,6 @@
       const key = id + '|' + (lod || 0); if (cache.has(key)) return cache.get(key);
       const d = AUS.carDesigns[id]; if (!d) return null;
       const b = Builder(THREE, A);
-      if (lod && d.low) b.carWheel = (x, z, r, w, rim) => b.wheelDisc(x, z, r, rim);   // far away, a wheel is its outer face only
       try { (lod ? d.low || d.build : d.build).call(d, b, { lod: lod || 0 }); } catch (e) { console.error('car ' + id + ' failed', e); return null; }
       const g = b.geometry(); g.userData = { id, lod: lod || 0, triangles: b.triangles }; cache.set(key, g); return g;
     };
@@ -416,5 +496,5 @@
      can give its own mix. */
   const FLEET_PAINT = [['#e9e9e6', 0.25], ['#1c1d20', 0.20], ['#6b6e72', 0.17], ['#b4b7ba', 0.11], ['#2a4a7a', 0.09], ['#8f1f22', 0.09], ['#40463f', 0.02], ['#7a5a3a', 0.02], ['#c8b48a', 0.02], ['#e2b21e', 0.01], ['#2e6b5a', 0.02]];
 
-  AUS.carKit = { kitFor, rand, FLEET_PAINT, PAINT_TILES: PAINT, ringAt, section, halfWidth, surface };
+  AUS.carKit = { kitFor, rand, FLEET_PAINT, PAINT_TILES: PAINT, draw, skins };
 })();

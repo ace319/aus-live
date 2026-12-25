@@ -159,6 +159,8 @@
     });
     // Keep the pedestrian routes and garage thresholds open on each floor.
     function passage(key,[x,z],margin=0){
+      if(keepClear.some(q=>q.key===key && x>q.l-margin && x<q.r+margin &&
+        z>q.a-margin && z<q.b+margin))return true;
       const close=(a,b)=>Math.abs(a-b)<3.25+margin;
       if(key==='West')return (x> -230-margin && x< -221+margin && z< -279+margin) ||
         (x> -261-margin && x< -219+margin && close(z,-285)) ||
@@ -209,6 +211,103 @@
       const [x,z]=roads[id].p[0];
       drive('Exit aisle',[[x,-344],[x,z],...(id===1688?roads[id].p.slice(1,3):roads[id].p.slice(1))],()=>blue,2.8);
     }
+    // Clip the elevated side walls at the building edge. Insert the
+    // threshold into the path so both sides finish at the portal.
+    for(const path of paths){
+      const {name,pts,tops}=path;
+      const blueDoor=name.startsWith('Blue') || name==='Entry aisle' || name==='Exit aisle';
+      const side=([x,z])=>name==='Rental return'?x+425:
+        blueDoor?
+          z+354+(x+713.7)*0.021:name==='Red aisle'?1:-1;
+      for(let i=1;i<pts.length;i++){
+        const a=side(pts[i-1]),b=side(pts[i]);
+        if(a*b>=0)continue;
+        const f=a/(a-b);
+        if(f<0.01||f>0.99)continue;
+        pts.splice(i,0,pts[i-1].map((v,j)=>v+f*(pts[i][j]-v)));
+        tops.splice(i,0,tops[i-1]+f*(tops[i]-tops[i-1]));
+        i++;
+      }
+      path.onDeck=pts.map((p,i)=>i>0 && side(p)+side(pts[i-1])>0);
+    }
+    // Shared by the deck openings, floor markings, vehicle routes and
+    // column exclusions. Each incline ends level with its next aisle.
+    const ramps={
+      West:{x:-350,z:-318,half:2.6,top:parking.rental.floors*parking.rental.level},
+      Blue:{x:-515,z:-303,half:3.15,top:5*blue},
+      Red:{x:-330,z:-168.5,half:2.6,top:2*red}
+    };
+    const interiors=[];
+    function connector(key,name,sections,half=2.6){
+      const pts=[],tops=[];
+      for(const [level,points] of sections){
+        const [a,b]=points;
+        const end=points.length===2?b[2]:undefined;
+        for(const p of u.resample(u.fillet(points,9,1),1.25)){
+          if(pts.length && u.dist(p,pts.at(-1))<0.01)continue;
+          const rise=end==null?0:(end-level)*u.dist(p,a)/u.dist(a,b);
+          pts.push(p.slice(0,2));tops.push(level+rise+0.038);
+        }
+      }
+      interiors.push({name,key,pts,tops,half,indoor:true});
+    }
+    const climb=(key,from,h)=>{
+      const {x,z}=ramps[key];
+      return [from,[[x,z],[x+38,z,from+h]]];
+    };
+    const level=parking.rental.level;
+    const lap=[[-312,-318],[-298,-318],[-298,-298],[-364,-298],[-364,-318],[-350,-318]];
+    connector('West','Rental circulation',[
+      [level,[[-411,-370.7],[-394,-370.7],[-394,-318],[-350,-318]]],
+      climb('West',level,level),[2*level,lap],
+      climb('West',2*level,level),[3*level,lap],
+      climb('West',3*level,level),
+      [4*level,[[-312,-318],[-282,-318],[-282,-285],[-256,-285]]]
+    ]);
+    connector('Blue','Blue circulation',[
+      [0,[[-461.6,-344],[-461.6,-326],[-529,-326],[-529,-303],[-515,-303]]],
+      climb('Blue',0,blue),
+      [blue,[[-477,-303],[-464,-303],[-464,-326],[-503.9,-326],[-503.9,-345]]]
+    ],3.15);
+    // Continue the stacked Blue inclines one storey at a time. The last
+    // landing turns into the open centre of a parking aisle on the roof.
+    const blueLap=[[-477,-303],[-463,-303],[-463,-281.2],[-531,-281.2],[-531,-303],[-515,-303]];
+    for(let floor=1;floor<5;floor++){
+      const y=floor*blue;
+      connector('Blue','Blue upper deck '+floor,[
+        [y,floor===1?blueLap.slice(2):blueLap],climb('Blue',y,blue)
+      ],ramps.Blue.half);
+    }
+    connector('Blue','Blue roof',[[ramps.Blue.top,blueLap.slice(0,3).concat([[-497,-281.2]])]],ramps.Blue.half);
+    connector('West','Rental roof',[
+      [4*level,[[-364,-344],[-364,-318],[-350,-318]]],
+      climb('West',4*level,level),
+      [ramps.West.top,[[-312,-318],[-294.5,-318],[-294.5,-353]]]
+    ],ramps.West.half);
+    // The other Blue doors open onto the same two circulation aisles.
+    for(const [y,end] of [[0,-529],[blue,-503.9]]){
+      connector('Blue',y?'Blue exit collector':'Blue entry collector',[
+        [y,[[-713.6,-344],[-713.6,-326],[end,-326]]]
+      ]);
+      for(const x of [-655.3,-605.8,-556.7,...(y?[]:[-508.6])])
+        connector('Blue','Blue bay link',[[y,[[x,-344],[x,-326]]]]);
+    }
+    // Red already has a through lane. Open a side turn to the parking decks.
+    connector('Red','Red parking link',[
+      [red,[[-359,-220],[-345,-220],[-345,-168.5],[-330,-168.5]]],
+      climb('Red',red,red),
+      [2*red,[[-292,-168.5],[-283.3,-168.5],[-283.3,-148],[-318.1,-148],[-318.1,-130]]]
+    ]);
+    // A short list of bounding boxes keeps stall and pier checks cheap.
+    const keepClear=interiors.flatMap(({key,pts,half})=>{
+      const boxes=[];
+      for(let i=0;i<pts.length-1;i+=8){
+        const group=pts.slice(i,i+9),xs=group.map(p=>p[0]),zs=group.map(p=>p[1]);
+        boxes.push({key,l:Math.min(...xs)-half,r:Math.max(...xs)+half,
+          a:Math.min(...zs)-half,b:Math.max(...zs)+half});
+      }
+      return boxes;
+    });
     // Two double-loaded banks flanking the mapped V-shaped aisle.
     const stalls=[];
     const row=(a,b,n,side)=>{
@@ -224,7 +323,7 @@
       row([-205,-188],[-225,-164],9,sign);
     }
     row([-249,-204],[-249,-188],6,1);
-    return {paths,stalls,passage,crossings,redFront,redBack,blueFront};
+    return {paths,interiors,ramps,stalls,passage,crossings,redFront,redBack,blueFront};
   }
   // Bridge-tagged links on the public garage drives disappear from the
   // ground layer. Only join roads with a surface approach at both ends,
@@ -360,23 +459,57 @@
   }
   // Sample the actual road cross sections. Travel is measured along each lane
   // so both the wheels and pitch follow the changing height of the ramps.
-  function terminalTraffic(kit, roads) {
-    function lane(points, speed, count) {
-      const distances = [0];
-      for (let i=1; i<points.length; i++) distances.push(distances[i-1]+kit.dist(points[i-1],points[i]));
-      const length = distances.at(-1);
-      function pose(d) {
-        let lo=0, hi=distances.length-1;
-        while (hi-lo>1) {
-          const mid=(lo+hi)>>1;
-          if (d<distances[mid]) hi=mid; else lo=mid;
-        }
-        const a=points[lo], b=points[hi], span=distances[hi]-distances[lo];
-        const t=(d-distances[lo])/span, dx=b[0]-a[0], dz=b[1]-a[1], dy=b[2]-a[2];
-        return [a[0]+dx*t,a[2]+dy*t,a[1]+dz*t,-Math.atan2(dz,dx),Math.atan2(dy,span)];
+  function lane(points, speed, count) {
+    const distances = [0];
+    for (let i=1; i<points.length; i++) distances.push(distances[i-1]+AUS.util.dist(points[i-1],points[i]));
+    const length = distances.at(-1);
+    function pose(d) {
+      let lo=0, hi=distances.length-1;
+      while (hi-lo>1) {
+        const mid=(lo+hi)>>1;
+        if (d<distances[mid]) hi=mid; else lo=mid;
       }
-      return {length, speed, count, pose, distances};
+      const a=points[lo], b=points[hi], span=distances[hi]-distances[lo];
+      const t=(d-distances[lo])/span, dx=b[0]-a[0], dz=b[1]-a[1], dy=b[2]-a[2];
+      return [a[0]+dx*t,a[2]+dy*t,a[1]+dz*t,-Math.atan2(dz,dx),Math.atan2(dy,span)];
     }
+    return {length, speed, count, pose, distances, points};
+  }
+
+  // Look across segment joins, including changes of grade. Steer the body
+  // without cutting across a curb or moving the wheels off the ramp.
+  function steerAlong(sample,length){
+    return d=>{
+      const p=sample(d), reach=Math.min(3.6,d,length-d);
+      if(reach<0.01)return p;
+      const a=sample(d-reach), b=sample(d+reach);
+      const dx=b[0]-a[0], dz=b[2]-a[2];
+      p[3]=-Math.atan2(dz,dx);
+      p[4]=Math.atan2(b[1]-a[1],Math.hypot(dx,dz));
+      return p;
+    };
+  }
+
+  // Uninterrupted highway lanes use the same clock and pose interface as
+  // garage journeys. Sampling a route here must match what is drawn.
+  function highwayTrip(r){
+    const road=AUS.steer.road(r.points,r.speed);
+    const pose=d=>{
+      const {x,z,yaw}=road.line.pose(d);
+      const [,y,,,pitch]=r.pose(road.line.raw(d));
+      return [x,y,z,yaw,pitch];
+    };
+    // Stagger the starting clocks and vary headways without changing
+    // speed within a lane. Each driver stays in its own time slot.
+    const slot=road.duration/r.count;
+    const rng=AUS.util.rand(1807+103*r.stream);
+    const start=[0.21,0.55,0.83,0.72,0.39,0.19,0.36,0.2,0.51,0.84,0.68][r.stream];
+    const clocks=Array.from({length:r.count},(_,i)=>
+      ((i+start+(rng()-0.5)*0.36+r.count)%r.count)*slot);
+    return {length:road.length,period:road.duration,count:r.count,highway:true,
+      distance:road.at,pose,phase:i=>clocks[i]};
+  }
+  function terminalTraffic(kit, roads) {
     const deck = roadProfile(kit,false), garage = roadProfile(kit,true);
     const normal = kit.offset(deck.pts,1);
     const upper = (sign,pull=()=>0) => {
@@ -385,10 +518,10 @@
         const offset=sign*(1.775+0.6*Math.max(0,(deck.widths[i]-8.3)/10.7))-pull(i);
         return [x+(normal[i][0]-x)*offset,z+(normal[i][1]-z)*offset,deck.tops[i]];
       });
-      const exit=roads[807].p;
+      const exit=AUS.roads.path(roads[807],roads);
       const seam=exit.findIndex(p=>kit.dist(p,deck.pts.at(-1))<0.1);
       if (seam>=0) {
-        const tail=kit.offset(kit.fillet(exit.slice(seam),14,2),sign*1.775);
+        const tail=kit.offset(kit.resample(kit.fillet(exit.slice(seam),14,2),2),sign*1.775);
         for (const [x,z] of tail.slice(1)) points.push([x,z,0.015]);
       }
       return points;
@@ -422,8 +555,11 @@
       const split=route.distances[bottom], turn=split/route.speed;
       route.period=16*route.count;
       route.phase=i=>i*16+(route===local?8:0);
-      route.distance=t=>t<turn ? t*route.speed :
-        split+(route.length-split)*(t-turn)/(route.period-turn);
+      // Ease from the shared speed to the one that fits this exit.
+      const rest=route.length-split, time=route.period-turn, v=route.speed;
+      const cruise=(rest-2*v*(1-Math.exp(-time/2)))/(time-2*(1-Math.exp(-time/2)));
+      route.distance=t=>t<turn ? t*v :
+        split+cruise*(t-turn)+2*(v-cruise)*(1-Math.exp(-(t-turn)/2));
       lanes.push(route);
     }
     for (const car of exitCars(roads)) {
@@ -431,6 +567,7 @@
       const pts=kit.offset(AUS.roads.path(roads[car.index],roads),car.offset);
       const route=lane(pts.map(([x,z])=>[x,z,0.015]),car.index===1417 ? 8 : 5,1);
       route.start=car.station;
+      route.segment=car.index;
       lanes.push(route);
     }
     lanes.push(...arrivalTraffic(kit,roads,lane));
@@ -447,14 +584,217 @@
       route.garage=name;
       lanes.push(route);
     }
-    for(const points of AUS.roads.highway(roads).traffic)
-      lanes.push(lane(points,24,Math.round(kit.length(points)/175)));
+    for(const [stream,points] of AUS.roads.highway(roads).traffic.entries()){
+      const speed=[22.1,24.3,26.4,21.8,23.9,25.7][stream];
+      lanes.push({...lane(points,speed,Math.round(kit.length(points)/175)),stream});
+    }
     // Keep wheels on the raised boulevard, including the two entry lanes.
-    for(const points of AUS.roads.boulevardCrossings(roads).traffic)
-      lanes.push(lane(points,12,Math.max(3,Math.round(kit.length(points)/115))));
+    for(const [i,points] of AUS.roads.boulevardCrossings(roads).traffic.entries())
+      lanes.push({...lane(points,12,Math.max(3,Math.round(kit.length(points)/115))),boulevard:true,stream:6+i});
     return lanes;
   }
+  // Blend the speed on each side of a junction over three seconds.
+  // Match both distance and velocity at the ends, so stop and merge
+  // times farther along the route are unchanged.
+  function easeJunctions(station,joins){
+    const windows=joins.map(time=>{
+      const a=time-1.5, b=time+1.5, x=station(a), y=station(b);
+      const u=(station(a+0.01)-x)*300, v=(y-station(b-0.01))*300;
+      return {a,b,x,y,u,v};
+    });
+    return t=>{
+      for(const {a,b,x,y,u,v} of windows){
+        if(t<=a || t>=b)continue;
+        const f=(t-a)/3,g=1-f;
+        return x+(y-x)*smooth(f)+f*g*(g*u-f*v);
+      }
+      return station(t);
+    };
+  }
+
+  // Join the detailed curb and ramp animations to their feeder roads. Keep
+  // the stop clocks local to the curb so adding approach distance cannot
+  // change where a car pulls over or how long it waits for passengers.
+  function publicTraffic(kit,roads) {
+    const core=terminalTraffic(kit,roads), result=[];
+    const join=(ids,off=0)=>{
+      const path=ids.flatMap((id,i)=>AUS.roads.path(roads[id],roads).slice(i?1:0));
+      return kit.offset(kit.resample(kit.fillet(path,12,2),2),off);
+    };
+    const ground=pts=>pts.map(([x,z])=>[x,z,0.026]);
+    const incoming=off=>join([494,209,1404,1403,1405],off);
+    const outgoing=off=>join([805,1363,1361,1443,1362,1798,1797,333],off);
+    const at=(route,d)=>{const [x,y,z]=route.pose(d);return [x,z,y];};
+    // The hotel overpass is one continuous three-lane exit. Blend the
+    // two departures lanes into its right lane, with gaps in the stream
+    // for each rental car. Keep the bridge heights through the crest.
+    const bridge=core.filter(r=>r.boulevard).slice(-3);
+    // Continue past the fork on the far side of the hotel bridge. A
+    // separate car spawning here used to overlap the exiting curb lanes.
+    const exits=bridge.map((r,i)=>{
+      const last=r.points.at(-1);
+      const branch=i===0 ? join([751,1512]) : join([777,467],i===1?-1.775:1.775);
+      const points=branch.map(([x,z],k)=>{
+        const weight=1-smooth(k/12);
+        return [x+(last[0]-branch[0][0])*weight,z+(last[1]-branch[0][1])*weight,0.026];
+      });
+      // Leave room at the far junction for crossing traffic.
+      return lane(r.points.concat(points.slice(1,i===0?undefined:-7)),r.speed,r.count);
+    });
+    // The curb-stop groups share identical approach and exit geometry.
+    const leads=new Map(), tails=new Map();
+    function trip(r,before,after,spacing,offset=0,seconds=r.period||r.length/r.speed){
+      const a=at(r,0), b=at(r,r.length);
+      if(before.length && !leads.has(before))
+        leads.set(before,lane([...ground(before.filter(p=>kit.dist(p,a)>1)),a],1,1));
+      const lead=leads.get(before);
+      const crossing=after.length && r.garage!=='Blue exit' ?
+        exits[r.departure||r.spiral?0:r.arrival==='pickup'?1:2] : null;
+      // The Red and rental exits enter the same downstream lane at
+      // different locations. Only share tails between identical curb trips.
+      const key=r.zone==null?r:after;
+      if(after.length && !tails.has(key)){
+        const aligned=ground(after);
+        if(crossing){
+          const start=at(crossing,0),end=after.at(-1);
+          for(const point of aligned){
+            const weight=smooth((end[1]+40-point[1])/40);
+            for(let j=0;j<2;j++)point[j]+=(start[j]-end[j])*weight;
+          }
+          aligned[aligned.length-1]=start;
+        }
+        tails.set(key,lane([b,...aligned.filter(p=>kit.dist(p,b)>1)],1,1));
+      }
+      const tail=tails.get(key);
+      const pre=lead?.length||0,post=tail?.length||0;
+      const extra=crossing ? 64 : 0;
+      const approachSpeed=r.zone==null ? 9 : 11.5;
+      const count=Math.ceil((seconds+pre/approachSpeed+post/10+extra)/spacing);
+      const period=count*spacing;
+      const out=lead && tail ? post/10 : tail ? period-seconds-extra : 0;
+      const enter=period-seconds-out-extra;
+      // A common pace up to each fork prevents overtaking on the shared
+      // approach. Only vary speed after a car has turned into its lane.
+      const shared=r.garage==='Rental return'?115:r.garage==='Blue entry'?347:
+        r.arrival==='through'||r.garage==='Red'?427:0;
+      // Ease into the garage bends with the shared steering model. Map
+      // its clock back to the reserved slot, preserving the merge time.
+      const turns=r.garage ? AUS.steer.road(r.points,r.speed) : null;
+      const inside=t=>{
+        if(r.distance)return r.distance(t);
+        if(turns)return turns.line.raw(turns.at(t*turns.duration/seconds));
+        return r.length*t/seconds;
+      };
+      const joins=[];
+      if(shared)joins.push(shared/9);
+      if(lead)joins.push(enter);
+      if(tail)joins.push(enter+seconds);
+      if(crossing)joins.push(period-extra);
+      const distance=easeJunctions(t=>{
+        if(t<enter && pre){
+          if(t*9<shared)return t*9;
+          return shared+(pre-shared)*(t-shared/9)/(enter-shared/9);
+        }
+        if(t<enter+seconds || !post) return pre+inside(t-enter);
+        if(crossing && t>=period-extra)
+          return pre+r.length+post+crossing.length*(t-period+extra)/extra;
+        return pre+r.length+post*(t-enter-seconds)/out;
+      },joins);
+      const pose=d=>{
+        if(d<pre)return lead.pose(d);
+        d-=pre;
+        if(d<=r.length || !tail)return r.pose(Math.min(d,r.length));
+        d-=r.length;
+        return crossing && d>post ? crossing.pose(d-post) : tail.pose(d);
+      };
+      const {arrival,departure,garage,spiral,rental}=r;
+      const length=pre+r.length+post+(crossing?.length||0);
+      result.push({arrival,departure,garage,spiral,rental,length,count,period,distance,
+        pose:steerAlong(pose,length),
+        phase:i=>(period+i*spacing+enter+offset)%period});
+    }
+    const main=join([234,1771,1752]);
+    const ramp=(off,end,start=1.775)=>kit.offset(main,1).map(([X,Z],i)=>{
+      const [x,z]=main[i], f=smooth((z+390)/40);
+      const shift=start+f*(off-start)+smooth((z+337)/56)*(end-off);
+      return [x+(X-x)*shift,z+(Z-z)*shift];
+    });
+    const left=outgoing(5.325);
+    const pickup=incoming(1.775).concat(ramp(-3.55,-1.775,-1.775));
+    const drop=incoming(-5.325).concat(join([808],-1.775));
+    const upperExit=outgoing(-5.325),lowerExit=outgoing(1.775),express=outgoing(-1.775);
+    let group=0;
+    for(const r of core){
+      if(r.departure==='through'){
+        const merge=r.length/r.speed+kit.length(express)/10;
+        trip(r,incoming(-1.775).concat(join([808],1.775)),express,8,merge-5.55);
+      }
+      else if(r.departure){
+        // Alternate pairs of curb stops with the rental flyover at the
+        // final merge. The first car has a two-second head start.
+        const pair=group++;
+        trip(r,drop,upperExit,160,9.65+16*Math.floor(pair/2)+2*(pair%2));
+      }
+      else if(r.arrival==='through')trip(r,incoming(5.325).concat(ramp(0,1.775)),left,8,r.length/7.2);
+      else if(r.arrival)trip(r,pickup,lowerExit,r.period,r.start);
+      else if(r.garage==='Red'){
+        const time=r.length/5.3;
+        trip(r,incoming(5.325).concat(ramp(3.55,4.75)),left,16,time+4.72+kit.dist(at(r,r.length),left[0])/10);
+      }else if(r.garage==='Blue entry'){
+        trip(r,join([494,209,1404,1403],5.325).concat(join([1539,1541]).slice(8)),[],16,1.4);
+      }else if(r.garage==='Blue exit'){
+        trip(r,[],join([1290,1289,297]),16);
+      }else if(r.spiral){
+        trip(r,[],join([1798,1797,333],-5.325).slice(5),16);
+      }else if(r.rental){
+        trip(r,[],left.filter(p=>p[1]<-405),16,8);
+      }else if(r.segment==null && !bridge.includes(r))result.push(highwayTrip(r));
+    }
+    const access=parkingPlan(kit,roads);
+    const entry=access.paths.find(p=>p.name==='Rental return');
+    const rental=lane(entry.pts.map(([x,z],i)=>[x,z,entry.tops[i]]),5,1);
+    rental.garage='Rental return';
+    const side=join([238,239,1243],1.775);
+    const feeder=join([494,209,1404],5.325);
+    trip(rental,feeder.concat(side.slice(5).map(([x,z])=>[x,z+1.775*smooth((x+578)/24)])),[],16,6.2);
+    // Keep one vehicle through each garage. Preserve the existing 16 s
+    // slots at both ends, including the alternating spiral release.
+    function connect(entryName,insideName,outgoing){
+      const inbound=result.find(r=>r.garage===entryName);
+      const exit=result.find(outgoing);
+      const aisle=access.interiors.find(p=>p.name===insideName);
+      const deck=lane(aisle.pts.map(([x,z],i)=>[x,z,aisle.tops[i]]),4.5,1);
+      const turns=AUS.steer.road(deck.points,deck.speed);
+      const slot=inbound.period/inbound.count;
+      const shift=(inbound.phase(0)-exit.phase(0)+slot)%slot;
+      const slots=Math.ceil(turns.duration/slot);
+      const travel=slots*slot+shift;
+      const start=inbound.period, finish=start+travel;
+      const count=inbound.count+slots+exit.count,period=count*slot;
+      // The two clocks have different origins. End the last leg just
+      // upstream of its remote boundary, clear of the next intersection.
+      const length=inbound.length+deck.length+exit.distance(exit.period-shift);
+      const distance=easeJunctions(t=>{
+        if(t<start)return inbound.distance(t);
+        if(t<finish)return inbound.length+turns.line.raw(turns.at((t-start)*turns.duration/travel));
+        return inbound.length+deck.length+exit.distance(t-finish);
+      },[start,finish]);
+      const sample=d=>{
+        if(d<inbound.length)return inbound.pose(d);
+        d-=inbound.length;
+        return d<deck.length?deck.pose(d):exit.pose(d-deck.length);
+      };
+      result[result.indexOf(inbound)]={garage:entryName,length,count,period,distance,
+        pose:steerAlong(sample,length),phase:i=>(inbound.phase(0)+i*slot)%period,
+        interior:{start,finish},rental:exit.rental};
+      result.splice(result.indexOf(exit),1);
+    }
+    connect('Blue entry','Blue circulation',r=>r.garage==='Blue exit');
+    connect('Rental return','Rental circulation',r=>r.rental);
+    return result;
+  }
   AUS.pieces.context = {
+    publicTraffic,
     exitCars, terminalTraffic, dropoffs, lowerRoads, arrivalProfile, innerPier, outerPier,
     roadProfile, rentalSpiral, rentalRoof, garageLinks, parking, parkingPlan,
     isTerminalBridge: r => (r.bridge || r.layer > 0) && (r.name === 'Presidential Boulevard' || r.kind === 'secondary_link')
@@ -549,7 +889,8 @@
         g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(178,184,188,0.95)'; g.lineWidth = 2;
         for (const y of [8, 32, 56]) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); for (let x = 6; x < w; x += 16) { g.beginPath(); g.moveTo(x - 3, y - 4); g.lineTo(x + 3, y + 4); g.moveTo(x + 3, y - 4); g.lineTo(x - 3, y + 4); g.stroke(); } }
       }, { repeat: [1, 1] });
-      const tLeaf = kit.canvasTexture(1024, 512, (g, w, h) => {   // left half: dense foliage. right half: a leafy tuft on clear
+      const LEAN = AUS.LOOK.lean && AUS.trees;   // the lean look takes its trees from the shared builder in landside.js
+      const tLeaf = LEAN ? null : kit.canvasTexture(1024, 512, (g, w, h) => {   // left half: dense foliage. right half: a leafy tuft on clear
         const r = kit.rand(36), greens = ['#2c3a20', '#374726', '#42542c', '#4e6034', '#263219', '#5a6b3b', '#33421f'];
         g.clearRect(0, 0, w, h); g.fillStyle = '#2f3b22'; g.fillRect(0, 0, w / 2, h);
         const leaf = (x, y, s, c) => { g.fillStyle = c; g.save(); g.translate(x, y); g.rotate(r() * PI); g.beginPath(); g.ellipse(0, 0, s, s * 0.5, 0, 0, 2 * PI); g.fill(); g.restore(); };
@@ -596,10 +937,11 @@
         fan: std({ map: tFan, alphaTest: 0.5 }),
         sign: std({ map: tSign, roughness: 0.6, alphaTest: 0.5, side: THREE.DoubleSide }),
         lamp: new THREE.MeshStandardMaterial({ color: 0x2a2620, emissive: 0xffe9c4, emissiveIntensity: 3.2, roughness: 0.4 }),
-        leaf: std({ map: tLeaf, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.95 }),
+        leaf: LEAN ? null : std({ map: tLeaf, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.95 }),
         car: std({ roughness: 0.36, metalness: 0.55, envMapIntensity: 0.9 }),
         sock: new THREE.MeshStandardMaterial({ map: tSock, side: THREE.DoubleSide, roughness: 0.9 }),
       };
+      if (LEAN) for (const m of [M.concrete, M.asphalt]) AUS.curbLight(m);
 
       /* ------------------------------------------------------------------ geometry gathered by material */
       const buckets = [];
@@ -1338,9 +1680,10 @@
           const v = viaduct(pts,widths,tops,{ wallBelow:4.2, road:garageExit ? '#777b80' : '#dcd8cf', curb:garageExit ? null : [first,last] });
           footprints.push(v.L.concat(v.R.slice().reverse()));
           if (!garageExit) {
-            // Continue the service drive to the building. Its curb follows
-            // the inside of the bend under the elevated road.
-            const drive = kit.offset(AUS.westDrive,3.45).concat(AUS.westFence.slice().reverse());
+            // Pave the return into the existing service aisle. Keep the
+            // security fence on the perimeter side, clear of the turn.
+            const service=AUS.westDrive.concat(AUS.westAisle.slice(0,-1).reverse());
+            const drive=kit.offset(service,3.45).concat(kit.offset(service,-3.45).reverse());
             footprints.push(drive);
             cap(tint(B.asphalt,'#929599'),drive,0.023,10);
             thickWall(tint(B.concrete,'#ebe7df'),AUS.westFence,0,0.22,0.3,3);
@@ -1435,7 +1778,9 @@
             ['Airport exit   ↑','#16654d'],['↑   Red Garage','#af2f30'],
             ['↑   Blue Garage','#164b94'],['3    Short Term','#af2f30'],
             ['↑   Airport Exit','#16654d'],['↱   Local Exit','#205661'],
-            ['Rental Cars','#205661'],['Exit   ↑','#16654d']];
+            ['Rental Cars','#205661'],['Exit   ↑','#16654d'],
+            ['Rental Return','#205661'],['P   BLUE EXIT','#164b94'],
+            ['↑   Return','#205661'],['↑   Garage Exit','#16654d']];
           for(const [i,[label,color]] of entries.entries()){
             const x=i%2*512,z=Math.floor(i/2)*128;
             g.fillStyle=color;g.fillRect(x,z,512,128);
@@ -1518,7 +1863,32 @@
 
         // All garage roads follow the source map, with the entry lanes
         // tucked beneath the elevated exit along the north face of Blue.
-        for(const {pts,tops,half,name,flat=pts.length-1} of access.paths){
+        const spur=AUS.roads.path(ctx.field.roads[2720],ctx.field.roads);
+        const nearSpur=([x,,z])=>spur.some((p,i)=>i && kit.segDist([x,z],spur[i-1],p)<2.85);
+        // Only upper-floor exits interrupt the parapet. Trim its segments
+        // to the actual edges of each feeder and turn back to the facade.
+        const exits=access.paths.filter(p=>p.name==='Exit aisle');
+        const trimExitRail=([a,z0],[b,z1])=>{
+          if(b>=a || z1<-371 || z1>-360)return false;
+          const feeder=exits.find(({pts,half})=>a>pts[0][0]-half && b<pts[0][0]+half);
+          if(!feeder)return false;
+          const x=feeder.pts[0][0],w=feeder.half;
+          const z=t=>z0+(z1-z0)*(t-a)/(b-a);
+          const rail=(u,v)=>{
+            if(u<=v)return;
+            slab((u+v)/2,parking.blue-0.4,(z(u)+z(v))/2,Math.hypot(u-v,z(u)-z(v)),
+              1.18,0.28,cream,-Math.atan2(z(u)-z(v),u-v));
+          };
+          rail(a,x+w);
+          rail(x-w,b);
+          for(const t of [x-w,x+w]){
+            if(t<b || t>=a)continue;
+            const end=-354-(t+713.7)*0.021;
+            slab(t,parking.blue-0.4,(z(t)+end)/2,0.28,1.18,end-z(t),cream);
+          }
+          return true;
+        };
+        for(const {pts,tops,half,name,flat=pts.length-1,onDeck,indoor,key} of [...access.paths,...access.interiors]){
           const left=kit.offset(pts,half);
           const pos=(i,s,h=0)=>[pts[i][0]+(left[i][0]-pts[i][0])*s,tops[i]+h,pts[i][1]+(left[i][1]-pts[i][1])*s];
           if(name==='Red entry'){
@@ -1545,17 +1915,37 @@
             if(i>flat) break;
             const j=i-1,[x,z]=pts[i];
             const corners=[pos(j,1),pos(j,-1),pos(i,-1),pos(i,1)];
-            quad(tint(B.asphalt,'#82868b'),...corners,[0,1,0],corners.map(p=>[p[0]/9,p[2]/9]));
-            if(tops[i]>0.18 || tops[j]>0.18)
+            const deck=indoor || onDeck[i];
+            const accent=key==='West'||name==='Rental return'?'#267873':
+              key==='Red'||name.startsWith('Red')?'#a44440':'#336ba7';
+            quad(tint(B.asphalt,deck?'#b7b5ad':'#82868b'),...corners,[0,1,0],corners.map(p=>[p[0]/9,p[2]/9]));
+            if(deck && i%10===4 && Math.abs(tops[i]-tops[j])<0.002 && (!key || tops[i]<access.ramps[key].top)){
+              const room=key==='West'||name==='Rental return'?3.8:key==='Red'||name.startsWith('Red')?3.2:3.7;
+              const angle=-Math.atan2(z-pts[j][1],x-pts[j][0]);
+              slab(x,tops[i]+room-0.60,z,2.45,0.11,0.33,steel,angle);
+              box(B.lamp,x,tops[i]+room-0.63,z,2.26,0.05,0.24,angle,1,{bottom:true});
+            }
+            if(!deck && (tops[i]>0.18 || tops[j]>0.18))
               quad(tint(B.concrete,'#aba698'),...corners.map(([x,y,z])=>[x,y-0.38,z]),[0,-1,0]);
             for(const s of [-1,1]){
               const stripe=(k,t)=>pos(k,s*(1-t/half),0.012);
-              const mouth=(name==='Blue entry' && s<0 || name==='Blue exit' && s>0) &&
+              if(name==='Blue exit' && s>0 && !deck && trimExitRail(left[j],left[i]))continue;
+              const mouth=name==='Blue entry' && s<0 &&
                 parking.blueDoors.some(X=>Math.abs(X-x)<3.8) && z>-369 && z<-360;
               const junction=name==='Entry aisle' && i<=3 || name==='Exit aisle' && i>=pts.length-3;
-              const atFork=(name==='Red entry' && i<14 && s<0) || (name==='Blue entry' && i<4);
-              if(!mouth && !junction && !atFork)face(stripe(j,0.46),stripe(j,0.6),stripe(i,0.6),stripe(i,0.46),s===1?yellow:white);
-              if(!lifted || mouth || Math.max(tops[i],tops[j])<0.12)continue;
+              const atFork=name==='Red entry'
+                ? s<0 ? i<14 : nearSpur(stripe(i,0.53)) || nearSpur(stripe(j,0.53))
+                : name==='Blue entry' && i<4;
+              // Leave the edge of a through aisle open at side turns.
+              const opening=(name==='Red aisle' && s<0 && Math.abs(x+345)<7) ||
+                (name==='Blue entry collector'||name==='Blue exit collector') &&
+                  s>0 && parking.blueDoors.some(X=>Math.abs(x-X)<3.1);
+              if(!mouth && !junction && !atFork && !opening)face(stripe(j,0.46),stripe(j,0.6),stripe(i,0.6),stripe(i,0.46),s===1?yellow:white);
+              if(deck && !junction && !mouth && !opening){
+                const band=(k,t)=>pos(k,s*(1-t/half),0.013);
+                face(band(j,0.14),band(j,0.40),band(i,0.40),band(i,0.14),accent);
+              }
+              if(deck || !lifted || mouth || Math.max(tops[i],tops[j])<0.12)continue;
               const roadEdge=(k,t,h)=>pos(k,s*(1-t/half),h);
               const lo= k=>-Math.min(0.46,tops[k]);
               const hi= k=>Math.min(0.78,tops[k]*1.7);
@@ -1566,15 +1956,36 @@
               face(roadEdge(j,0,hi(j)),roadEdge(i,0,hi(i)),roadEdge(i,0.28,hi(i)),roadEdge(j,0.28,hi(j)),cream);
             }
           }
-          if(!name.endsWith('aisle')) for(let i=19;i<pts.length-7;i+=31){
+          if(!name.endsWith('aisle') && name!=='Blue bay link') for(let i=indoor?7:19;i<pts.length-3;i+=indoor?16:31){
             const t=[i-2,i-1,i,i+1];
-            if(i+1>flat || Math.abs(tops[i-2]-tops[i+1])>0.01 ||
+            if(i+1>flat || (!indoor && Math.abs(tops[i-2]-tops[i+1])>0.01) ||
               name.startsWith('Blue') && parking.blueDoors.some(x=>Math.abs(pts[i][0]-x)<7))continue;
             const arrow=(n,a)=>pos(t[n],a/half,0.022);
             face(arrow(0,-0.18),arrow(0,0.18),arrow(2,0.18),arrow(2,-0.18),white);
             face(arrow(2,-0.86),arrow(2,0.86),arrow(3,0.01),arrow(3,-0.01),white);
           }
+          if(name==='Blue exit'||name==='Rental return'||name==='Red exit'){
+            for(let i=9;i<flat;i+=6){
+              if(tops[i]<0.95 || onDeck[i])continue;
+              for(const side of [-1,1]){
+                const [x,y,z]=pos(i,side*(1-0.14/half),0.78);
+                slab(x,y,z,0.16,0.065,0.16,side>0?yellow:white);
+              }
+            }
+          }
+          // Support the elevated portions over the verge. Keep the
+          // lower Blue entry road clear under the outbound deck.
+          const piers=name==='Red entry'?[119,128]:name==='Red exit'?[9,18,26]:
+            name==='Blue exit'?[165,176,187,195]:[];
+          for(const i of piers){
+            const [x,z]=pts[i],h=tops[i]-0.38;
+            if(h<0.42)continue;
+            const angle=-Math.atan2(z-pts[i-1][1],x-pts[i-1][0]);
+            post(x,0,z,0.49,h-0.16,'#b5ae9e');
+            slab(x,h-0.26,z,0.94,0.26,2*half-0.32,cream,angle);
+          }
           if(name==='Rental return')for(let i=17;i<pts.length-10;i+=11){
+            if(onDeck[i])continue;
             const [x,z]=pts[i],h=tops[i]-0.38;
             if(h>0.3) post(x,0,z,0.46,h,'#b3ada2');
           }
@@ -1586,8 +1997,29 @@
             slab(x,3.15,z,0.8,0.25,8.45,cream);
           }
         }
+        // Paint a buffer at the closed end and reflector bands at both
+        // corners so the back of the ramp cannot read as a second entrance.
+        for(const {x,z,top,half} of Object.values(access.ramps)){
+          const y=top+0.022;
+          for(let t=-half;t<half-0.7;t+=0.75)
+            stroke([x-2.5,z+t],[x-0.53,z+t+0.72],y,0.13,yellow);
+          stroke([x-2.52,z-half],[x-2.52,z+half],y,0.13,yellow);
+          for(const side of [-1,1]){
+            const Z=z+side*(half-0.37);
+            slab(x-0.36,top+0.24,Z,0.07,0.62,0.83,'#283037');
+            for(let i=0;i<3;i++)slab(x-0.403,top+0.245,Z-0.3+i*0.3,0.028,0.61,0.13,yellow);
+          }
+        }
         signBridge(-639,-214,-PI/2,0,0.03,3.72);
         signBridge(-734,-362.5,-PI/2,1,0.03,3.7);
+        signBridge(-568,-375,-PI/2,12,0.03,3.48);
+        // Keep raised ramp signs on the parapets, away from traffic below.
+        for(const [name,index,id,angle] of [['Blue exit',222,13,-PI/2],['Red exit',27,15,-PI/2],
+                                            ['Rental return',52,14,-PI/2]]){
+          const route=access.paths.find(p=>p.name===name);
+          const [x,z]=route.pts[index],y=route.tops[index];
+          signBridge(x,z,angle,id,y,route.half-0.15);
+        }
         // Deep blue fins on the outside of the Blue ramp. Keep the
         // underside open where drive lanes pass below the return bend.
         const blueRamp=access.paths.find(path=>path.name==='Blue exit');
@@ -1600,7 +2032,8 @@
           slab(x,y+0.67,z,1.54,0.13,0.22,cream,angle);
         }
         // Portal frames, bollards and ceiling strips at the garage mouths.
-        const portals=[[-588.3,-214.9,-PI/2,parking.red,0],[-318.3,-227.6,PI,parking.red,4]];
+        const portals=[[-588.3,-214.9,-PI/2,parking.red,0],[-318.3,-227.6,PI,parking.red,4],
+          [-425.45,-370.7,-PI/2,3.8,12]];
         for(const x of parking.blueDoors)
           portals.push([x,-354.5-(x+713.7)*0.021,PI,0,1]);
         for(const [x,z,angle,y,id] of portals){
@@ -1617,6 +2050,54 @@
           box(B.lamp,x,y+2.46,z,4.8,0.055,0.12,angle,1,{bottom:true});
           panel(x-dz*0.4,y+2.57,z+dx*0.4,angle,id,3.5,false);
         }
+        // The upper doors open onto the Blue exit deck. Mount the
+        // header on the fascia above each opening, facing the approach.
+        for(const x of [-713.5,-655.1,-605.5,-556.5,-503.9]){
+          const z=-354-(x+713.7)*0.021;
+          panel(x,6.66,z-0.21,PI,13,3.35);
+          panel(x,6.42,z+0.38,0,11,3.35);
+          for(const s of [-1,1])slab(x+s*3.17,3.71,z,0.28,2.98,0.47,'#17539a');
+        }
+        // Finish the return entrance from the public road side, with
+        // a continuous coloured fascia and a visible bend beyond the door.
+        for(const [x,z,w,angle,id,color] of [
+          [-412,-377.24,25,PI,12,'#176864'],
+          [-577,-222.89,19,PI,0,'#a33332'],
+          [-459,-359.73,14,PI,1,'#17539a']]){
+          const y=id===0?5.68:id===1?6.68:6.88;
+          slab(x,y,z,w,0.7,0.23,color,angle);
+          panel(x,y-0.22,z-0.15,angle,id,5.55);
+        }
+        for(const [x,z,y,angle,id] of [[-407,-370.7,3.8,-PI/2,14],
+          [-394,-349,3.8,PI,14],[-461.6,-338,0,PI,1],[-503.9,-336,3.7,0,11],
+          [-551,-215,3.2,-PI/2,0],[-339,-220,3.2,-PI/2,4]]){
+          const h=y+2.33, width=y===3.2?1.92:2.76;
+          panel(x,h,z,angle,id,width);
+          for(const side of [-1,1]){
+            const offset=side*width*0.4;
+            const ceiling=y+(y===3.2?3.2:y===3.8?3.8:3.7)-0.44;
+            post(x+Math.cos(angle)*offset,h+width/4,z-Math.sin(angle)*offset,0.04,
+              Math.max(0.03,ceiling-h-width/4),steel);
+          }
+        }
+        // Chevron markers face each incoming lane at the first bend.
+        function directionBoard(x,y,z,angle,colour){
+          const point=(w,h,d=0)=>[x+w*Math.cos(angle)+d*Math.sin(angle),y+h,z-w*Math.sin(angle)+d*Math.cos(angle)];
+          for(let k=-1;k<=1;k++){
+            const w=k*1.08,[X,Y,Z]=point(w,0.86);
+            slab(X,Y,Z,1.02,0.94,0.11,colour,angle);
+            for(const d of [-1,1])tube(tint(B.paint,white),
+              point(w-0.19,1.32+d*0.28,0.08),point(w+0.18,1.32,0.08),0.054,6);
+          }
+          for(const sign of [-1,1])post(...point(sign*1.37,0),0.058,1.04,steel);
+        }
+        directionBoard(-390.6,3.8,-370.4,-PI/2,'#176864');
+        directionBoard(-461.6,0,-322.2,PI,'#17539a');
+        // Frame the rental return above the access road.
+        for(const z of [-361.4,-347.4]){
+          for(let i=-6;i<=6;i++)slab(-425.31,1,z+i*0.48,0.36,17.7,0.28,i%3?'#20626b':'#42888a');
+        }
+        panel(-425.6,12.5,-361.4,-PI/2,10,9.2);
         // A sequence of blue panels identifies the long north elevation.
         for(const x of [-697,-637,-588,-538,-480]){
           const z=-354.6-(x+713.7)*0.021;
@@ -1889,6 +2370,11 @@
         const EXTRA = [[-63, -263, 5.2], [-67.5, -254.5, 5], [-73, -247, 4.6], [-80.5, -240, 5], [-88, -232.5, 4.6], [-106, -209, 5], [-128, -303, 4.4], [-127.5, -292, 3.6], [-117.5, -296.5, 3.6], [-110.5, -303.5, 4], [-103.5, -298.5, 3.8], [-33, -338, 5], [-33.5, -296.5, 4.8], [-45, -283, 6], [37, -300, 6.4], [30, -235, 5.4], [33, -223, 5]];
         const inside = (p) => footprints.some((f) => kit.inside(p, f));
         const all = TREES.concat(EXTRA.filter((e) => !TREES.some((t) => kit.dist(t, e) < (t[2] + e[2]) * 0.6))).filter((t) => !inside(t) && !pierSpots.some((p) => kit.dist(p, t) < 2));
+        // Crowns stay off the garage access lot.
+        const overLot = (x, z, radius) => x<-155 && x>-295 && z<-102 && z>-255 &&
+          parking.lot.some((a,i)=>kit.segDist([x,z],a,parking.lot[(i+1)%parking.lot.length])<radius+1);
+        if (LEAN) group.add(AUS.trees.buildLean(ctx, all.filter(([x, z, r]) => !overLot(x, z, r * 1.2)).map(([x, z, r]) => ({ x, z, r, shrub: r < 2.7 })), Infinity));
+        else {
         const r = kit.rand(5);
         function crown(seed, blobs, cards) {
           const g = raw(), rr = kit.rand(seed), v = new V3();
@@ -1927,8 +2413,7 @@
           const k = R < 2.7 ? 2 : r() < 0.5 ? 0 : 1, clear = k === 2 ? 0.15 : 1.6 + R * 0.22, hgt = (k === 2 ? 0.9 : 1.15) * R;
           const radius=R*1.04*radii[k];
           if (!AUS.roads.clear(x,z,radius)) continue;
-          if(x<-155 && x>-295 && z<-102 && z>-255 &&
-            parking.lot.some((a,i)=>kit.segDist([x,z],a,parking.lot[(i+1)%parking.lot.length])<radius+1)) continue;
+          if (overLot(x,z,radius)) continue;
           lists[k].push({ x, y: clear, z, ry: r() * 6.28, sx: R * 1.04, sy: hgt / 0.92, sz: R * 1.04 });
           tones[k].push([0.78 + r() * 0.3, 0.84 + r() * 0.28, 0.72 + r() * 0.3]);
           if (k !== 2) trunks.push({ x, y: 0, z, ry: r() * 6.28, sx: R * 0.42, sy: clear + hgt * 0.42, sz: R * 0.42 });
@@ -1941,6 +2426,7 @@
         }
         shapes.forEach((g, k) => { if (!lists[k].length) return; const im = kit.instances(g, M.leaf, lists[k]); im.name="Roadside foliage"; tones[k].forEach((t, i) => im.setColorAt(i, new THREE.Color(t[0], t[1], t[2]))); group.add(im); });
         group.add(kit.instances(toGeometry(trunk), M.paint, trunks));
+        }
       }
 
       /* ================================================================== cars
@@ -1999,10 +2485,9 @@
           AUS.roads.clear(c[0],c[1],2.5) && !kit.inside(c,garage) && !kit.inside(c,redGarage) &&
           !(c[0]>-273 && c[0]<-175 && c[1]>-227 && c[1]<-145)) place(c[0], c[1], c[2], [c[3], c[4], c[5]], c[6]);
         const traffic=[], rng=kit.rand(815), fleet=AUS.fleet?.ready ? AUS.fleet : null;
-        for (const route of terminalTraffic(kit,ctx.field.roads)) {
-          const spacing=route.length/route.count;
+        for (const route of publicTraffic(kit,ctx.field.roads)) {
           for (let i=0;i<route.count;i++) {
-            const d=route.phase?.(i) ?? route.start ?? (i+0.2+rng()*0.6)*spacing;
+            const d=route.phase(i);
             traffic.push({route,d,id:fleet?.moving({kind:route.garage||route.spiral||route.rental?'small':'car',rng})});
           }
         }
@@ -2034,10 +2519,10 @@
           let slot=0;
           for (let i=0;i<traffic.length;i++) {
             const car=traffic[i], {route}=car;
-            car.d=route.period ? (car.d+dt)%route.period : (car.d+route.speed*dt)%route.length;
-            const [x,y,z,yaw,pitch]=route.pose(route.distance ? route.distance(car.d) : car.d);
+            car.d=(car.d+dt)%route.period;
+            const [x,y,z,yaw,pitch]=route.pose(route.distance(car.d));
             if(route.arrival || route.departure){
-              transform.position.set(x,route.arrival?0.046:y+0.024,z);
+              transform.position.set(x,y+0.018,z);
               transform.rotation.set(0,yaw,pitch,'YZX');
               transform.updateMatrix();
               contact.setMatrixAt(slot++,transform.matrix);
