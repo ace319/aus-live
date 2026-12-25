@@ -413,10 +413,16 @@ const fallback=!!initial && !live;
 const demo = !snapshot && !live;
 const localDate = new Intl.DateTimeFormat('sv-SE',{ timeZone:'America/Chicago' }).format(new Date());
 const season = Q.has('season') ? Q.get('season') === 'summer' : localDate>='2027-04-11' && localDate<='2027-10-29';
-// Reserve the international stand before building parked aircraft and jet bridges.
-const klmArrival = demo && WITH_AIRCRAFT && Q.get('scene')==='klm'
-  ? AUS.gateOptions.find(row=>row.livery==='klm') : null;
-const lineup = klmArrival ? AUS.plan.filter(row=>row.gate!==klmArrival.gate) : AUS.plan;
+// In running Explore traffic the Gate 2 flight is inbound and Gate 16
+// is occupied. Keep the parked lineup for stills and direct gate links.
+const STILL = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const activeDemo = demo && WITH_AIRCRAFT && !season && !software &&
+  Q.get('traffic')!=='0' && !Q.has('dev') && !Q.has('pick') &&
+  !STILL;
+const landingGate = activeDemo ? '2' : '16';
+const lineup = activeDemo
+  ? AUS.plan.map(row => row.gate==='2' ? AUS.gateOptions.find(r=>r.gate==='16') : row)
+  : AUS.plan;
 const plan = live ? [] : snapshot ? snapshot.rows : lineup.map(row => season && row.gate==='2'
   ? AUS.gateOptions.find(opt=>opt.gate==='2' && opt.livery==='ba') : row);
 const { park, gates } = AUS.computePark(window.FLEET, window.Aircraft, plan);
@@ -452,9 +458,8 @@ if (WITH_AIRCRAFT) {
   }
   if (demo) {
     // Start partway through real gate routes on stands already left vacant.
-    const landing = klmArrival ? [klmArrival.gate,'landing',-15] : ['16','landing',0];
-    for (const [gate,event,offset] of [['21','takeoff',0],landing,['8','taxi',100]]) {
-      const row=event==='landing' && klmArrival ? klmArrival : AUS.gateOptions.find(r=>r.gate===gate);
+    for (const [gate,event,offset] of [['21','takeoff',0],[landingGate,'landing',activeDemo ? -15 : 0],['8','taxi',100]]) {
+      const row=AUS.gateOptions.find(r=>r.gate===gate);
       const [p]=AUS.computePark(window.FLEET,window.Aircraft,[row]).park;
       const incoming=event!=='takeoff';
       const path=incoming ? ops.arrival(p) : AUS.departures.route(p,route);
@@ -599,7 +604,6 @@ if (LOOK.home) Object.assign(VIEWS.home, LOOK.home);
 let mode = null, flight = null, ortho = null;
 /* Camera moves: an eased glide from here to there, lifted into an arc when the straight line would skim the
    ground. Any drag takes over at once. v is { pos, at, fov }. */
-const STILL = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 // No running animation loop when the view is still. OrbitControls emits change
 // while its damping settles. All other camera paths explicitly request a frame.
 let pending = 0, running = false, rotateHome = false, trafficTimer = 0, sharpenTimer = 0;
@@ -920,10 +924,10 @@ function rebuildRamp(names) {
 // the first scheduled push and uses estimated gate-out times when available.
 let clock=0, outbound=null;
 const startAt = operations ? Date.parse(snapshot.fetched) : replaySchedule && snapshot.rows.length ? Math.max(Date.parse(snapshot.fetched),snapshot.rows[0].at-20000) : 0;
-const order=['18','9','24','15','29','7','25','30','22','12','14','32','35','37','34','6','5','3','2'];
+const order=['18','9','24','15','29','7','25','30','22','12','14','32','35','37','34','6','5','3','2','16'];
 let queue = [];
 if (WITH_AIRCRAFT && demo) {
-  // Start at the Southwest concourse, leaving both widebodies available.
+  // Start at the Southwest concourse. Inbound aircraft join the queue after docking.
   queue=order.filter(gate=>park.some(p=>p.gate===gate)).map((gate,i)=>({gate,due:85+i*185}));
 } else if (WITH_AIRCRAFT && operations) {
   for (const job of snapshot.jobs||[]) {

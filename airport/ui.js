@@ -1066,7 +1066,7 @@
         if (text) { els.how.textContent = text; els.how.timer = setTimeout(() => els.how.classList.add('gone'), 5000); }
         els.how.classList.toggle('gone', text === '' || (text === null && moved));
       } });
-    AUS.film({ root, traffic });
+    AUS.film({ root, traffic, controls, requestDraw });
     $('.ui-start-tour').onclick = welcome.start;
     els.aboutBtn.addEventListener('click', () => { const on = !els.about.classList.contains('open'); els.about.classList.toggle('open', on); els.aboutBtn.setAttribute('aria-expanded', String(on)); });
     window.addEventListener('keydown', (e) => {
@@ -1078,10 +1078,7 @@
     });
 
     /* ---------- states from the address, for checking ---------- */
-    if (!snapshot && !live && Q.get('scene')==='klm') {
-      const arrival = movingItems.find(it=>it.livery==='klm' && it.motion.arrival);
-      if (arrival) queueMicrotask(()=>select(arrival,{snap:true}));
-    } else if (traffic && !live && !schedule && ['takeoff', 'taxi', 'landing'].includes(Q.get('scene')) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (traffic && !live && !schedule && ['takeoff', 'taxi', 'landing'].includes(Q.get('scene')) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       queueMicrotask(() => {
         const plane=traffic.replay(Q.get('scene'));
         if(plane) select(movingItems.find(it=>it.motion===plane),{snap:true});

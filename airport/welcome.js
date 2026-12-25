@@ -211,7 +211,7 @@
     }, true);
 
     /* A first visit gets the welcome. An address that asks for something in particular is left alone. */
-    const asked = ['pick', 'q', 'view', 'scene', 'dev', 'hover', 'only', 'introAt'].some((k) => Q.has(k));
+    const asked = Q.get('film') === '1' || ['pick', 'q', 'view', 'scene', 'dev', 'hover', 'only', 'introAt'].some((k) => Q.has(k));
     if (Q.get('tour') === '1') setTimeout(start, 300);
     else if (Q.get('welcome') === '1' || (Q.get('welcome') !== '0' && !asked && !seen())) {
       const wait = () => (document.body.classList.contains('intro') || !window.__ready ? setTimeout(wait, 200) : setTimeout(greet, 500));

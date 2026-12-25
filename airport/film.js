@@ -14,7 +14,7 @@
   // The button both places share.
   AUS.filmCard = () => `<button class="ui-film-card" type="button"><span class="cover"><img src="film/poster.jpg" alt="" width="960" height="540" loading="lazy"><i>${PLAY}</i></span><span><b>Watch the film</b><small>40 seconds, no sound</small></span></button>`;
 
-  AUS.film = function ({ root, traffic }) {
+  AUS.film = function ({ root, traffic, controls, requestDraw }) {
     root.insertAdjacentHTML('beforeend', `
       <dialog class="ui-film" aria-label="The AUS Live film">
         <video controls muted playsinline poster="film/poster.jpg" aria-label="${WORDS}"></video>
@@ -22,7 +22,20 @@
         <button class="ui-x" aria-label="Close the film">${CLOSE}</button>
       </dialog>`);
     const box = root.querySelector('.ui-film'), video = box.querySelector('video'), note = box.querySelector('p');
-    let url = '', loading = null, paused = false;
+    let url = '', loading = null, paused = false, rotating = false;
+
+    // A successful HTTP response can still contain unplayable content.
+    // Drop the failed blob so opening the player again retries the download.
+    function failed() {
+      if (url) {
+        URL.revokeObjectURL(url);
+        url = '';
+        video.removeAttribute('src');
+        video.load();
+      }
+      if (box.open) note.textContent = 'The film could not load. Close this and try again.';
+    }
+    video.addEventListener('error', failed);
 
     async function fetchFilm(signal) {
       const r = await fetch('film/aus-live.mp4', { signal });
@@ -40,6 +53,8 @@
       if (box.open) return;
       box.showModal();
       // The airport behind holds still, so a slower computer can give the film its full attention.
+      rotating = controls.autoRotate;
+      controls.autoRotate = false;
       paused = !!traffic?.playing;
       if (paused) traffic.toggle();
       const mine = loading = new AbortController();
@@ -51,13 +66,17 @@
         video.currentTime = 0;
         await video.play().catch(() => { /* the controls are there to start it */ });
       } catch {
-        if (!mine.signal.aborted) note.textContent = 'The film could not load. Close this and try again.';
+        if (!mine.signal.aborted) failed();
       }
     }
     box.addEventListener('close', () => {
       loading?.abort();
       video.pause();
       note.textContent = '';
+      if (rotating) {
+        controls.autoRotate = true;
+        requestDraw();
+      }
       if (paused && !traffic.playing) traffic.toggle();
       paused = false;
     });
