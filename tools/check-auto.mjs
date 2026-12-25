@@ -19,7 +19,7 @@ try {
     return r.respond({status:200,headers:{Date:new Date(now).toUTCString()},contentType:'application/json',body:JSON.stringify({source:'adsb.lol',asOf:now,aircraft,nextRefresh:now+180000})});
   });
   const ready=()=>page.waitForFunction(()=>window.__ready?.ui,{timeout:60000});
-  await page.goto('http://127.0.0.1:8795/airport/?quality=lite',{waitUntil:'domcontentloaded'});
+  await page.goto('http://127.0.0.1:8795/airport/?quality=lite&welcome=0',{waitUntil:'domcontentloaded'});
   await ready();
   const mode=()=>page.$eval('.ui-mode',e=>e.selectedOptions[0].textContent);
   assert.equal(await mode(),'Auto · Simulated');

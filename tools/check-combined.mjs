@@ -34,6 +34,9 @@ try {
   };
   await p.goto(url+'?flights=explore&quality=lite&traffic=0',{waitUntil:'domcontentloaded'});
   await ready();
+  await p.waitForSelector('.ui-welcome[open]',{visible:true});
+  await p.click('.ui-welcome .own');
+  await p.waitForFunction(()=>localStorage.getItem('aus-live-welcomed')==='1');
   // Validate the built walls as well as the raw map. A missing west-facing
   // facade can send a portal around the corner and over-rotate the cab.
   const bridges=await p.evaluate(()=>({
@@ -55,7 +58,16 @@ try {
   await p.evaluate(()=>__debug.traffic.toggle());
   await p.click('[data-tool="home"]');
   await p.click('[data-tool="help"]');
-  for(let i=0;i<6;i++) await p.click('[data-next]');
+  await p.click('.ui-help .go');
+  const advance=()=>p.click('.ui-tour .next');
+  for(let i=0;i<4;i++) await advance();
+  await p.waitForSelector('.ui-card .x',{visible:true});
+  await p.click('.ui-card .x');
+  await p.waitForFunction(()=>document.querySelector('#tourTitle').textContent==='Jump across the field');
+  await advance();
+  assert.equal(await p.$('.ui-tour [data-place=downtown]'),null);
+  await advance();
+  assert.equal(await p.$('body.touring, #ui > [inert]'),null);
   assert.equal(await p.$('dialog[open]'),null);
   await search('London');
   assert.match(await p.$eval('.ui-card',el=>el.innerText),/BRITISH AIRWAYS/);

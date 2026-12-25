@@ -149,6 +149,8 @@
       for (const b of tip.querySelectorAll('.try button')) b.onclick = () => { end(true); const it = b.dataset.place ? null : moving(); if (it) select(it); else if (b.dataset.place) goPlace(places.find((p) => p.id === b.dataset.place)); };
     }
     function show(i) {
+      // A reported aircraft can leave the area between steps.
+      if (steps[i].id === 'card' && !selected() && !sample()) i += i > at ? 1 : -1;
       at = i; const st = steps[i], last = i === steps.length - 1;
       st.run(); fence(st);
       T('.bar').innerHTML = steps.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('');
@@ -161,6 +163,8 @@
     function tick() {
       const st = steps[at];
       if (!st) return;
+      // Closing the card or losing its report removes the spotlight target.
+      if (st.id === 'card' && !selected()) return show(at + 1);
       // Choosing an aircraft from the search or the activity list goes straight on to its card.
       if ((st.id === 'find' || st.id === 'feed') && selected()) { const k = steps.findIndex((s) => s.id === 'card'); if (k > at) return show(k); }
       place();
@@ -197,6 +201,7 @@
     }
     /* While the tour runs, the arrows and Esc are its own. Typing in the search box is left alone. */
     window.addEventListener('keydown', (e) => {
+      if (root.querySelector('dialog[open]')) return;
       if (at < 0) { if (e.key === 'Escape' && help.classList.contains('open')) { setHelp(false); e.stopPropagation(); } return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); return; }
       if (/^(INPUT|SELECT)$/.test(e.target.tagName) || e.target.closest?.('.ui-compass')) return;
