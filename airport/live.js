@@ -170,8 +170,8 @@
         showRetry(ctx.initial.due);
         // Reload only on a change of source. Parked models and bridges belong
         // to the simulation, and must never overlap an observed aircraft.
-        // Someone taking the tour or reading the welcome gets to finish first.
-        const reload=()=>document.body.classList.contains('touring') || $('.ui-welcome')?.open ? setTimeout(reload,1500) : location.reload();
+        // Someone taking the tour, reading the welcome or watching the film gets to finish first.
+        const reload=()=>document.body.classList.contains('touring') || $('.ui-welcome')?.open || $('.ui-film')?.open ? setTimeout(reload,1500) : location.reload();
         poll('traffic',180,reload,(_,__,due)=>showRetry(due),ctx.initial);
       }
       return;

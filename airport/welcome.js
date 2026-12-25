@@ -50,6 +50,7 @@
         <small>Welcome to</small>
         <h2 id="welcomeTitle">AUS <i>Live</i></h2>
         <p class="lede">Austin's airport as a 3D model you can fly around, built in code from aerial photographs and map data.</p>
+        ${AUS.filmCard()}
         <ul class="moves">${TILES.map(([i, t, p]) => `<li><span class="ic">${svg(i)}</span><div><b>${t}</b><span>${p}</span></div></li>`).join('')}</ul>
         <p class="note">${svg('info')}<span>${TRUTH}</span></p>
         <div class="acts"><button class="go">Take the tour</button><button class="own">Explore on my own</button><span>About a minute</span></div>

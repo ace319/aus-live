@@ -171,7 +171,7 @@
       <div class="ui-brand"><small>AUS Live <span class="ui-renderer"></span></small><h1>Austin-Bergstrom</h1></div>
       <button class="ui-about-btn frost" aria-expanded="false">About</button>
       <div class="ui-about frost" role="dialog" aria-label="About AUS Live">
-        <h2>About AUS Live</h2><button class="ui-start-tour">Take the tour</button>
+        <h2>About AUS Live</h2>${AUS.filmCard()}<button class="ui-start-tour">Take the tour</button>
         ${schedule ? `<p>Schedule replay · ${esc(snapshotTime)} · ${items.filter(i=>i.flight).length} departures</p>` : ''}
         <p><strong>KAUS weather</strong> · <a data-weather-source href="https://aviationweather.gov/data/metar/?id=KAUS" target="_blank" rel="noopener">Aviation Weather Center</a><br><span data-metar>Checking conditions…</span></p>
         <p><strong>Airport status</strong> · <a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">FAA</a><br><span data-faa>Checking advisories…</span></p>
@@ -1064,6 +1064,7 @@
         if (text) { els.how.textContent = text; els.how.timer = setTimeout(() => els.how.classList.add('gone'), 5000); }
         els.how.classList.toggle('gone', text === '' || (text === null && moved));
       } });
+    AUS.film({ root, traffic });
     $('.ui-start-tour').onclick = welcome.start;
     els.aboutBtn.addEventListener('click', () => { const on = !els.about.classList.contains('open'); els.about.classList.toggle('open', on); els.aboutBtn.setAttribute('aria-expanded', String(on)); });
     window.addEventListener('keydown', (e) => {
