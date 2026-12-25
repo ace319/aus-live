@@ -129,6 +129,8 @@
 <script src="pieces/landside.js"></script>
 <script src="pieces/campus.js"></script>
 <script src="pieces/downtown.js"></script>
+<script src="pieces/city-routes.js"></script>
+<script src="pieces/city-roads.js"></script>
 <script src="pieces/horizon.js"></script>
 <script src="../plane/at-aus.js"></script>
 <script src="commercial.js"></script>
@@ -410,7 +412,11 @@ const fallback=!!initial && !live;
 const demo = !snapshot && !live;
 const localDate = new Intl.DateTimeFormat('sv-SE',{ timeZone:'America/Chicago' }).format(new Date());
 const season = Q.has('season') ? Q.get('season') === 'summer' : localDate>='2027-04-11' && localDate<='2027-10-29';
-const plan = live ? [] : snapshot ? snapshot.rows : AUS.plan.map(row => season && row.gate==='2'
+// Reserve the international stand before building parked aircraft and jet bridges.
+const klmArrival = demo && WITH_AIRCRAFT && Q.get('scene')==='klm'
+  ? AUS.gateOptions.find(row=>row.livery==='klm') : null;
+const lineup = klmArrival ? AUS.plan.filter(row=>row.gate!==klmArrival.gate) : AUS.plan;
+const plan = live ? [] : snapshot ? snapshot.rows : lineup.map(row => season && row.gate==='2'
   ? AUS.gateOptions.find(opt=>opt.gate==='2' && opt.livery==='ba') : row);
 const { park, gates } = AUS.computePark(window.FLEET, window.Aircraft, plan);
 AUS.park = park; AUS.gates = gates;
@@ -445,8 +451,9 @@ if (WITH_AIRCRAFT) {
   }
   if (demo) {
     // Start partway through real gate routes on stands already left vacant.
-    for (const [gate,event,offset] of [['21','takeoff',0],['16','landing',0],['8','taxi',100]]) {
-      const row=AUS.gateOptions.find(r=>r.gate===gate);
+    const landing = klmArrival ? [klmArrival.gate,'landing',-15] : ['16','landing',0];
+    for (const [gate,event,offset] of [['21','takeoff',0],landing,['8','taxi',100]]) {
+      const row=event==='landing' && klmArrival ? klmArrival : AUS.gateOptions.find(r=>r.gate===gate);
       const [p]=AUS.computePark(window.FLEET,window.Aircraft,[row]).park;
       const incoming=event!=='takeoff';
       const path=incoming ? ops.arrival(p) : AUS.departures.route(p,route);
@@ -505,7 +512,7 @@ async function buildLayer(name,piece,deferred) {
   if (!deferred) scene.add(group);
   groups[name] = group;
   try {
-    const ctx = { THREE, scene, software, group, data: D, field: AUS.field, kit, park, gates, sun: SUN.clone() };
+    const ctx = { THREE, scene, software, group, cityTraffic: !skipReason('horizon'), data: D, field: AUS.field, kit, park, gates, sun: SUN.clone() };
     if (lite && name === 'ground') AUS.buildLightGround(ctx);
     else if (software && name !== 'terminal' && name !== 'bridges') AUS.buildSoftwareField(ctx, name);
     else {
@@ -582,6 +589,7 @@ const VIEWS = {
   outward: { pos: [-318, 74, 642], at: [-1200, 10, -2600], fov: 40 },
 };
 if (!skipReason('horizon')) {
+  VIEWS.highway = AUS.cityRoads.view;
   VIEWS.downtown = AUS.downtown.view;
   VIEWS.stadium = AUS.campus.view;
   VIEWS.uttower = AUS.campus.tower;

@@ -615,7 +615,7 @@
   // Join the detailed curb and ramp animations to their feeder roads. Keep
   // the stop clocks local to the curb so adding approach distance cannot
   // change where a car pulls over or how long it waits for passengers.
-  function publicTraffic(kit,roads) {
+  function publicTraffic(kit,roads,cityTraffic=false) {
     const core=terminalTraffic(kit,roads), result=[];
     const join=(ids,off=0)=>{
       const path=ids.flatMap((id,i)=>AUS.roads.path(roads[id],roads).slice(i?1:0));
@@ -725,6 +725,8 @@
     const upperExit=outgoing(-5.325),lowerExit=outgoing(1.775),express=outgoing(-1.775);
     let group=0;
     for(const r of core){
+      // Horizon owns the six continuous I-35 to SH 71 streams in full 3D.
+      if(cityTraffic && r.stream<6) continue;
       if(r.departure==='through'){
         const merge=r.length/r.speed+kit.length(express)/10;
         trip(r,incoming(-1.775).concat(join([808],1.775)),express,8,merge-5.55);
@@ -2485,7 +2487,7 @@
           AUS.roads.clear(c[0],c[1],2.5) && !kit.inside(c,garage) && !kit.inside(c,redGarage) &&
           !(c[0]>-273 && c[0]<-175 && c[1]>-227 && c[1]<-145)) place(c[0], c[1], c[2], [c[3], c[4], c[5]], c[6]);
         const traffic=[], rng=kit.rand(815), fleet=AUS.fleet?.ready ? AUS.fleet : null;
-        for (const route of publicTraffic(kit,ctx.field.roads)) {
+        for (const route of publicTraffic(kit,ctx.field.roads,ctx.cityTraffic)) {
           for (let i=0;i<route.count;i++) {
             const d=route.phase(i);
             traffic.push({route,d,id:fleet?.moving({kind:route.garage||route.spiral||route.rental?'small':'car',rng})});
