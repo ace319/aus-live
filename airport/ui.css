@@ -375,8 +375,9 @@ body.touring .ui-toasts, body.touring .ui-how { visibility: hidden; }
 .ui-film { width: min(1120px, calc(100vw - 24px), calc((100dvh - 24px) * 16 / 9)); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 20px; overflow: hidden; background: #2b1226; }
 .ui-film::backdrop { background: rgba(24, 14, 28, 0.78); }
 .ui-film video { display: block; width: 100%; aspect-ratio: 16 / 9; }
-.ui-film p { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 500; color: #fff4ea; background: rgba(38, 27, 50, 0.9); }
-.ui-film p:empty { display: none; }
+.ui-film p, .ui-film .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 500; color: #fff4ea; background: rgba(38, 27, 50, 0.9); }
+.ui-film .play { padding: 14px 24px; font-size: 16px; font-weight: 600; color: #2b1226; background: #fff4ea; }
+.ui-film p:empty, .ui-film .play[hidden] { display: none; }
 .ui-film .ui-x { color: #fff4ea; background: rgba(38, 27, 50, 0.72); }
 .ui-film .ui-x:hover { background: #261b32; }
 @media (max-width: 900px) and (orientation: portrait) {   /* a small picture: the close button goes above it, clear of the words */

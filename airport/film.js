@@ -2,26 +2,28 @@
 
    Nothing but the small cover picture loads until someone presses play. The film is then fetched whole and played
    from memory, because the host answers a request for part of a file with all of it, and Safari will not play a
-   video served that way.
+   video served that way. If the download outlasts the click, a browser may refuse to start a film with sound by itself:
+   a "Play with sound" button then does it.
 
      ?film=1   open the player, for checking */
 (function () {
   const AUS = (window.AUS = window.AUS || {});
   const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.500v13l10.500-6.500z"/></svg>';
   const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>';
-  const WORDS = 'A silent 40-second film. A plane comes in at sunset, taxis across the airport and reaches its gate, while cars pull up at the curb and another flight takes off. Flights shown are simulated.';
+  const WORDS = 'A 40-second film with music and no speech. A plane comes in at sunset, taxis across the airport and reaches its gate, while cars pull up at the curb and another flight takes off. Flights shown are simulated.';
 
   // The button both places share.
-  AUS.filmCard = () => `<button class="ui-film-card" type="button"><span class="cover"><img src="film/poster.jpg" alt="" width="960" height="540" loading="lazy"><i>${PLAY}</i></span><span><b>Watch the film</b><small>40 seconds, no sound</small></span></button>`;
+  AUS.filmCard = () => `<button class="ui-film-card" type="button"><span class="cover"><img src="film/poster.jpg" alt="" width="960" height="540" loading="lazy"><i>${PLAY}</i></span><span><b>Watch the film</b><small>40 seconds, with sound</small></span></button>`;
 
   AUS.film = function ({ root, traffic, controls, requestDraw }) {
     root.insertAdjacentHTML('beforeend', `
       <dialog class="ui-film" aria-label="The AUS Live film">
-        <video controls muted playsinline poster="film/poster.jpg" aria-label="${WORDS}"></video>
+        <video controls playsinline poster="film/poster.jpg" aria-label="${WORDS}"></video>
         <p role="status"></p>
+        <button class="play" type="button" hidden>Play with sound</button>
         <button class="ui-x" aria-label="Close the film">${CLOSE}</button>
       </dialog>`);
-    const box = root.querySelector('.ui-film'), video = box.querySelector('video'), note = box.querySelector('p');
+    const box = root.querySelector('.ui-film'), video = box.querySelector('video'), note = box.querySelector('p'), start = box.querySelector('.play');
     let url = '', loading = null, paused = false, rotating = false;
 
     // A successful HTTP response can still contain unplayable content.
@@ -64,7 +66,7 @@
         note.textContent = '';
         if (!video.src) video.src = url;
         video.currentTime = 0;
-        await video.play().catch(() => { /* the controls are there to start it */ });
+        await video.play().catch((e) => { if (box.open && e.name === 'NotAllowedError') { start.hidden = false; start.focus(); } });
       } catch {
         if (!mine.signal.aborted) failed();
       }
@@ -72,6 +74,7 @@
     box.addEventListener('close', () => {
       loading?.abort();
       video.pause();
+      start.hidden = true;
       note.textContent = '';
       if (rotating) {
         controls.autoRotate = true;
@@ -82,6 +85,8 @@
     });
     box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
     box.addEventListener('keydown', (e) => e.stopPropagation());   // the airport's own keys stay out of it
+    start.onclick = () => video.play();
+    video.addEventListener('play', () => { start.hidden = true; });
     box.querySelector('.ui-x').onclick = () => box.close();
     for (const b of root.querySelectorAll('.ui-film-card')) b.onclick = open;
     if (new URLSearchParams(location.search).get('film') === '1') open();
