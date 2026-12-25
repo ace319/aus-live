@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 
-const url = new URL('/airport/?flights=explore', process.argv[2] || 'http://127.0.0.1:8787/');
+const url = new URL('/airport/?flights=explore&welcome=0', process.argv[2] || 'http://127.0.0.1:8787/');
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,

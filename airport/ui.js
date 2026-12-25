@@ -72,6 +72,7 @@
       { id: 'departures', name: 'Departures', sub: 'Upper level airline drop-off', x: -451, z: -69, y: 9, r: 75, near: 68, far: 730, view: { pos: [-468, 8.5, -79], at: [-444, 9, -65], fov: 45 }, also: 'ticketing check-in upper level dropoff drop off curb' },
       { id: 'arrivals', name: 'Arrivals', sub: 'Lower level passenger pickup', x: -445, z: -71, y: 3, r: 75, near: 68, far: 730, view: { pos: [-494, 2.72, -78.9], at: [-453, 2, -69], fov: 47 }, also: 'baggage claim lower level pickup curb' },
       showCity && AUS.downtown && { id: 'downtown', name: 'Downtown Austin', sub: 'Lady Bird Lake · Skyline', x: -7810, z: -7275, y: 220, r: 1500, near: 3700, far: 9200, view: AUS.downtown.view, also: 'city congress avenue bridge texas capitol waterline frost bank tower independent' },
+      showCity && AUS.cityRoads && { id: 'highway', name: 'I-35 · SH 71', sub: 'Ben White Boulevard · Airport route', x: -8550, z: -1600, y: 27, r: 590, near: 850, far: 4400, view: AUS.cityRoads.view, also: 'highway freeway downtown roads interchange i35 sh71 tx71 interstate 35 state highway 71' },
       showCity && AUS.campus && { id: 'stadium', name: 'UT Austin · DKR Stadium', sub: 'Darrell K Royal–Texas Memorial Stadium', x: -6741, z: -9054, y: 65, r: 580, near: 900, far: 4700, view: AUS.campus.view, also: 'university of texas football campus longhorns field ut austin dkr' },
       e && { id: 'runway-east', name: 'Runway 18L / 36R', sub: '9,000 ft', x: e[0], z: e[1], y: 4, r: 300, near: 160, far: 9000, view: viewOf(e[0], e[1] + 300, 1500), also: 'runway east 18l 36r' },
       w && { id: 'runway-west', name: 'Runway 18R / 36L', sub: '12,250 ft', x: w[0], z: w[1], y: 4, r: 300, near: 160, far: 9000, view: viewOf(w[0], w[1] + 300, 1600), also: 'runway west 18r 36l' },
@@ -190,7 +191,7 @@
           </select>
         </label>
         <p>Changing the light reloads the airport.</p>
-        <p>A model of Austin-Bergstrom International Airport, built entirely in code and measured from aerial photographs and map data.</p>
+        <p>A model of Austin-Bergstrom International Airport, built entirely in code and measured from aerial photographs and map data. Road data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
         ${traffic && !live && !snapshot ? '<label class="ui-motion"><input type="checkbox" data-auto checked> Automatic gate departures</label>' : ''}
         <p>${live ? 'Select an aircraft in Activity or search for a callsign. Explore offers simulated flights and gate departures.' : operations ? 'This private replay uses the saved commercial board. Landing and takeoff directions follow the reported runway pair. Taxi paths, pushbacks and timing are estimated. Select a flight to see its gate and filed procedure. No live requests are made.' : schedule ? 'The saved FlightAware board sets the replay times. Simulated flights wait at their gate if another flight needs the same taxiway or runway.' : snapshot ? 'Only passenger airlines are shown. Recorded arrivals use gate-in events. Estimated gate positions use an assigned aircraft and gate with departure expected within 15 minutes. Taxi routes, takeoffs and docking are simulated from the saved flight statuses.' : 'Search 19 airlines, including seasonal service. Simulated gates reflect typical use where known. The shared gate menu lets you change the parked aircraft. Flight numbers and routes in Explore are illustrative.'}</p>
         ${snapshotTime && !schedule && !operations ? `<p><a href="${esc(departureURL.href)}">Replay saved FlightAware departures</a></p>` : ''}
@@ -517,7 +518,8 @@
         return ok(it.hay + ' ' + it.where.toLowerCase()) && (!num || it.gate === num || it.hay.split(/\s+/).some((h) => h.startsWith(num)));
       });
       planes.sort((a, b) => (b.gate === num) - (a.gate === num) || (a.kind === 'gate' ? Number(a.gate) : 99) - (b.kind === 'gate' ? Number(b.gate) : 99));
-      const spots = places.filter((pl) => !airline && !num && text.length && ok(`${pl.name} ${pl.sub} ${pl.also}`.toLowerCase()));
+      const highway = /^(?:i[- ]?35|interstate 35|(?:sh|tx|highway|state highway)[- ]?71)$/i.test(query.trim());
+      const spots = places.filter((pl) => highway ? pl.id==='highway' : !airline && !num && text.length && ok(`${pl.name} ${pl.sub} ${pl.also}`.toLowerCase()));
       const openGates = num && (gateOnly || !text.length) ? gates.filter((g) => g.ref === num && !items.some((it) => it.gate === g.ref)) : [];
       return { planes, spots, openGates, query, gateOnly, num };
     }
@@ -600,7 +602,7 @@
     function leaveSearch() { els.input.blur(); openSearch(false); }
 
     /* ---------- going places ---------- */
-    function goPlace(pl) { leaveSearch(); deselect(); noteMoved(); fly(pl.view, { snap: ['stadium','uttower','utathletics','downtown','arrivals','departures','walkway'].includes(pl.id) }); }
+    function goPlace(pl) { leaveSearch(); deselect(); noteMoved(); fly(pl.view, { snap: ['highway','stadium','uttower','utathletics','downtown','arrivals','departures','walkway'].includes(pl.id) }); }
     function goGate(g) {
       leaveSearch(); deselect(); noteMoved();
       // Approach each vacant bridge from the apron side of the building.
@@ -1076,7 +1078,10 @@
     });
 
     /* ---------- states from the address, for checking ---------- */
-    if (traffic && !live && !schedule && ['takeoff', 'taxi', 'landing'].includes(Q.get('scene')) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!snapshot && !live && Q.get('scene')==='klm') {
+      const arrival = movingItems.find(it=>it.livery==='klm' && it.motion.arrival);
+      if (arrival) queueMicrotask(()=>select(arrival,{snap:true}));
+    } else if (traffic && !live && !schedule && ['takeoff', 'taxi', 'landing'].includes(Q.get('scene')) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       queueMicrotask(() => {
         const plane=traffic.replay(Q.get('scene'));
         if(plane) select(movingItems.find(it=>it.motion===plane),{snap:true});

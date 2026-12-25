@@ -161,6 +161,15 @@
       banner.hidden=true;
       $('[data-faa]').textContent='FAA status unavailable';
     });
+    // Switching sources rebuilds the scene. Wait in both directions,
+    // and cancel a pending reload if the current source recovers first.
+    let pending;
+    function reloadWhenIdle(){
+      clearTimeout(pending);
+      if(document.body?.classList.contains('touring') || $('.ui-welcome')?.open || $('.ui-film')?.open) {
+        pending=setTimeout(reloadWhenIdle,1500);
+      } else location.reload();
+    }
     if(!ctx.live){
       if(ctx.initial){
         const showRetry=due=>{
@@ -170,9 +179,10 @@
         showRetry(ctx.initial.due);
         // Reload only on a change of source. Parked models and bridges belong
         // to the simulation, and must never overlap an observed aircraft.
-        // Someone taking the tour, reading the welcome or watching the film gets to finish first.
-        const reload=()=>document.body.classList.contains('touring') || $('.ui-welcome')?.open || $('.ui-film')?.open ? setTimeout(reload,1500) : location.reload();
-        poll('traffic',180,reload,(_,__,due)=>showRetry(due),ctx.initial);
+        poll('traffic',180,reloadWhenIdle,(_,__,due)=>{
+          clearTimeout(pending);
+          showRetry(due);
+        },ctx.initial);
       }
       return;
     }
@@ -207,6 +217,7 @@
       finally{example.disabled=false;}
     };
     poll('traffic',180,data=>{
+      clearTimeout(pending);
       if(sample) apply({aircraft:[]});
       const count=apply(data);
       online=true;
@@ -217,7 +228,7 @@
     },(retry,limited)=>{
       online=false;
       if(sample) return;
-      if(ctx.initial){ location.reload(); return; }
+      if(ctx.initial){ reloadWhenIdle(); return; }
       apply({aircraft:[]});
       unavailable(true);
       label.textContent=limited && retry>0?'Quota reached · Retry after '+time(Date.now()+retry*1000)

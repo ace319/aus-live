@@ -294,3 +294,43 @@ test('when the network quota is empty no aircraft query is sent before reset',as
   assert.deepEqual(calls,['https://avioadsb.org/v1/me']);
   assert.equal(kv.get('avioBudget'),undefined);
 });
+
+test('automatic source changes wait for the welcome and tour in both directions',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now});
+  const originalFetch=globalThis.fetch;
+  const welcome={open:true};
+  let touring=false, reloads=0, online=true;
+  globalThis.document={
+    hidden:false,
+    body:{classList:{contains:key=>key==='touring' && touring}},
+    querySelector:s=>s==='#ui .ui-welcome'?welcome:{},
+    addEventListener(){}
+  };
+  globalThis.location={reload(){reloads++;}};
+  globalThis.fetch=async url=>online && url.endsWith('aus-traffic')
+    ? Response.json({aircraft:[],asOf:Date.now(),nextRefresh:Date.now()+180000})
+    : new Response(null,{status:503});
+  t.after(()=>{globalThis.fetch=originalFetch;delete globalThis.location;delete globalThis.document;});
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  const initial={due:0};
+  window.AUS.live.start({live:false,initial,weather(){}});
+  await flush();
+  assert.equal(reloads,0);
+  touring=true;
+  welcome.open=false;
+  t.mock.timers.tick(1600);
+  assert.equal(reloads,0);
+  touring=false;
+  t.mock.timers.tick(1600);
+  assert.equal(reloads,1);
+
+  online=false;
+  touring=true;
+  window.AUS.live.start({live:true,initial,weather(){}});
+  await flush();
+  t.mock.timers.tick(1600);
+  assert.equal(reloads,1);
+  touring=false;
+  t.mock.timers.tick(1600);
+  assert.equal(reloads,2);
+});

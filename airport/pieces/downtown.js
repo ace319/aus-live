@@ -31,10 +31,10 @@
     return [a[1]+t*(b[1]-a[1]), a[2]+t*(b[2]-a[2])];
   }
   // Boulevard centre, width and northern end (the campus and Capitol interrupt the grid).
-  const crossings = [[-1188,24,-3600],[-264,23,-2620],[0,29,-1310],[924,52,-3600]];
+  const crossings = [[-1188,24,-3600],[-264,23,-2620],[0,29,-1310]];
   const park = (x,z) => (Math.abs(x+266)<165 && z < -2630) || (Math.abs(x)<225 && z < -1290 && z > -1850) ||
     (x < -475 && x > -1690 && z < 340 && z > -120);
-  function plan(kit) {
+  function plan(kit,drive) {
     const origin = kit.fromLatLon(30.26126,-97.74531);
     const capitol = kit.fromLatLon(30.27472,-97.74056);
     const angle = Math.atan2(capitol[0]-origin[0],origin[1]-capitol[1]);
@@ -63,7 +63,7 @@
         const focus = Math.max(0,1-Math.hypot((x+130)/1080,(z+550)/760));
         if (waterfront(bx,bz,w,d,42)) continue;
         const h = core ? 13+random()**2*(32+focus*129) : 6+random()**2*24;
-        if(!AUS.campus.contains(bx,bz,w+6,d+6)) blocks.push([bx,bz,w,d,h]);
+        if(!AUS.campus.contains(bx,bz,w+6,d+6) && (!drive || drive.clear(...world(bx,bz),Math.hypot(w,d)/2+3))) blocks.push([bx,bz,w,d,h]);
       }
     }
 
@@ -267,6 +267,7 @@
       }
       const leaves=['#3d653b','#537841','#748649','#365e49'].map(C);
       function tree(x,z) {
+        if (drive && !drive.clear(...world(x,z),10)) return;
         const radius=4+r()*5, top=point(x,z,radius*1.6), col=leaves[Math.floor(r()*leaves.length)];
         const a=r()*Math.PI, bottom=point(x,z,0);
         const rim=i=>point(x+radius*Math.cos(i*Math.PI*.5+a),z+radius*Math.sin(i*Math.PI*.5+a),radius*.86);

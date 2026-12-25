@@ -94,14 +94,16 @@
           else if (h1 < 0.5) { ur = 84 + h1 * 40; ug = 100 + h1 * 30; ub = 62; }
           else if (h1 < 0.86) { const k = (h1 - 0.5) * 2.2; ur = 112 + k * 40; ug = 102 + k * 30; ub = 92 + k * 24; }
           else { ur = 150; ug = 140; ub = 120; }
-          if (!LEAN && hash(Math.floor(x / 380), Math.floor(z / 380)) < 0.07 && us > 0.5) { ur = 178; ug = 174; ub = 164; }
+          if ((x < -11000 || x > -3000 || z < -11000 || z > 1000) && !LEAN && hash(Math.floor(x / 380), Math.floor(z / 380)) < 0.07 && us > 0.5) { ur = 178; ug = 174; ub = 164; }
           r = mix(r, ur, us); g = mix(g, ug, us); b = mix(b, ub, us);
         }
         const k = 0.9 + 0.2 * n3, e = sm(19000, 26500, Math.hypot(x - FC[0], z - FC[1]));
         o[0] = r * k; o[1] = g * k; o[2] = b * k; regreen(o);   // the far country too, before it fades into the haze at the rim
         o[0] = mix(o[0], FLOOR[0], e); o[1] = mix(o[1], FLOOR[1], e); o[2] = mix(o[2], FLOOR[2], e);
       }
-      const city = AUS.downtown.plan(kit);
+      const drive = AUS.cityRoads.plan(kit,F.roads);
+      const city = AUS.downtown.plan(kit,drive);
+      const district = AUS.cityRoads.district(kit,drive);
       function farH(x, z) {
         const dx = Math.max(NEAR.x0 - x, 0, x - NEAR.x1), dz = Math.max(NEAR.z0 - z, 0, z - NEAR.z1), d = Math.hypot(dx, dz);
         if (d <= 0) return 0;
@@ -109,7 +111,8 @@
         const west = sm(-6000, -23000, x + 0.25 * z) * (95 + 60 * fbm(x / 9000, z / 9000, 2));
         const v = (base + west + 8) / 5;
         const terrain = sm(0, 3200, d) * (1 - sm(21000, 27000, Math.hypot(x - FC[0], z - FC[1]))) * Math.log(1 + Math.exp(v)) * 5;
-        return mix(AUS.downtown.level, terrain, sm(3320, 4450, Math.hypot(x-DT[0],z-DT[1])));
+        const edge = Math.max(-x-11000,x+3000,-z-11000,z-1000);
+        return mix(AUS.cityRoads.ground(x),terrain,sm(0,1300,edge));
       }
 
       /* ---- geometry accumulator: flat-shaded triangles with vertex colors ---- */
@@ -272,7 +275,7 @@
       for (const source of F.roads) {
         // The near-field highway spans both tiles. Only the express
         // continuation beyond the detailed corridor belongs to this layer.
-        if(corridor.members.has(source) || freeway.frontage.has(source) || (freeway.members.has(source) && !freeway.tails.has(source))) continue;
+        if(drive.members.has(source) || corridor.members.has(source) || freeway.frontage.has(source) || (freeway.members.has(source) && !freeway.tails.has(source))) continue;
         const r=freeway.tails.has(source)?{...source,p:freeway.tails.get(source)}:source;
         if (RANK[r.kind.replace('_link', '')] === undefined || r.p.length < 2) continue;
         const out = []; let any = false;
@@ -389,7 +392,7 @@
         // The low-resolution landscape mask misses yard trees and bridges.
         for (let i=trees.length-1;i>=0;i--) {
           const tr=trees[i];
-          if (!AUS.roads.clear(tr.x,tr.z,tr.r*1.18)) trees.splice(i,1);
+          if (!AUS.roads.clear(tr.x,tr.z,tr.r*1.18) || !drive.clear(tr.x,tr.z,tr.r+1)) trees.splice(i,1);
         }
         for (const tr of trees) addTree(A, tr.x, tr.z, tr.h, tr.r, mulc(tr.c, 0.85 + 0.3 * hash(tr.id, 9)), hash(tr.id, 4) * 6.28);
         /* 3. the ground picture */
@@ -592,9 +595,12 @@
       {
         const FT = 8000, CELL = 250, NC = FT / CELL, FX0 = -27000;
         const rivers = F.waterways.filter((w) => w.kind === 'river');
-        // highways beyond the data: I-35 through downtown, and the field's own highways carried on along their line
-        const hw = [[[-12500, 6500], [-8000, -3500], [-7000, -7100], [-5200, -14000], [-2800, -22000], [0, -30000]]];
-        for (const ref of ['TX 71', 'US 183', 'TX 45 Toll;TX 130 Toll']) {
+        // Continue only beyond the surveyed route, never across its bridges.
+        const {south,north,east} = AUS.cityRoutes;
+        const hw = [[north.at(-1),[-4330,-13000],[-2800,-22000],[0,-30000]],
+          [south.at(-1),[-12500,6500],[-19800,20500]],
+          [east[0],[-12400,-3180],[-24000,-4100]],[[3000,300],[21800,11200]]];
+        for (const ref of ['US 183', 'TX 45 Toll;TX 130 Toll']) {
           const pts = []; for (const r of F.roads) if (r.ref === ref) for (const p of r.p) pts.push(p);
           if (pts.length < 4) continue;
           let mx = 0, mz = 0; for (const p of pts) { mx += p[0]; mz += p[1]; } mx /= pts.length; mz /= pts.length;
@@ -656,7 +662,8 @@
           geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); geo.setIndex(idx);
           geo.computeVertexNormals();
           const downtown = DT[0] >= x0 && DT[0] < x0+FT && DT[1] >= z0 && DT[1] < z0+FT;
-          const tex = new THREE.CanvasTexture(downtown ? city.paint(cv,x0,z0,FT) : cv);
+          const base = x0===-11000 && (z0===-11000 || z0===-3000) ? district.paint(cv,x0,z0,FT) : cv;
+          const tex = new THREE.CanvasTexture(downtown ? city.paint(base,x0,z0,FT) : base);
           tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
           const m = new THREE.Mesh(geo, farMat(tex));
           m.receiveShadow = false; m.name = 'far';
@@ -694,6 +701,12 @@
           }
           ST.quad(P(cs[0][0], cs[0][1], y0 + hs[0]), P(cs[1][0], cs[1][1], y0 + hs[1]), P(cs[2][0], cs[2][1], y0 + hs[2]), P(cs[3][0], cs[3][1], y0 + hs[3]), ROOF, ROOF, UP);
         }
+        const deck = new Acc();
+        AUS.cityRoads.build(drive,deck,C);
+        district.build(deck,C);
+        const roadsMesh = new THREE.Mesh(deck.geometry(),topMat);
+        roadsMesh.name = 'downtown-highways';
+        group.add(roadsMesh);
         city.build({ST, prism, C, beaconPts});
         const campus = new Acc();
         AUS.campus.build({mesh:campus, city, C});
@@ -728,12 +741,13 @@
             if (cnt > 0) lanes.push({ pts, hv, cum, L, rev: dr.rev, off, cnt, v: (spd[rd.base] + (toll ? 4 : 0)) * (0.92 + 0.16 * hash(rd.id, l + 5)), id: rd.id });
           }
         }
+        lanes.push(...drive.traffic);
         let total = 0; for (const l of lanes) total += l.cnt;
         const keep = Math.min(1, 2600 / Math.max(1, total)), cars = [];
         const rnd = kit.rand(77);
         for (const l of lanes) {
           const n = Math.max(l.cnt * keep > 0.5 ? 1 : 0, Math.round(l.cnt * keep));
-          for (let k = 0; k < n; k++) cars.push({ l, s: ((k + rnd()) / n) * l.L, seg: 0 });
+          for (let k = 0; k < n; k++) cars.push({ l, s: ((k + (l.city ? .25+.5*rnd() : rnd())) / n) * l.L, seg: 0 });
         }
         const N = cars.length;
         if (N) {
@@ -770,6 +784,10 @@
         /* lamps along the highways and neighborhood streets, and the city's lights in the haze */
         const dot = kit.canvasTexture(32, 32, (g) => { const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, 'rgba(255,240,210,1)'); r.addColorStop(0.35, 'rgba(255,210,150,0.6)'); r.addColorStop(1, 'rgba(255,190,120,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); });
         const lamps = [];
+        for (const {nodes} of Object.values(drive.runs)) for(let i=0;i<nodes.length;i+=5) {
+          const p=nodes[i];
+          lamps.push(p.x-p.right*p.nx,p.y+8,p.z-p.right*p.nz);
+        }
         for (const rd of roads) {
           const step = rd.base === 'motorway' || rd.base === 'trunk' ? 55 : rd.base === 'primary' || rd.base === 'secondary' ? 60 : rd.base === 'residential' ? 48 : 0;
           if (!step) continue;
