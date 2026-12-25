@@ -41,7 +41,7 @@ The Worker serves only the public files in `dist/`. Three.js is included locally
 to system fonts when offline. Only the private board can spend the single FlightAware request allowed per 24 hours.
 
 - `/airport/` checks live positions first and switches to a labeled simulation during outages. Use `?flights=explore` for simulation or `?flights=reports` for ADS-B only. The terminal appears first, then the distant scenery. Try `?quality=lite` for lower power.
-- `/airport/?tour=1` opens the optional tour. The question mark and About menu reopen it.
+- A first visit opens a short welcome that offers a tour. The question mark lists every move and reopens the tour. Use `?welcome=1` or `?welcome=0` to force the welcome on or off, and `?tour=1` to start the tour.
 - `/plane/` shows the aircraft gallery.
 
 **Explore** uses invented flight numbers and cities. Search by number, gate, airline or city. An explicit

@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const out = join(root, 'dist');
 const files = ['index.html', 'graphics.js', 'graphics.css', 'software.js', 'LICENSE',
   'airport/index.html', 'airport/data.js', 'airport/field.js', 'airport/kit.js',
-  'airport/operations.js', 'airport/carkit.js', 'airport/fleet.js', 'airport/traffic.js', 'airport/departures.js', 'airport/commercial.js', 'airport/flight-board.js', 'airport/live.js', 'airport/traffic-sample.json', 'airport/ui.js', 'airport/ui.css', 'airport/ground-lite.js', 'airport/software-field.js',
+  'airport/operations.js', 'airport/carkit.js', 'airport/fleet.js', 'airport/traffic.js', 'airport/departures.js', 'airport/commercial.js', 'airport/flight-board.js', 'airport/live.js', 'airport/traffic-sample.json', 'airport/welcome.js', 'airport/ui.js', 'airport/ui.css', 'airport/ground-lite.js', 'airport/software-field.js',
   'plane/index.html', 'plane/aircraft.js', 'plane/at-aus.js',
   'vendor/three-r160/three.module.min.js', 'vendor/three-r160/OrbitControls.js',
   'vendor/three-r160/LICENSE'];

@@ -171,7 +171,7 @@
       <div class="ui-brand"><small>AUS Live <span class="ui-renderer"></span></small><h1>Austin-Bergstrom</h1></div>
       <button class="ui-about-btn frost" aria-expanded="false">About</button>
       <div class="ui-about frost" role="dialog" aria-label="About AUS Live">
-        <h2>About AUS Live</h2><button class="ui-start-tour">Take a quick tour</button>
+        <h2>About AUS Live</h2><button class="ui-start-tour">Take the tour</button>
         ${schedule ? `<p>Schedule replay · ${esc(snapshotTime)} · ${items.filter(i=>i.flight).length} departures</p>` : ''}
         <p><strong>KAUS weather</strong> · <a data-weather-source href="https://aviationweather.gov/data/metar/?id=KAUS" target="_blank" rel="noopener">Aviation Weather Center</a><br><span data-metar>Checking conditions…</span></p>
         <p><strong>Airport status</strong> · <a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">FAA</a><br><span data-faa>Checking advisories…</span></p>
@@ -257,11 +257,7 @@
       location.assign(url.href);
     };
     const dialog=$('.ui-dialog');
-    let mark;
-    function promptStep(caption,heading,text,action,go,prev,highlight) {
-      mark?.classList.remove('ui-highlight');
-      mark=highlight;
-      mark?.classList.add('ui-highlight');
+    function promptStep(caption,heading,text,action,go,prev) {
       dialog.querySelector('small').textContent=caption;
       dialog.querySelector('h2').textContent=heading;
       dialog.querySelector('p').textContent=text;
@@ -274,7 +270,6 @@
       next.focus({preventScroll:true});
     }
     dialog.querySelector('.ui-x').onclick=()=>dialog.close();
-    dialog.onclose=()=>mark?.classList.remove('ui-highlight');
     $('.ui-search input').placeholder = searchPrompt();
     function searchPrompt() { return window.innerWidth<470 ? 'Find a flight' : live ? 'Callsign, airline or aircraft' : 'Flight, city, airline or gate'; }
     if ($('[data-auto]')) {
@@ -1055,29 +1050,24 @@
     root.querySelector('[data-tool="home"]').addEventListener('click', () => { deselect(); home(); });
     root.querySelector('[data-tool="in"]').addEventListener('click', () => zoomBy(-0.75));
     root.querySelector('[data-tool="out"]').addEventListener('click', () => zoomBy(0.75));
-    function tour() {
-      if (els.about.classList.contains('open')) els.aboutBtn.click();
-      leaveSearch(); deselect(); noteMoved();
-      const steps=[
-        ['.ui-field','Find a flight','Search by airline, gate, flight number or city. Select a result to follow the plane. Drag the scene to orbit and scroll or pinch to zoom.'],
-        operations?['.ui-mode','Replay the saved board','Times are in Austin local time. The model uses the saved gate events and simulates movement between them. Restart returns to the first frame.']:['.ui-mode','Choose a data source','Auto shows reported positions when available and switches to labeled simulation during outages. Explore always runs the simulation. ADS-B only keeps the position view open.'],
-        ['.ui-feed','Watch the airport','Select an active flight to follow it. Older entries stay in the log after the plane leaves.'],
-        ['.ui-search','Find an aircraft',operations ? 'Look up a flight number or gate. When you select a moving aircraft, the green line on the map shows its route through the airport.' : live ? 'Search by callsign or airline to see an observed position.' : 'In Explore, select a parked passenger plane and choose Depart Gate.'],
-        ['.ui-map .frame','Jump across the field','The orange wedge shows your view. Blue dots show tracked aircraft. Select a point to move the camera there.'],
-        ['.ui-compass','Get your bearings','Drag the compass to turn or tilt. Tap to face north. The home button takes you back to the terminal.']
-      ].filter(([sel])=>$(sel));
-      const show=i=>{
-        const [sel,title,text]=steps[i], last=i===steps.length-1;
-        promptStep('Airport tour · '+(i+1)+' / '+steps.length,title,text,last?'Done':'Next',
-          ()=>last?dialog.close():show(i+1), i?()=>show(i-1):null, $(sel));
-      };
-      show(0);
-    }
-    $('.ui-start-tour').onclick=tour;
-    $('[data-tool="help"]').onclick=tour;
+    // The welcome, the tour and the question mark's list of moves are in welcome.js.
+    const closeAbout = () => { if (els.about.classList.contains('open')) els.aboutBtn.click(); };
+    const welcome = AUS.welcome({ root, canvas, coarse, places, goPlace, select, deselect, leaveSearch, closeAbout, home,
+      mode: { live, fallback, snapshot, operations },
+      selected: () => selected,
+      // the aircraft the tour opens: one at a gate when there is one
+      sample: () => ['2','4','6','8','10'].map(g => byId['gate-'+g]).find(it => it && !it.motion) || items.find(it => it.gate && !it.motion) || items[0],
+      moving: () => items.find(it => it.motion?.departure) || items.find(it => it.motion),
+      // the line at the foot of the screen: null puts the first hint back, '' takes it away
+      say: text => {
+        clearTimeout(els.how.timer);
+        if (text) { els.how.textContent = text; els.how.timer = setTimeout(() => els.how.classList.add('gone'), 5000); }
+        els.how.classList.toggle('gone', text === '' || (text === null && moved));
+      } });
+    $('.ui-start-tour').onclick = welcome.start;
     els.aboutBtn.addEventListener('click', () => { const on = !els.about.classList.contains('open'); els.about.classList.toggle('open', on); els.aboutBtn.setAttribute('aria-expanded', String(on)); });
     window.addEventListener('keydown', (e) => {
-      if (dialog.open || e.target === els.input || e.target.tagName === 'SELECT') return;
+      if (dialog.open || welcome.on || e.target === els.input || e.target.tagName === 'SELECT') return;
       if (e.key === '/') { e.preventDefault(); els.input.focus(); }
       else if (e.key === 'Escape') { if (els.about.classList.contains('open')) els.aboutBtn.click(); else deselect(true); }
       else if (e.key === '+' || e.key === '=') zoomBy(-0.6);
@@ -1094,7 +1084,6 @@
     if (Q.get('pick') && byId[Q.get('pick')]) select(byId[Q.get('pick')], { snap: true });
     else if (schedule && traffic?.next) select(byId['gate-'+traffic.next.gate],{snap:true});
     if (Q.has('q')) { els.input.value = Q.get('q'); els.input.focus(); openSearch(true); }
-    if (Q.get('tour')==='1') tour();
     const forcedHover = Q.get('hover') && byId[Q.get('hover')];
 
     /* ---------- every frame ---------- */
