@@ -7,6 +7,17 @@
 <script>if (/\/[^/.]+$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AUS Live · Austin-Bergstrom</title>
+<meta name="description" content="Austin-Bergstrom International Airport in 3D, in your browser. Follow planes from gate to takeoff, look inside their cabins and fly over to downtown Austin.">
+<!-- What a shared link shows. It needs full addresses: set SITE_URL for the build to swap in another. -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="AUS Live · Austin-Bergstrom in 3D">
+<meta property="og:description" content="Austin-Bergstrom International Airport in 3D, in your browser. Follow planes from gate to takeoff, look inside their cabins and fly over to downtown Austin.">
+<meta property="og:url" content="https://aus-live.aus-live.workers.dev/airport/">
+<meta property="og:image" content="https://aus-live.aus-live.workers.dev/airport/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Planes parked at the Austin-Bergstrom terminal at sunset">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23dc5f35'/%3E%3Cpath fill='white' d='M15 5h2v8l9 5v2l-9-3v6l3 2v2l-4-1-4 1v-2l3-2v-6l-9 3v-2l9-5z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Instrument+Serif:ital@1&display=swap">
@@ -60,7 +71,7 @@
 <link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="../graphics.css">
 </head>
-<body>
+<body class="cinematic">
 <canvas id="stage"></canvas>
 <!-- builder tools, shown with ?dev=1 -->
 <div class="hud parts" id="parts"><small>Pieces</small></div>
@@ -152,6 +163,9 @@
 <script src="cars/suv-full.js"></script>
 <script src="cars/suv-mid.js"></script>
 <script src="cars/van-full.js"></script>
+<script src="glide.js"></script>
+<script src="surface.js"></script>
+<script src="seating.js"></script>
 <script src="live.js"></script>
 <script src="film.js"></script>
 <script src="welcome.js"></script>
@@ -221,7 +235,7 @@ const SUN = new THREE.Vector3(-0.9 * Math.cos(ELEV), Math.sin(ELEV), 0.436 * Mat
 /* The cinematic sky: two gradients mixed by the direction of the sun, a high broken layer in perspective and a bank of
    cumulus on the horizon, both lit from the sun's side. Painted once; the reported cloud cover sets how much. */
 function makeCinematicSky(report) {
-  const W = 4096, H = 2048, c = document.createElement('canvas'), g = c.getContext('2d');
+  const W = lite ? 2048 : 4096, H = W / 2, c = document.createElement('canvas'), g = c.getContext('2d');   // a quarter of the work on a phone
   c.width = W; c.height = H;
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   const ramp = (stops) => { const s = stops.map(([d, h]) => [d, rgb(h)]); return (deg) => { for (let i = 1; i < s.length; i++) if (deg >= s[i][0]) { const [d0, a] = s[i - 1], [d1, b] = s[i], t = (d0 - deg) / (d0 - d1); return a.map((v, k) => v + (b[k] - v) * t); } return s.at(-1)[1]; }; };
@@ -275,7 +289,7 @@ function makeCinematicSky(report) {
   return t;
 }
 function makeSky(report) {
-  if (LOOK.lean && !lite) return makeCinematicSky(report);
+  if (LOOK.lean && !software) return makeCinematicSky(report);
   const W = lite ? 1024 : 2048, H = W / 2, c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -779,19 +793,34 @@ function groundPoint(x, y) {
   zoomNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   camera.updateMatrixWorld();
   zoomRay.setFromCamera(zoomNdc, camera);
-  const p = zoomRay.ray.intersectPlane(groundPlane, new THREE.Vector3());
+  if (deck !== null) return zoomRay.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -deck - 0.6), new THREE.Vector3());
+  const found = surface?.hit(zoomRay.ray.origin, zoomRay.ray.direction);
+  const p = found ? new THREE.Vector3(found.x, found.y, found.z) : zoomRay.ray.intersectPlane(groundPlane, new THREE.Vector3());
   return p && p.distanceTo(camera.position) < 15000 ? p : null;
 }
+/* Roofs and walls, read from the finished scene (surface.js). A view often turns about a point inside a building.
+   Before zooming in, move that point out along the line of sight to the roof or wall in front of it. The picture stays
+   the same, and the camera stops at the surface. Coming off a roof, the point goes back down to the ground. */
+let surface = null, lastY = 0, deck = null;   // deck: the height of an open cabin's floor, while one is open
+function pivotOnSurface() {
+  if (!surface || deck !== null) return;
+  const line = controls.target.clone().sub(camera.position), d = line.length(), found = surface.hit(camera.position, line.divideScalar(d));
+  if (!found) return;
+  const t = Math.hypot(found.x - camera.position.x, found.y - camera.position.y, found.z - camera.position.z);
+  if (t < 15000 && (t < d - 0.5 || controls.target.y > 8 && t > d + 0.5)) controls.target.copy(camera.position).addScaledVector(line, Math.max(t, controls.minDistance));
+}
+canvas.addEventListener('touchstart', (e) => { if (e.touches.length === 2 && !flight && !intro) pivotOnSurface(); }, { capture: true, passive: true });
 function zoomBy(amount, point) {   // amount: the log of the distance factor, so -0.7 is about twice as close
   if (intro || ortho) return;
   requestDraw();
   if (performance.now() - zoom.last > 300) controls.dispatchEvent({ type: 'start' });   // stops flights and drift
+  if (amount < 0) pivotOnSurface();
   zoom.last = performance.now();
   zoom.log += amount;
   zoom.point = amount < 0 && point ? point : null;
 }
 window.addEventListener('wheel', (e) => {
-  if (e.target !== canvas) return;
+  if (e.target !== canvas && !e.target.closest?.('.ui-labels')) return;   // a label sits on the view, so scrolling over it still zooms
   e.preventDefault(); e.stopImmediatePropagation();   // OrbitControls' own wheel handler never sees it
   const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
   const gain = e.ctrlKey ? 0.012 : 0.003;   // ctrlKey: a trackpad pinch, which arrives in small steps
@@ -808,7 +837,13 @@ function applyZoom(dt) {
   camera.position.sub(P).multiplyScalar(f).add(P);
   const dy = controls.target.y - ty;   // keep the pivot at its height, so orbiting stays round what you look at
   controls.target.y = ty; camera.position.y -= dy;
-  if (camera.position.y < 1.2) camera.position.y = 1.2;
+  const low = deck === null ? 1.2 : deck + 7;
+  if (camera.position.y < low) camera.position.y = low;
+}
+// Whatever moved it (a pinch, a drag), a camera higher than a roof stays over it.
+function stayAbove() {
+  const roof = surface ? surface.height(camera.position.x, camera.position.z) : 0;
+  if (roof && lastY >= roof && camera.position.y < roof + 1.5) camera.position.y = roof + 1.5;
 }
 /* The interface can cover part of the screen (the aircraft card). The view is shifted so whatever the camera
    looks at sits in the middle of what is left, eased so the scene slides rather than jumps. */
@@ -1112,7 +1147,7 @@ let last = performance.now(), roadTime = 0;
 const hasPlayback = WITH_AIRCRAFT && (demo || live || movers.length>0 || ((replaySchedule || operations) && queue.length > 0));
 let ui = null;
 if (!ortho) {
-  try { ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, turnBy, tiltBy, home: () => home(), zoomBy, groundPoint, requestDraw, setRotateHome, curb: () => { controls.autoRotate=false; show('curb',false); }, lite, software, live, fallback, snapshot, switchGate, traffic: hasPlayback ? traffic : null, startAt, season, follow }); }
+  try { ui = AUS.ui.mount({ THREE, renderer, still: STILL, setDeck: (d) => { deck = d; }, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, turnBy, tiltBy, home: () => home(), zoomBy, groundPoint, requestDraw, setRotateHome, curb: () => { controls.autoRotate=false; show('curb',false); }, lite, software, live, fallback, snapshot, switchGate, traffic: hasPlayback ? traffic : null, startAt, season, follow }); }
   catch (e) { console.error('interface failed', e); }
 }
 
@@ -1121,7 +1156,7 @@ const frustum = new THREE.Frustum(), projection = new THREE.Matrix4(), bounds = 
 function trafficInView() {
   camera.updateMatrixWorld();
   frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  return movers.some(m => {
+  return movers.concat(gliding).some(m => {
     bounds.center.copy(m.group.position);
     bounds.radius = m.spec.length;
     return frustum.intersectsSphere(bounds);
@@ -1129,6 +1164,16 @@ function trafficInView() {
 }
 let drawnAt = -Infinity, shadowTime = -Infinity, paceNow = 'busy';
 let lastMotion = -Infinity;
+/* How sharp a phone draws while the view moves. It starts a little above the page's own grid, and a phone that cannot
+   keep up drops to the grid itself for the rest of the visit. */
+let easyRatio = 1.25, slow = 0;
+const easy = () => easyRatio;
+function watchPace(ms) {
+  if (easyRatio === 1 || paceNow !== 'busy' || ms > 250) return;   // a longer gap is a pause, not a slow frame
+  slow = Math.max(0, slow + (ms > 36 ? 1 : -1));
+  if (slow > 20) easyRatio = 1;
+}
+let liveStep = null, gliding = [];   // live aircraft carried on between reports (live.js, glide.js)
 function sharpness(now, moving, simulate) {
   const full = pixelRatio();
   // Let the camera settle before reallocating the drawing buffer. A paused
@@ -1137,7 +1182,7 @@ function sharpness(now, moving, simulate) {
   const remaining = lastMotion + 500 - now;
   const inMotion = moving || remaining > 0;
   clearTimeout(sharpenTimer);
-  const motionRatio = Math.min(full, 1.5, Math.sqrt(1650000 / (innerWidth * innerHeight)));
+  const motionRatio = Math.min(full, lite ? easy() : 1.5, Math.sqrt(1650000 / (innerWidth * innerHeight)));
   const ratio = software && (moving || simulate) ? Math.min(980 / Math.max(innerWidth, innerHeight), full)
     : !software && inMotion ? motionRatio : full;
   if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
@@ -1165,6 +1210,7 @@ function frame(idleCheck = false) {
     requestDraw();
     return;
   }
+  if (lite && !software) watchPace(now - drawnAt);
   const dt = Math.min(0.1, (now - last) / 1000);
   const elapsed = Math.min(0.5, (now - last) / 1000);
   last = now;
@@ -1175,6 +1221,15 @@ function frame(idleCheck = false) {
     advanceClock(elapsed);
     // Only redraw an otherwise still scene while traffic is in the frame.
     if (!roadTraffic && idleCheck && traffic.playing && !replaySchedule && !tracking && !trafficInView() && !flight && !pending) {
+      ui?.drawMap();
+      scheduleTraffic(false, now);
+      return;
+    }
+  }
+  gliding = playing && liveStep ? liveStep() : [];
+  if (gliding.length) {
+    ui?.track();
+    if (!roadTraffic && idleCheck && !tracking && !trafficInView() && !flight && !pending) {
       ui?.drawMap();
       scheduleTraffic(false, now);
       return;
@@ -1217,7 +1272,9 @@ function frame(idleCheck = false) {
       controls.update(dt);
       controls.enableDamping = true;
       controls.dampingFactor = 0.07;
+      if (!tracking) stayAbove();
     }
+    lastY = camera.position.y;
     if (Math.abs(inset.r - inset.right) > 0.5 || Math.abs(inset.b - inset.bottom) > 0.5) {
       const k = 1 - Math.exp(-dt * 9);
       inset.r += (inset.right - inset.r) * k; inset.b += (inset.bottom - inset.b) * k;
@@ -1234,7 +1291,7 @@ function frame(idleCheck = false) {
     scene.fog.density = haze * Math.min(LOOK.fogMax, (LOOK.fogMax / 0.00055) * 0.9 / (away * 3 + 600));   // haze thins as the view widens, so the far side of the field shows
     // At a distance the moving shadows cover very few pixels.
     const shadowInterval = away < 250 ? (paceNow === 'busy' ? 45 : 0) : Math.min(100, Math.max(50,away / 12));
-    if ((simulate || roadTraffic) && now - shadowTime >= shadowInterval) {
+    if ((simulate || roadTraffic || gliding.length) && now - shadowTime >= shadowInterval) {
       renderer.shadowMap.needsUpdate = true;
     }
     const reach = THREE.MathUtils.clamp(away * 0.75, 60, 1800);
@@ -1245,8 +1302,8 @@ function frame(idleCheck = false) {
     Math.abs(zoom.log) >= 1e-4 || Math.abs(inset.r - inset.right) > 0.5 ||
     Math.abs(inset.b - inset.bottom) > 0.5 || !!pending;
   if (moving) requestDraw();
-  else if ((simulate || roadTraffic) && !document.hidden) scheduleTraffic(roadTraffic || trafficInView(), now);
-  sharpness(now, moving || (simulate && paceNow === 'drift'), simulate);
+  else if ((simulate || roadTraffic || gliding.length) && !document.hidden) scheduleTraffic(roadTraffic || trafficInView(), now);
+  sharpness(now, moving || ((simulate || gliding.length) && paceNow === 'drift'), simulate);
   if (ui) { try { ui.frame(dt, !moving); } catch (e) { /* the interface must not stop the frame */ } }
   if (renderer.shadowMap.needsUpdate) shadowTime = now;
   drawnAt = now;
@@ -1266,6 +1323,7 @@ if (!intro) veil.style.display = 'none';
 frame();
 document.title = 'AUS Live · ' + graphics.name;
 window.__debug = { THREE, scene, camera, renderer, controls, groups, show, fly, ui, traffic, movers, get pace() { return paceNow; } };   // for tools/ probes and the performance work
+surface = ortho ? null : AUS.surface(THREE, ...[['terminal', 'context'], ['airside', 'landside']].map(names => names.map(name => groups[name]).filter(Boolean)));
 window.__ready = { view: mode, lite, software, pieces: status, parked: park.length, ui: !!ui, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, readyAfterMs: Math.round(performance.now()) };
 if (finishLandscape) {
   // Let the terminal become interactive before painting the distant countryside.
@@ -1280,12 +1338,14 @@ if (finishLandscape) {
   requestDraw();
 }
 if(ui && !operations && !ortho && !Q.has('dev')) {
-  AUS.live.start({live,initial,kit,fleet,ui,weather,release:releaseGroup,
+  const feed=AUS.live.start({live,initial,kit,fleet,ui,weather,release:releaseGroup,
+    gliding:()=>traffic.playing && !software,
     build:({spec,livery})=>window.Aircraft.build(THREE,spec,livery,{
       detail:software?0.25:lite?0.32:0.5,merge:!software,retractable:true,software,paintCache
     }),
     draw(){renderer.shadowMap.needsUpdate=true; requestDraw();}
   });
+  liveStep=feed?.step;
 }
 });
 </script>

@@ -58,7 +58,7 @@
   const D = AUS.data;
 
   /* THE LOOK: the light, the air and the grade, in one place. index.html reads the sun, the sky, the haze and the
-     tone curve from it; ground.js reads the grass. 'a' is the look; ?look=now|b|c picks another, for comparing
+     tone curve from it; ground.js reads the grass. 'd' is the look; ?look=a|b|c|now picks another, for comparing
      ('now' is the first, hazier look the others were judged against).
        tone 'aces' is three.js's filmic curve, which mutes color; 'neutral' keeps hues true (the Khronos PBR
        neutral curve), then vib lifts the muted colors more than the already vivid ones, sat lifts all of them,
@@ -94,7 +94,7 @@
       home: { pos: [262, 88, 214], at: [-330, 1, -60] } },
   };
   const look = typeof location !== 'undefined' && new URLSearchParams(location.search).get('look');
-  AUS.LOOK = Object.prototype.hasOwnProperty.call(AUS.LOOKS, look) ? AUS.LOOKS[look] : AUS.LOOKS.a;
+  AUS.LOOK = Object.prototype.hasOwnProperty.call(AUS.LOOKS, look) ? AUS.LOOKS[look] : AUS.LOOKS.d;
   if (typeof document !== 'undefined') document.body?.classList.toggle('cinematic', !!AUS.LOOK.lean);   // ui.css dresses the interface to match
 
   // The east apron uses explicit stand indices from data.stands, even for
@@ -104,7 +104,7 @@
   AUS.gateStands = {2:5, 3:19, 4:8, 5:6, 6:16, 7:14, 8:10, 9:13, 10:11, 11:15, 12:1, 14:3, 15:4};
   // Approximate west-gate geometry traced from Austin Airport Map.pdf.
   // Each row gives the field stand index, wall, cab pivot, stand centre at
-  // the door, taxiway join, and optional elbow at the end of a fixed link.
+  // the door, taxiway join, optional elbow at the end of a fixed link, and optional bend in the stand line.
   // The photo ends at the previous west wall. Keep the newer end intact.
   const westGates = {
     23: [32, [-591.4,-6.9], [-587.1,26.7], [-582.2,27.6], [-601.3,123.9]],
@@ -116,7 +116,9 @@
     29: [22, [-761.9,-34.6], [-782.7,-57.7], [-787.6,-57.6], [-789.9,-134.6]],
     30: [33, [-761.4,-6.5], [-773.7,22.6], [-769.4,25.1], [-824.9,120.4]],
     31: [16, [-807.1,-33.6], [-822.7,-68.7], [-827.2,-66.6], [-857.8,-133.5], [-807,-50.3]],
-    32: [20, [-806.6,-5.6], [-821.2,25.9], [-818,29.7], [-925,122.7]],
+    // The mapped lines to 32 and 34 meet at the lane, so a straight push from 32 crossed the aircraft at 34. Keep the
+    // parked position, and bend the line south behind the aircraft.
+    32: [20, [-806.6,-5.6], [-821.2,25.9], [-818,29.7], [-837.7,120.5], null, [-837.7,46.82]],
     // The extension moved 33 and 34. Retain their mapped wall positions.
     // Align 33 with the north lead-in and fan 34 south to clear Gate 36.
     33: [31, [-845.6,-44.1], [-858.5,-67.3], [-863.2,-65.9], [-883,-133.1]],
@@ -143,14 +145,14 @@
       }
       const row = westGates[g.ref];
       if (!row) return g;
-      const [index,wall,cab,centre,join,elbow] = row;
+      const [index,wall,cab,centre,join,elbow,bend] = row;
       const i = bridges.findIndex(path => [path[0],path.at(-1)].some(p =>
         Math.hypot(p[0]-g.p[0],p[1]-g.p[1]) < 1));
       if (i < 0) throw Error('Missing bridge at gate '+g.ref);
       const path = elbow ? [wall,elbow,cab] : [wall,cab];
       // The cab projects about 3 m from the pivot to the door skin.
       bridges[i] = [...path, cab.map((c,k) => c+0.62*(centre[k]-c))];
-      stands[index] = {...stands[index], p:[join,centre]};
+      stands[index] = {...stands[index], ...(bend ? {p:[centre,bend,join],bent:true} : {p:[join,centre]})};
       return {...g,p:wall};
     });
     AUS.field = {...field,gates,bridges,stands};
@@ -459,13 +461,14 @@
         if (!gate?.bridge) continue; // Gate 13 uses bus boarding.
         const st = typeof row.stand === 'number' ? D.stands[row.stand] : D.stands[AUS.gateStands[gate.ref]] || gate.fieldStand || lineFor(gate.bridge);
         if (!st) continue;
-        const a = st.p[0], b = st.p[st.p.length - 1], lineNose = polyDist(a) < polyDist(b) ? a : b, tail = lineNose === a ? b : a;
+        const a = st.p[0], b = st.p[st.p.length - 1], lineNose = polyDist(a) < polyDist(b) ? a : b, out = lineNose === a ? b : a;
+        const bent = st.bent, tail = bent ? st.p[1] : out;   // park along the last straight
         const L = dist(lineNose, tail), u = [(lineNose[0] - tail[0]) / L, (lineNose[1] - tail[1]) / L];
         const door = spec.doors[0], ds = door[0] + door[1] / 2;
         const along = (gate.bridge.doorEnd[0] - tail[0]) * u[0] + (gate.bridge.doorEnd[1] - tail[1]) * u[1];
         const setback = stopOffsets[row.type]?.[row.gate] || 0;
         const noseD = along + ds - setback, nose = [tail[0] + u[0] * noseD, tail[1] + u[1] * noseD];
-        const entry = entryFor(row, spec, nose, u, { bridge: gate.bridge });
+        const entry = entryFor(row, spec, nose, u, { bridge: gate.bridge, bend: bent ? { at: tail, out } : null });
         gate.parked = entry;
         park.push(entry);
       } else if (F && typeof row.standLine === 'number' && F.stands[row.standLine]) {

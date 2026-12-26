@@ -70,8 +70,9 @@
       while (pts.length>2 && dist(pts.at(-2),crossing)<dist(pts.at(-2),pts.at(-1))) pts.pop();
       // Rounded bends all the way, starting on the curve the aircraft is already on when it leaves the runway.
       const {track,drive,wrap}=AUS.steer, big=p.span>48;
-      const aside=AUS.departures.abreast(p,crossing)[1]-crossing[1], turn=crossing.map((n,i)=>n+p.dir[i]*aside/(p.dir[1]||1));
-      const line=track([...(runway.before||[]),...pts.map(q=>AUS.departures.abreast(p,q)),turn,origin],{radius:big?38:30,ease:9,keep:20});
+      const bent=AUS.departures.knee(p), into=bent ? bent.back.map(n=>-n) : p.dir;
+      const aside=AUS.departures.abreast(p,crossing)[1]-crossing[1], turn=crossing.map((n,i)=>n+into[i]*aside/(into[1]||1));
+      const line=track([...(runway.before||[]),...pts.map(q=>AUS.departures.abreast(p,q)),turn,...(bent ? [bent.at] : []),origin],{radius:big?38:30,ease:9,keep:20});
       const begin=exit.t;
       let from=0;
       for (let s=0,best=1e9;s<Math.min(line.length,160);s+=0.5) { const q=line.pose(s), d=(q.x-exit.x)**2+(q.z-exit.z)**2; if (d<best) { best=d; from=s; } }

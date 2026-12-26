@@ -42,6 +42,7 @@ to system fonts when offline. Only the private board can spend the single Flight
 
 - `/airport/` checks live positions first and switches to a labeled simulation during outages. Use `?flights=explore` for simulation or `?flights=reports` for ADS-B only. The terminal appears first, then the distant scenery. Try `?quality=lite` for lower power.
 - A first visit opens a short welcome that offers a tour. The question mark lists every move and reopens the tour. Use `?welcome=1` or `?welcome=0` to force the welcome on or off, and `?tour=1` to start the tour.
+- The default light is Coastal sunset. About has the others, or use `?look=a`, `b`, `c` or `now`.
 - `/plane/` shows the aircraft gallery.
 
 **Explore** uses invented flight numbers and cities. Search by number, gate, airline or city. An explicit
@@ -60,6 +61,8 @@ The check intercepts flight requests in the test browser. Set `CHROME_PATH` outs
 For Cloudflare Workers, see [the deployment and flight budget guide](docs/CLOUDFLARE.md). The [Vercel setup](docs/DEPLOY.md) remains available.
 
 On the airport page, search for an airline, an aircraft type or a gate, or click any aircraft to see what it is.
+**Show seating** lifts the top off a passenger aircraft so you can find your seat, in a typical layout for that airline.
+Search "security" for the checkpoints and their lanes.
 Drag to look around and scroll to zoom; the map in the corner takes you anywhere on the field. Add `?dev=1` to
 the address for the builder tools: pieces on and off, and the fixed checking views. On the aircraft page, drag to
 orbit and scroll to zoom.

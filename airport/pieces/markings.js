@@ -666,7 +666,11 @@
         let hit = null;
         for (let t = 8; t < 130 && !hit; t += 2) { const q = add(stop, dir, -t), h = nearest(q, 2.2, laneOf); if (h) hit = { q: h.s.p, t, d: h.s.d }; }
         let lead;
-        if (hit) {
+        if (o.bend) {   // a line that bends on its way in
+          const { at, out } = o.bend, h = nearest(out, 4, laneOf);
+          let td = h ? h.s.d : dir; if (td[0] * dir[0] + td[1] * dir[1] < 0) td = [-td[0], -td[1]];
+          lead = U.fillet([add(out, td, -16), out, at, add(stop, dir, 1)], 18, 1.5);
+        } else if (hit) {
           let td = hit.d; if (td[0] * dir[0] + td[1] * dir[1] < 0) td = [-td[0], -td[1]];
           const aligned = Math.abs(td[0] * dir[0] + td[1] * dir[1]) > 0.97;
           lead = aligned ? [hit.q, stop] : U.fillet([add(hit.q, td, -16), hit.q, add(stop, dir, 1)], 18, 1.5);
@@ -707,9 +711,10 @@
       /* every stand line on the map */
       F.stands.forEach((st, si) => {
         if (st.p.every(inB)) return;
-        const a = st.p[0], b = st.p[st.p.length - 1], nEnd = bDist(a) < bDist(b) ? a : b, tEnd = nEnd === a ? b : a;
+        const a = st.p[0], b = st.p[st.p.length - 1], nEnd = bDist(a) < bDist(b) ? a : b, out = nEnd === a ? b : a;
+        const bend = st.bent ? { at: st.p[1], out } : null, tEnd = bend ? bend.at : out;
         const ref = west.get(st);
-        if (ref) P.westTracks.push([nEnd,tEnd]);
+        if (ref) P.westTracks.push(bend ? [nEnd,tEnd,out] : [nEnd,tEnd]);
         // At 24 the aircraft nose extends beyond the mapped line. Matching
         // only by proximity painted an empty stand and a second stop bar.
         const pk = ref ? parkOutside.find(q => q.gate === ref)
@@ -720,10 +725,10 @@
         const cargo = nEnd[1] < -1000;
         if (pk) {
           const gear = (pk.spec.gear || []).find((g) => !g.z) || { s: 4.5 };
-          stand(add(pk.nose, pk.dir, -gear.s), pk.dir, label(cargo ? 'cargo' : 'gate', pk), TYPE_NAME[pk.type] || '', pk, {});
+          stand(add(pk.nose, pk.dir, -gear.s), pk.dir, label(cargo ? 'cargo' : 'gate', pk), TYPE_NAME[pk.type] || '', pk, { bend });
         } else {
           const L = U.dist(nEnd, tEnd), u = [(nEnd[0] - tEnd[0]) / L, (nEnd[1] - tEnd[1]) / L];
-          stand(add(nEnd, u, -4), u, ref || label(cargo ? 'cargo' : 'gate', null), '', null, { back: L });
+          stand(add(nEnd, u, -4), u, ref || label(cargo ? 'cargo' : 'gate', null), '', null, { back: L, bend });
         }
         nStand++;
       });
@@ -925,14 +930,15 @@
         g.fillRect(-1,-1,2,2);
         g.restore();
       }
-      for (const [nose,tail] of tracks) {
+      const legs = tracks.flatMap(t => t.slice(1).map((tail,i) => [t[i],tail,!i]));   // a bent line wears along both parts
+      for (const [nose,tail,stop] of legs) {
         g.save();
         g.translate(...nose);
         g.rotate(Math.atan2(tail[1]-nose[1],tail[0]-nose[0]));
         const length = Math.min(95,U.dist(nose,tail));
         for (const offset of [-3.6,0,3.6]) {
           const start = offset ? 12 : 2;
-          smudge(start+10,offset,23,2.8,0.19);
+          if (stop) smudge(start+10,offset,23,2.8,0.19);
           for (let k=0;k<24;k++) {
             const a = start+rand()*11, b = a+rand()*(length-a);
             const t = offset+(rand()-0.5)*2.4;

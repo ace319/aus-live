@@ -28,11 +28,20 @@
     white: { name: 'Private', color: '#b9aea9', also: 'business jet' },
   };
   const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  /* The words of a search that carry meaning, and which way the flight is going when it says "from" or "to". */
+  const FILLER = new Set('a an the to from in into at on of for my is are and near by with going coming flying arriving departing leaving flight flights plane planes jet jets where find show me'.split(' '));
+  AUS.searchWords = query => {
+    const all = query.replace(/[.,!?'"’]/g,'').split(/\s+/).filter(Boolean), words = all.filter(w=>!FILLER.has(w));
+    const way = all.find((w,i)=>(w==='from' || w==='to') && i<all.length-1);
+    // "Rental cars" should find "rental car". A search for just "flights" has no words left, and lists them all.
+    return {way:words.length ? way : undefined, words:words.map(w=>w.length>3 && /[^s]s$/.test(w) ? w.slice(0,-1) : w)};
+  };
   const localTime = iso => new Date(iso).toLocaleString('en-US', {
     timeZone:'America/Chicago', month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short'
   });
 
   const ICON = {
+    seat: '<path d="M7 4.500v8.500h8.500a2 2 0 012 2V20"/><path d="M7 13v7"/><path d="M10.500 9.500H16"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     home: '<path d="M4 11.5L12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/>',
@@ -59,7 +68,17 @@
   // a camera looking at (x, z) from the southeast, d meters away: the sun is behind the camera's left shoulder
   const viewOf = (x, z, d, y = 0) => ({ pos: [x + 0.45 * d, y + 0.5 * d, z + 0.74 * d], at: [x, y, z] });
 
-  function makePlaces(field, kit, home, showCity) {
+  /* The security checkpoints, from the airport's own page (read December 2026). Each leads to every gate. There is no
+     free live source for the waits: the airport's page doesn't list them, and TSA has closed its public feed. */
+  const SECURITY = 'https://www.flyaustin.com/travel-security-austin-bergstrom-international-airport';
+  const CHECKPOINTS = [
+    [1, -298, 'PreCheck, CLEAR, priority', 'TSA PreCheck, PreCheck Touchless ID, CLEAR with PreCheck, priority and premium, accessible lanes, crew and military with PreCheck'],
+    [2, -393, 'PreCheck only', 'TSA PreCheck'],
+    [3, -462, 'General, CLEAR, priority', 'General screening, CLEAR, priority and premium, accessible lanes and military'],
+    [4, -561, 'General', 'General screening'],
+  ].map(([n, x, sub, lanes]) => ({ id: 'checkpoint-' + n, name: 'Security checkpoint ' + n, sub, lanes, x, z: -52, y: 13, r: 42, near: 40, far: 330,
+    view: { pos: [x - 34, 21, -128], at: [x, 8, -56], fov: 42 }, also: 'security tsa check point checkpoints wait time times line lines screening pre-check ' + lanes.replace(/[,]/g, '') }));
+  function makePlaces(field, kit, showCity) {
     const runway = (ref, k) => {
       const r = (field.runways || []).find((w) => w.ref === ref);
       if (!r) return null;
@@ -68,7 +87,7 @@
     };
     const e = runway('18L/36R', 0.22), w = runway('18R/36L', 0.3);
     const list = [
-      { id: 'terminal', name: 'Barbara Jordan Terminal', sub: 'The main terminal', x: -373, z: 15, y: 30, r: 520, near: 260, far: 9000, view: home, also: 'gates concourse' },
+      { id: 'terminal', name: 'Barbara Jordan Terminal', sub: 'The main terminal', x: -373, z: 15, y: 30, r: 520, near: 260, far: 9000, view: { pos: [-205, 62, 205], at: [-385, 6, 0], fov: 40 }, also: 'gates concourse' },
       { id: 'departures', name: 'Departures', sub: 'Upper level airline drop-off', x: -451, z: -69, y: 9, r: 75, near: 68, far: 730, view: { pos: [-468, 8.5, -79], at: [-444, 9, -65], fov: 45 }, also: 'ticketing check-in upper level dropoff drop off curb' },
       { id: 'arrivals', name: 'Arrivals', sub: 'Lower level passenger pickup', x: -445, z: -71, y: 3, r: 75, near: 68, far: 730, view: { pos: [-494, 2.72, -78.9], at: [-453, 2, -69], fov: 47 }, also: 'baggage claim lower level pickup curb' },
       showCity && AUS.downtown && { id: 'downtown', name: 'Downtown Austin', sub: 'Lady Bird Lake · Skyline', x: -7810, z: -7275, y: 220, r: 1500, near: 3700, far: 9200, view: AUS.downtown.view, also: 'city congress avenue bridge texas capitol waterline frost bank tower independent' },
@@ -86,6 +105,8 @@
       { id: 'red-garage', name: 'Red Garage', sub: 'Terminal parking', x: -430, z: -169, y: 14, r: 145, near: 120, far: 810, view: { pos: [-117, 31, -220], at: [-229, 1.8, -173], fov: 37 }, also: 'red parking ramp' },
       { id: 'blue-garage', name: 'Blue Garage', sub: 'Parking entrance and exit', x: -578, z: -301, y: 25, r: 140, near: 110, far: 810, view: { pos: [-764, 20, -397], at: [-597, 2, -366], fov: 38 }, also: 'blue parking ramp' },
       { id: 'garages', name: 'Parking garages', sub: 'Red, Blue and Yellow', x: -560, z: -300, y: 46, r: 260, near: 120, far: 6000, view: { pos: [-260, 150, 360], at: [-480, 0, -280] }, also: 'parking car garage' },
+      { id: 'rental', name: 'Rental cars', sub: 'Pickup and return garage', x: -290, z: -318, y: 24, r: 140, near: 110, far: 1500, view: { pos: [-95, 62, -170], at: [-285, 6, -318], fov: 38 }, also: 'rental car garage rent hertz avis enterprise budget national alamo sixt' },
+      ...CHECKPOINTS,
       { id: 'hilton', name: 'Hilton Austin Airport', sub: 'Hotel', x: -134, z: -1048, y: 48, r: 160, near: 90, far: 4500, view: viewOf(-134, -1048, 420), also: 'hotel' },
     ];
     return list.filter(Boolean);
@@ -154,7 +175,7 @@
     const searchable = () => items.concat(alternatives.filter(it => byId['gate-' + it.gate] && byId['gate-' + it.gate].livery !== it.livery));
     const routeText = f => f ? (f.from ? 'from ' : 'to ') + (f.city || f.from || f.to || 'unknown') : '';
     const flightLabel = it => it.flight?.live ? it.flight.ident+' · '+it.airline.name : it.flight ? [it.flight.ident,routeText(it.flight)].join(' ') : it.short;
-    const places = makePlaces(field, kit, home, !ctx.lite && !ctx.software);
+    const places = makePlaces(field, kit, !ctx.lite && !ctx.software);
     const gates = (field.gates || []).map((g) => ({ ref: String(g.ref), x: g.p[0], z: g.p[1] })).sort((a, b) => Number(a.ref) - Number(b.ref));
     const coarse = window.matchMedia('(pointer: coarse)').matches;
 
@@ -186,8 +207,8 @@
         <p>Turn off road traffic to save battery while following flights.</p>` : ''}
         <label class="ui-look">Light and color
           <select data-look aria-label="Light and color">
-            <option value="a">Golden hour</option><option value="b">Blue sky</option>
-            <option value="c">Sunset</option><option value="d">Coastal sunset</option><option value="now">Original</option>
+            <option value="d">Coastal sunset</option><option value="a">Golden hour</option>
+            <option value="b">Blue sky</option><option value="c">Sunset</option><option value="now">Original</option>
           </select>
         </label>
         <p>Changing the light reloads the airport.</p>
@@ -213,6 +234,7 @@
         <div class="ui-results frost" role="listbox"></div>
       </div>
       <a class="ui-advisory frost" role="status" hidden href="https://nasstatus.faa.gov/" target="_blank" rel="noopener"></a>
+      <div class="ui-notice frost" role="status" hidden><span></span><button class="go"></button><button class="ui-x" aria-label="Dismiss">${svg('close')}</button></div>
       ${operations && snapshotTime ? `<div class="ui-snapshot frost"><div><b>Offline replay · <span data-replay-time></span></b><small>Simulated · ${snapshot.north?'36L arrivals · 36R departures':'18R arrivals · 18L departures'}</small></div><a href="${esc(location.href)}">Restart</a></div>` : snapshot && !(schedule && traffic) ? `<div class="ui-snapshot frost"><div><b>${snapshotTime ? schedule ? 'FlightAware · Schedule replay' : 'FlightAware snapshot' : 'Snapshot unavailable'}</b><small>${snapshotTime ? esc(snapshotTime) + (schedule ? '' : '<br>'+snapshotSummary()) : esc(snapshot.reason||'No saved board was found.')}</small></div><a href="${esc(modeURL.href)}">Simulation</a></div>` : ''}
       ${traffic ? `<div class="ui-feed">
         <button class="ui-feed-btn frost" aria-expanded="false" aria-controls="ui-feed-panel">${svg('feed')}<b>Activity</b><span class="n"></span></button>
@@ -228,7 +250,8 @@
       <div class="ui-map"><div class="frame frost" title="Click to go there"><canvas aria-label="Airport overview. Click to move the camera."></canvas><span class="n">N</span></div><div class="cap"><b></b><span></span></div></div>
       <div class="ui-tools"><button class="frost ui-compass" data-tool="turn" title="Drag to turn and tilt the view. Click to face north" aria-label="Turn the view: drag to turn and tilt, click to face north"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="needle"><path d="M12 3.6l3.1 8.400H8.900z" fill="#dc5f35" stroke="none"/><path d="M12 20.400l-3.1-8.400h6.200z" fill="currentColor" opacity="0.3" stroke="none"/></g></svg></button><button class="frost" data-tool="out" title="Zoom out (−)" aria-label="Zoom out">${svg('minus')}</button><button class="frost" data-tool="in" title="Zoom in (+)" aria-label="Zoom in">${svg('plus')}</button><button class="frost" data-tool="home" title="Back to the whole terminal" aria-label="Back to the whole terminal">${svg('home')}</button><button class="frost" data-tool="help" title="How to move around" aria-label="How to move around">${svg('help')}</button></div>
       <div class="ui-how">${coarse ? 'Drag to look around · Pinch to zoom · Tap an aircraft' : 'Drag to look around · Right-drag to move · Scroll or double-click to zoom'}</div>
-      <div class="ui-tag"><div class="pill frost"><span class="dot"></span><b></b><span></span></div><i></i></div>`;
+      <div class="ui-tag"><div class="pill frost"><span class="dot"></span><b></b><span></span></div><i></i></div>
+      <div class="ui-seat-tag"></div>`;
     document.body.appendChild(root);
     const $ = (s) => root.querySelector(s);
     const credits=document.getElementById('aircraft-sources');
@@ -311,7 +334,7 @@
       url.searchParams.set('look', lookMenu.value);
       location.assign(url);
     };
-    const els = { compass: $('.ui-compass'), labels: $('.ui-labels'), search: $('.ui-search'), input: $('.ui-search input'), results: $('.ui-results'), card: $('.ui-card'), map: $('.ui-map canvas'), mapFrame: $('.ui-map .frame'), capB: $('.ui-map .cap b'), capS: $('.ui-map .cap span'), how: $('.ui-how'), tag: $('.ui-tag'), about: $('.ui-about'), aboutBtn: $('.ui-about-btn') };
+    const els = { compass: $('.ui-compass'), labels: $('.ui-labels'), search: $('.ui-search'), input: $('.ui-search input'), results: $('.ui-results'), card: $('.ui-card'), map: $('.ui-map canvas'), mapFrame: $('.ui-map .frame'), capB: $('.ui-map .cap b'), capS: $('.ui-map .cap span'), how: $('.ui-how'), tag: $('.ui-tag'), seatTag: $('.ui-seat-tag'), about: $('.ui-about'), aboutBtn: $('.ui-about-btn') };
 
     /* ---------- labels in the scene ---------- */
     for (const pl of places) {
@@ -468,7 +491,11 @@
     function caption() {
       const t = controls.target, away = camera.position.distanceTo(t);
       let name = 'Austin-Bergstrom', sub = 'International Airport';
+      const close = (p, v, r) => Math.hypot(p.x - v[0], p.y - v[1], p.z - v[2]) < r;
+      const chosen = places.find(pl => { const span = Math.hypot(...pl.view.pos.map((v, i) => v - pl.view.at[i])) * 0.04; return close(t, pl.view.at, span) && close(camera.position, pl.view.pos, span); });
       if (selected) { const i = selected.whereLong.indexOf(', '), j = selected.whereLong.indexOf(' · '), k = j > 0 ? j : i; name = k > 0 ? selected.whereLong.slice(0, k) : selected.where; sub = k > 0 ? selected.whereLong.slice(k + (j > 0 ? 3 : 2)).replace(/^./, (ch) => ch.toUpperCase()) : selected.airline.name; }
+      // Standing where a place's own view puts you, that is the name, whatever else is nearby.
+      else if (chosen) { name = chosen.name; sub = chosen.sub; }
       // The two curbs share a footprint. Resolve the level before looking
       // for nearby gates or ranking places by their map coordinates.
       else if (Math.abs(camera.position.x+482)<3 && camera.position.z<-85 && camera.position.z>-226 && camera.position.y<11 && camera.position.y>6) {
@@ -504,12 +531,12 @@
       const query = normalize(q);
       const code = query.toUpperCase();
       const airline = Object.values(AIRLINES).find(a=>a.iata === code || a.icao === code);
-      const words = query.replace(/\bgate\b/g, ' ').split(/\s+/).filter(Boolean);
+      const {way, words} = AUS.searchWords(query.replace(/\bgate\b/g, ' '));
       const gateOnly = query.match(/^gate\s*0*(\d+)$/);
       const num = gateOnly?.[1] || words.find((w) => /^\d+$/.test(w));
       const text = words.filter((w) => !/^\d+$/.test(w));
       const ok = (hay) => text.every((w) => hay.includes(w));
-      const planes = (!gateOnly && (text.length || airline) ? searchable() : items).filter((it) => {
+      let planes = (!gateOnly && (text.length || airline) ? searchable() : items).filter((it) => {
         if (gateOnly) return it.gate === num;
         if (airline) return it.airline === airline;
         if (!it.flight && baNumber(it) && baNumber(it) === code.replace(/\s+/g,'')) return true;
@@ -517,11 +544,16 @@
         if (it.flight?.live && it.airline.iata && it.airline.iata+it.flight.ident.slice(3)===code.replace(/\s+/g,'')) return true;
         return ok(it.hay + ' ' + it.where.toLowerCase()) && (!num || it.gate === num || it.hay.split(/\s+/).some((h) => h.startsWith(num)));
       });
+      // "From Seattle" means flights arriving from there. With none on the way, show the ones going the other way.
+      const cityOf = it => normalize(`${it.flight?.city || ''} ${it.flight?.from || ''} ${it.flight?.to || ''}`);
+      const bound = way && text.length ? planes.filter(it => it.flight?.[way] && text.some(w => cityOf(it).includes(w))) : [];
+      const other = way && !bound.length && planes.some(it => it.flight && text.some(w => cityOf(it).includes(w)));
+      if (bound.length) planes = bound;
       planes.sort((a, b) => (b.gate === num) - (a.gate === num) || (a.kind === 'gate' ? Number(a.gate) : 99) - (b.kind === 'gate' ? Number(b.gate) : 99));
       const highway = /^(?:i[- ]?35|interstate 35|(?:sh|tx|highway|state highway)[- ]?71)$/i.test(query.trim());
-      const spots = places.filter((pl) => highway ? pl.id==='highway' : !airline && !num && text.length && ok(`${pl.name} ${pl.sub} ${pl.also}`.toLowerCase()));
+      const spots = places.filter((pl) => highway ? pl.id==='highway' : !airline && (!num || pl.id === 'checkpoint-' + num) && text.length && ok(`${pl.name} ${pl.sub} ${pl.also}`.toLowerCase()));
       const openGates = num && (gateOnly || !text.length) ? gates.filter((g) => g.ref === num && !items.some((it) => it.gate === g.ref)) : [];
-      return { planes, spots, openGates, query, gateOnly, num };
+      return { planes, spots, openGates, query, gateOnly, num, words, way, other: other && way };
     }
     const planeRow = (it) => ({ html: `<span class="dot" style="background:${it.airline.color}"></span><span class="txt"><b>${it.flight ? esc(flightLabel(it)) + ' · ' : ''}${esc(it.spec.name)}</b><span>${esc(it.airline.name)}</span></span><span class="meta">${it.flight?.inferred?'Estimated · ':it.flight?.taxi?'Simulated · ':''}${esc(it.where)}</span>`, go: () => select(it) });
     const placeRow = (pl) => ({ html: `<span class="ic">${svg('pin')}</span><span class="txt"><b>${esc(pl.name)}</b><span>${esc(pl.sub)}</span></span>`, go: () => goPlace(pl) });
@@ -549,7 +581,7 @@
         groups.push(['Places', places.slice(0, 6).map(placeRow)]);
       } else {
         const m = matches(q);
-        if (m.planes.length) groups.push(['Aircraft', m.planes.slice(0, 12).map(planeRow)]);
+        if (m.planes.length) groups.push([m.other ? (m.other==='from' ? 'None arriving from there now · Going there' : 'None going there now · Arriving from there') : 'Aircraft', m.planes.slice(0, 12).map(planeRow)]);
         if (m.openGates.length) groups.push(['Gates', m.openGates.map(gateRow)]);
         if (snapshot?.flights) {
           const {query, gateOnly, num}=m;
@@ -557,7 +589,7 @@
             if (items.some(it=>it.flight?.ident===f.ident && (!operations ||
               (it.flight.from||'')===(f.from||'') && (it.flight.to||'')===(f.to||'')))) return false;
             const hay=normalize([f.ident, f.operator, f.type, f.city, f.from, f.to, f.registration, 'gate '+f.gate].join(' '));
-            return gateOnly ? f.gate===num : query.split(/\s+/).every(w=>hay.includes(w));
+            return gateOnly ? f.gate===num : (gateOnly ? [] : m.words).every(w=>hay.includes(w));
           });
           if (board.length) groups.push(['Board only · No 3D position',board.slice(0,12).map(f=>({
             html:`<span class="txt"><b>${esc(f.ident+' '+routeText(f))}</b><span>${esc(f.status || 'Recorded flight')}</span></span><span class="meta">${esc(f.gate?'Gate '+f.gate:'No gate')}</span>`,
@@ -577,6 +609,7 @@
         if (!groups.length) {
           const msg = live ? 'No matching aircraft in the latest ADS-B report.' : snapshot ? `No plotted flight matches “${esc(q)}” in this snapshot.`
             : FLIGHT_NO.test(q) ? 'Explore uses simulated flight numbers. Try an airline or gate.'
+            : m.way ? `No flight matches “${esc(q)}” right now. Try another city, an airline or a gate number.`
             : `Nothing matches “${esc(q)}”. Try an airline, an aircraft type like 737, or a gate number.`;
           note = `<div class="ui-note alert">${svg('info')}<span>${msg}</span></div>`;
         }
@@ -593,7 +626,7 @@
     els.input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== els.input) openSearch(false); }, 120));
     els.input.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { active = (active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length; markActive(); } }
-      else if (e.key === 'Enter') { if (rows[active]) { rows[active].go(); } }
+      else if (e.key === 'Enter') { e.preventDefault(); /* or it also presses the button of a dialog the row opens */ if (rows[active]) { rows[active].go(); } }
       else if (e.key === 'Escape') { if (els.input.value) { els.input.value = ''; renderResults(); } else els.input.blur(); }
     });
     els.results.addEventListener('mousedown', (e) => e.preventDefault());   // keep the field focused while a row is clicked
@@ -601,8 +634,30 @@
     $('.ui-clear').addEventListener('click', (e) => { e.preventDefault(); els.input.value = ''; els.input.focus(); renderResults(); });
     function leaveSearch() { els.input.blur(); openSearch(false); }
 
+    /* ---------- an offer that waits for an answer, and never acts by itself ---------- */
+    const noticeEl = $('.ui-notice');
+    let dismissed = '';
+    function notice(text, action, go) {
+      noticeEl.hidden = !text || text === dismissed;
+      if (!text) { dismissed = ''; return; }
+      if (noticeEl.hidden) return;
+      noticeEl.querySelector('span').textContent = text;
+      const b = noticeEl.querySelector('.go');
+      b.textContent = action;
+      b.onclick = () => {
+        // Leaving the page while offline would swap the airport for the browser's error page.
+        if (navigator.onLine === false) noticeEl.querySelector('span').textContent = 'You are offline. Try again when you are connected.';
+        else go();
+      };
+      noticeEl.querySelector('.ui-x').onclick = () => { dismissed = text; noticeEl.hidden = true; };
+    }
+
     /* ---------- going places ---------- */
-    function goPlace(pl) { leaveSearch(); deselect(); noteMoved(); fly(pl.view, { snap: ['highway','stadium','uttower','utathletics','downtown','arrivals','departures','walkway'].includes(pl.id) }); }
+    function goPlace(pl) {
+      leaveSearch();   // before the dialog, which hands focus back when it closes
+      if (pl.lanes) promptStep('Barbara Jordan Terminal', pl.name, `${pl.lanes}. Every checkpoint leads to every gate, and the first ones usually open at 3:00 a.m. Live wait times aren’t available here yet.`,
+        'Airport security page', () => { dialog.close(); window.open(SECURITY, '_blank', 'noopener'); });
+      deselect(); noteMoved(); fly(pl.view, { snap: ['highway','stadium','uttower','utathletics','downtown','arrivals','departures','walkway'].includes(pl.id) }); }
     function goGate(g) {
       leaveSearch(); deselect(); noteMoved();
       // Approach each vacant bridge from the apron side of the building.
@@ -654,7 +709,7 @@
           <h2>${live ? esc(it.flight.row.type) : esc(it.spec.name)}</h2>
           <div class="where">${svg('pin')}<span>${esc(it.whereLong)}</span></div>
           <div class="status">${it.flight?.live
-            ? `<b><i></i>${esc(it.flight.ident)}</b><p data-telemetry></p><p data-observation></p><p>Gate unconfirmed</p><p data-card-credit></p>`
+            ? `<b><i></i>${esc(it.flight.ident)}</b><p data-telemetry></p><p data-observation></p><p data-estimate></p><p>Gate unconfirmed</p><p data-card-credit></p>`
             : it.motion
             ? `<b><i></i>${esc(flightLabel(it))}</b><p>${source} · Gate ${esc((incoming||leaving).stand.gate)}</p><p data-telemetry></p>`
             : it.flight ? `<b><i></i>${esc(flightLabel(it))}</b><p>${it.flight.taxi ? 'Simulated docking' : it.flight.inferred ? 'Estimated gate position · Departure '+esc(localTime(it.flight.out)) : it.flight.simulated ? 'Simulated departure'+estimate : it.flight.out ? 'Replay · '+esc(localTime(it.flight.out)) : 'Gate arrival · '+esc(localTime(it.flight.actualIn))}</p>`
@@ -678,7 +733,9 @@
             ${at ? `<div class="wide"><dt>Aircraft type at AUS</dt><dd>${esc(at)}</dd></div>` : ''}
             ${it.livery === 'house' ? '<div class="wide"><dt>Livery</dt><dd>Invented, not a real airline</dd></div>' : ''}
           </dl>
-          <div class="acts"><button class="primary" data-act="circle">${svg('orbit')}<span>Circle it</span></button><button data-act="ramp">${svg('eye')}<span>${it.motion ? 'Side view' : 'Stand beside it'}</span></button></div>
+          ${cabinOf(it) ? seatPanel(it) : ''}
+          <div class="acts">${cabinOf(it) ? `<button class="primary" data-act="seats" aria-pressed="false">${svg('seat')}<span>Show seating</span></button>`
+            : `<button class="primary" data-act="circle">${svg('orbit')}<span>Circle it</span></button>`}<button data-act="ramp">${svg('eye')}<span>${it.motion ? 'Side view' : 'Stand beside it'}</span></button></div>
         </div>`;
       els.card.querySelector('[data-depart]')?.addEventListener('click', () => {
         if (!traffic.queued(it.gate)) traffic.depart(it.gate);
@@ -688,8 +745,90 @@
         select(options.find(o => o.livery === e.target.value),{change:true});
       });
       els.card.querySelector('.x').addEventListener('click', () => deselect(true));
-      els.card.querySelector('[data-act="circle"]').addEventListener('click', () => setCircling(!circling));
-      els.card.querySelector('[data-act="ramp"]').addEventListener('click', () => { setCircling(false); fly(framing(it, 'ramp')); });
+      els.card.querySelector('[data-act="circle"]')?.addEventListener('click', () => setCircling(!circling));
+      els.card.querySelector('[data-act="ramp"]').addEventListener('click', () => { setCircling(false); showSeats(false); fly(framing(it, 'ramp')); });
+      els.card.querySelector('[data-act="seats"]')?.addEventListener('click', () => {
+        const on = !seating.current;
+        showSeats(on);
+        fly(on ? overCabin(it) : framing(it));
+      });
+      const field = els.card.querySelector('.ui-seats input');
+      // Each keystroke marks a seat as soon as it names one.
+      field?.addEventListener('input', () => {
+        const found = AUS.seating.find(seating.current?.seats || [], field.value);
+        if (found?.seat) chooseSeat(found.seat, found.id, true);
+        else if (found) put('[data-seat]', found.row ? `Row ${found.id.slice(0,-1)} has no seat ${found.id.slice(-1)} in this layout.` : `This layout has no row ${found.id.slice(0,-1)}.`);
+        else put('[data-seat]', field.value.trim() ? 'Type a row and a letter, like 14C.' : SEAT_HINT());
+        if (found && coarse) field.blur();   // a letter ends a seat number, so put the keyboard away and show the seat
+      });
+      syncSeats();
+    }
+
+    /* ---------- seating ---------- */
+    // The crown lifts off a passenger aircraft to show its seats (seating.js). A seat stays marked for the visit.
+    const seating = AUS.seating && !ctx.software ? AUS.seating.viewer({ THREE, renderer: ctx.renderer, requestDraw, still: ctx.still }) : null;
+    const mySeats = new Map();   // a plane's group -> { seat id as given, section and place }
+    const SEAT_HINT = () => coarse ? 'Tap your seat, or type it above.' : 'Click your seat, or type it above.';
+    let seatHover = null;
+    const cabinOf = it => seating && AUS.seating.layout(it.type, it.livery);
+    const put = (selector, text) => { const node = els.card.querySelector(selector); if (node && node.textContent !== text) node.textContent = text; };
+    function seatPanel(it) {
+      const given = cabinOf(it), kinds = [...new Set(given.sections.map(s => s[0]))];
+      const swatch = c => '#' + c.toString(16).padStart(6, '0');
+      return `<div class="ui-seats" hidden><label>Your seat<input type="text" placeholder="14C" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"></label>
+            <p data-seat role="status"></p>
+            <div class="key">${kinds.map(k => `<span><i style="background:${swatch(AUS.seating.CLASS[k].color)}"></i>${k}</span>`).join('')}<span><i style="background:#ff5a1f"></i>Yours</span></div>
+            <small>${given.own ? `A typical ${esc(it.airline.name)} layout for this type.` : 'A typical layout for this type, not this airline’s own.'} Your aircraft may differ.</small></div>`;
+    }
+    function syncSeats() {
+      const box = els.card.querySelector('.ui-seats'), button = els.card.querySelector('[data-act="seats"]');
+      if (!box) return;
+      const on = !!selected && seating.current?.group === selected.group, mine = mySeats.get(selected?.group);
+      box.hidden = !on;
+      els.card.classList.toggle('seating', on);
+      button.setAttribute('aria-pressed', on);
+      button.querySelector('span').textContent = on ? 'Close the cabin' : mine ? 'Show seat ' + mine.id : 'Show seating';
+      put('[data-seat]', mine ? mine.text : SEAT_HINT());
+    }
+    function showSeats(on) {
+      if (!seating || !on && !seating.current) return;
+      if (on) {
+        setCircling(false);
+        seating.open(selected.group, selected.spec, cabinOf(selected), cabinRoom().tall);
+        const mine = mySeats.get(selected.group);
+        if (mine) seating.choose(mine.seat = AUS.seating.find(seating.current.seats, mine.id)?.seat);
+      } else seating.close();
+      ctx.setDeck(seating.deck());
+      controls.touches.ONE = on ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;   // one finger slides along the rows
+      ring.visible = !on && !!selected && !selected.motion;
+      seatHover = null;
+      syncSeats();
+      updateInset();
+    }
+    function chooseSeat(seat, id = seat.id, typed) {
+      const text = `Seat ${id} · ${seat.place} · ${seat.cls}`;
+      mySeats.set(selected.group, { seat, id, text });
+      seating.choose(seat);
+      put('[data-seat]', text);
+      if (typed) { seatHover = null; if (smallSeats(seat)) fly(overCabin(selected, seat.s)); }
+      else { const field = els.card.querySelector('.ui-seats input'); if (field) field.value = id; }
+      requestDraw();
+    }
+    /* Looking down into the cabin from its right side with the nose to the right, or on a tall screen from behind
+       the tail with the nose up, so the whole cabin fits either way. */
+    const cabinRoom = () => {
+      const phone = W <= 640, r = els.card.getBoundingClientRect(), w = phone ? W : W - r.width - 48, h = phone ? H - r.height - 156 : H;
+      return { w, h, tall: h > w };
+    };
+    // Too small for a fingertip: a tap goes closer first.
+    const smallSeats = seat => coarse && seat.w * H / (2 * Math.tan(camera.fov * Math.PI / 360) * camera.position.distanceTo(seating.point(seat))) < 20;
+    function overCabin(it, station) {
+      const o = seating.current, S = o.shell, { w: freeW, h: freeH, tall } = cabinRoom();
+      const mid = o.group.localToWorld(new THREE.Vector3(o.spec.origin - (station ?? (S.from + S.to) / 2), S.floor + 0.6, 0)), d = it.dir, r = [-d[1], d[0]];
+      const fov = 30, unit = 2 * Math.tan(fov * Math.PI / 360) / H, across = 2 * S.half((S.from + S.to) / 2);
+      const long = station === undefined ? S.to - S.from + 2 : 0, wide = across + (station === undefined ? 3 : 0.8);
+      const far = tall ? Math.max(long / (freeH * unit), wide / (freeW * unit)) * 0.98 : Math.max(long / (freeW * unit), wide / (freeH * unit)) * 1.06, out = tall ? [-d[0], -d[1]] : r;
+      return { pos: [mid.x + out[0] * far * 0.14, mid.y + far * 0.99, mid.z + out[1] * far * 0.14], at: mid.toArray(), fov };
     }
     function setCircling(on) {
       circling = on;
@@ -724,6 +863,7 @@
         feed?.render();
       }
       leaveSearch(); noteMoved(); setCircling(false);
+      showSeats(false);
       if (!selected && !opts.snap) before = { pos: camera.position.toArray(), at: controls.target.toArray(), fov: camera.fov };
       feed?.focusAircraft();
       selected = it;
@@ -739,6 +879,7 @@
     function deselect(back) {
       if (!selected) return;
       // closing the card goes back to the wider view, unless the visitor has already moved well away
+      showSeats(false);
       const goHome = back && selected.motion && !before;
       if (back && before && camera.position.distanceTo(selected.center) < 0.7 * new THREE.Vector3(...before.pos).distanceTo(selected.center)) fly(before);
       before = null;
@@ -861,9 +1002,11 @@
       if(it.flight?.live){
         const row=it.flight.row;
         AUS.live.credit(els.card.querySelector('[data-card-credit]'),it.flight.source);
-        els.card.querySelector('[data-telemetry]').textContent=Math.round(row.knots)+' kt · '+
-          (row.alt==='ground'?'On the ground':row.alt.toLocaleString('en-US')+' ft MSL');
-        els.card.querySelector('[data-observation]').textContent=(row.example?'Recorded '+AUS.live.date(row.at):'Observed '+AUS.live.time(row.at))+(row.heading==null?' · Heading unknown':'');
+        const put=(key,text)=>{ const node=els.card.querySelector(key); if(node.textContent!==text) node.textContent=text; };
+        put('[data-telemetry]',Math.round(row.knots)+' kt · '+
+          (row.alt==='ground'?'On the ground':row.alt.toLocaleString('en-US')+' ft MSL'));
+        put('[data-observation]',(row.example?'Recorded '+AUS.live.date(row.at):'Reported '+AUS.live.time(row.at))+(row.heading==null?' · Heading unknown':''));
+        put('[data-estimate]',it.motion.way && it.motion.way.duration?'Movement since then is estimated':'');
         return;
       }
       const { height, speed } = it.motion.pose;
@@ -980,6 +1123,15 @@
     /* ---------- pointing at aircraft ---------- */
     const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
     let pointer = null, hovered = null, down = null;
+    function seatAt(x, y) {
+      if (!seating?.current) return null;
+      const r = canvas.getBoundingClientRect();
+      ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+      camera.updateMatrixWorld(); ray.setFromCamera(ndc, camera);
+      const hit = seating.at(ray.ray), seats = seating.current.seats;
+      // From far off the cabin is thinner than a fingertip, so a near miss counts.
+      return hit?.id || !smallSeats(seats[seats.length >> 1]) ? hit : seating.at(ray.ray, 3) || hit;
+    }
     function pickAt(x, y) {
       const r = canvas.getBoundingClientRect();
       ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
@@ -1010,16 +1162,29 @@
       pointer = [e.clientX, e.clientY];
       if (!hoverFrame) hoverFrame = requestAnimationFrame(() => {
         hoverFrame = 0;
-        if (pointer) setHover(pickAt(...pointer));
+        if (pointer) {
+          const spot = seatAt(...pointer);
+          seatHover = spot && spot !== true ? spot : null;
+          setHover(spot ? null : pickAt(...pointer));
+          document.body.classList.toggle('picking', !!seatHover || !!hovered);
+        }
         pointer = null;
         positionTag();
       });
     });
-    canvas.addEventListener('pointerleave', () => { pointer = null; setHover(null); positionTag(); });
+    canvas.addEventListener('pointerleave', () => { pointer = null; seatHover = null; setHover(null); positionTag(); });
     canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
     canvas.addEventListener('pointerup', (e) => {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || performance.now() - down.t > 500) return;
+      const spot = seatAt(e.clientX, e.clientY);
+      if (spot) {
+        if (spot === true) return;
+        if (!smallSeats(spot)) chooseSeat(spot);
+        else { fly(overCabin(selected, spot.s)); put('[data-seat]', 'Now tap your seat. Swipe for other rows.'); }
+        return;
+      }
       const it = pickAt(e.clientX, e.clientY);
+      if (it === selected && it) return;   // it is already open
       if (it) select(it);
       else if (selected && e.button === 0) deselect(false);   // a click on open ground closes the card where you are
     });
@@ -1094,6 +1259,12 @@
     function frame(dt, settled) {
       time += dt;
       playback();
+      if (seating) {
+        // A new mesh, or none, means this aircraft has moved on: put the crown back.
+        if (seating.current && (!selected || selected.group !== seating.current.group)) showSeats(false);
+        if (seating.update(dt)) requestDraw();
+        if (seating.current) ctx.setDeck(seating.deck());
+      }
       camera.updateMatrixWorld();
       if (forcedHover) setHover(forcedHover);
       { const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z); if (Math.abs(az - needleAt) > 0.004) { needleAt = az; els.compass.querySelector('.needle').style.transform = `rotate(${az.toFixed(3)}rad)`; } }
@@ -1125,6 +1296,15 @@
       if (settled || (capAt -= dt) <= 0) { capAt = 0.25; caption(); }
     }
     function positionTag() {
+      const spot = seating?.current && (seatHover || seating.current.chosen);
+      if (spot) {
+        const mine = spot === seating.current.chosen, id = mine ? mySeats.get(seating.current.group)?.id || spot.id : spot.id;
+        const p = seating.point(spot), s = screenOf(p.x, p.y, p.z);
+        els.seatTag.textContent = mine ? 'Your seat · ' + id : `${id} · ${spot.place}`;
+        els.seatTag.style.display = s ? 'block' : 'none';
+        els.seatTag.classList.toggle('mine', mine);
+        if (s) els.seatTag.style.transform = `translate(${s[0]}px, ${s[1]}px) translate(-50%, -100%)`;
+      } else els.seatTag.style.display = 'none';
       const tagFor = hovered && hovered !== selected ? hovered : null;
       if (tagFor) {
         const s = screenOf(tagFor.center.x, tagFor.box.max.y + 1.5, tagFor.center.z);
@@ -1133,7 +1313,7 @@
       } else els.tag.style.display = 'none';
     }
     caption();
-    return { frame, drawMap, track, updateReports, depart, arrive, parked, retire, select: (id) => byId[id] && select(byId[id]), items, places };
+    return { frame, drawMap, track, updateReports, notice, depart, arrive, parked, retire, select: (id) => byId[id] && select(byId[id]), items, places };
   }
 
   AUS.ui = { mount };
