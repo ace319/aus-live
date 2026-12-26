@@ -404,6 +404,32 @@ body.touring .ui-toasts, body.touring .ui-how { visibility: hidden; }
 @media (max-height: 640px) { .ui-welcome { padding-block: 18px; } .ui-welcome h2 { font-size: 32px; } .ui-welcome .moves, .ui-welcome .note { margin-top: 14px; } .ui-welcome .moves { gap: 12px 20px; } }
 @media (prefers-reduced-motion: reduce) { .ui-welcome[open] { animation: none; } .ui-tour .tip, .ui-tour .ring, .ui-tour .shade { transition: none; } }
 
+/* ---- an offer from live.js: a word about the feed and one thing to do ---- */
+.ui-notice:not([hidden]) { position: absolute; z-index: 2; bottom: calc(var(--gutter) + 62px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: min(620px, calc(100vw - 2 * var(--gutter))); padding: 10px 12px 10px 18px; border-radius: 22px; font-size: 14px; line-height: 1.4; color: var(--ink); background: var(--panel-strong); }
+.ui-notice .go { flex: none; height: 36px; padding: 0 16px; border-radius: 999px; font-size: 13.5px; font-weight: 600; color: #fff; background: var(--ink); }
+.ui-notice .ui-x { position: static; flex: none; }
+body.touring .ui-notice { visibility: hidden; }
+@media (max-width: 640px) {
+  .ui-notice:not([hidden]) { flex-wrap: wrap; width: auto; left: var(--gutter); right: var(--gutter); transform: none; padding-right: 48px; }
+  .ui-notice .ui-x { position: absolute; }
+  body.has-card .ui-notice { display: none; }
+}
+
+/* ---- a phone on its side: the card takes the full height, and what it would cover steps away ---- */
+@media (max-height: 500px) and (min-width: 641px) {
+  :root { --gutter: 14px; }
+  .ui-card { top: var(--gutter); bottom: auto; width: 330px; max-height: calc(100dvh - 2 * var(--gutter)); }
+  .ui-card .body { padding: 12px 16px 14px; }
+  .ui-card h2 { font-size: 21px; }
+  .ui-card .status { margin-top: 8px; padding: 8px 12px; }
+  .ui-card .depart, .ui-card dl, .ui-card .acts { margin-top: 10px; }
+  .ui-card dl .wide { display: none; }
+  .ui-card .depart { padding: 10px; }
+  body.has-card .ui-search, body.has-card .ui-about-btn, body.has-card .ui-tools { display: none; }
+  .ui-about, .ui-help { top: var(--gutter); bottom: var(--gutter); max-height: none; }
+  .ui-welcome .acts { position: sticky; bottom: -18px; margin-inline: -32px; padding: 10px 32px 14px; background: #fffaf6; }
+}
+
 /* ---- the cinematic look (kit.js, AUS.LOOKS.d): dusk panels, warm light on the edges ----
    No backdrop blur here: over a moving scene the browser redoes it every frame. */
 body.cinematic {
@@ -441,3 +467,5 @@ body.cinematic .ui-welcome > small, body.cinematic .ui-tour small { color: #ffb4
 body.cinematic .ui-welcome .go, body.cinematic .ui-help .go, body.cinematic .ui-tour .nav .next { background: var(--hot); color: #2b1226; font-weight: 600; }
 body.cinematic .ui-welcome .own { border-color: rgba(255, 224, 206, 0.32); }
 body.cinematic .ui-tour .try .ok { color: #8ee6b6; background: rgba(90, 210, 150, 0.16); }
+body.cinematic .ui-notice .go { background: var(--hot); color: #2b1226; }
+@media (max-height: 500px) and (min-width: 641px) { body.cinematic .ui-welcome .acts { background: #241a30; } }

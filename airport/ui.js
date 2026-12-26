@@ -59,7 +59,7 @@
   // a camera looking at (x, z) from the southeast, d meters away: the sun is behind the camera's left shoulder
   const viewOf = (x, z, d, y = 0) => ({ pos: [x + 0.45 * d, y + 0.5 * d, z + 0.74 * d], at: [x, y, z] });
 
-  function makePlaces(field, kit, home, showCity) {
+  function makePlaces(field, kit, showCity) {
     const runway = (ref, k) => {
       const r = (field.runways || []).find((w) => w.ref === ref);
       if (!r) return null;
@@ -68,7 +68,7 @@
     };
     const e = runway('18L/36R', 0.22), w = runway('18R/36L', 0.3);
     const list = [
-      { id: 'terminal', name: 'Barbara Jordan Terminal', sub: 'The main terminal', x: -373, z: 15, y: 30, r: 520, near: 260, far: 9000, view: home, also: 'gates concourse' },
+      { id: 'terminal', name: 'Barbara Jordan Terminal', sub: 'The main terminal', x: -373, z: 15, y: 30, r: 520, near: 260, far: 9000, view: { pos: [-205, 62, 205], at: [-385, 6, 0], fov: 40 }, also: 'gates concourse' },
       { id: 'departures', name: 'Departures', sub: 'Upper level airline drop-off', x: -451, z: -69, y: 9, r: 75, near: 68, far: 730, view: { pos: [-468, 8.5, -79], at: [-444, 9, -65], fov: 45 }, also: 'ticketing check-in upper level dropoff drop off curb' },
       { id: 'arrivals', name: 'Arrivals', sub: 'Lower level passenger pickup', x: -445, z: -71, y: 3, r: 75, near: 68, far: 730, view: { pos: [-494, 2.72, -78.9], at: [-453, 2, -69], fov: 47 }, also: 'baggage claim lower level pickup curb' },
       showCity && AUS.downtown && { id: 'downtown', name: 'Downtown Austin', sub: 'Lady Bird Lake · Skyline', x: -7810, z: -7275, y: 220, r: 1500, near: 3700, far: 9200, view: AUS.downtown.view, also: 'city congress avenue bridge texas capitol waterline frost bank tower independent' },
@@ -154,7 +154,7 @@
     const searchable = () => items.concat(alternatives.filter(it => byId['gate-' + it.gate] && byId['gate-' + it.gate].livery !== it.livery));
     const routeText = f => f ? (f.from ? 'from ' : 'to ') + (f.city || f.from || f.to || 'unknown') : '';
     const flightLabel = it => it.flight?.live ? it.flight.ident+' · '+it.airline.name : it.flight ? [it.flight.ident,routeText(it.flight)].join(' ') : it.short;
-    const places = makePlaces(field, kit, home, !ctx.lite && !ctx.software);
+    const places = makePlaces(field, kit, !ctx.lite && !ctx.software);
     const gates = (field.gates || []).map((g) => ({ ref: String(g.ref), x: g.p[0], z: g.p[1] })).sort((a, b) => Number(a.ref) - Number(b.ref));
     const coarse = window.matchMedia('(pointer: coarse)').matches;
 
@@ -186,8 +186,8 @@
         <p>Turn off road traffic to save battery while following flights.</p>` : ''}
         <label class="ui-look">Light and color
           <select data-look aria-label="Light and color">
-            <option value="a">Golden hour</option><option value="b">Blue sky</option>
-            <option value="c">Sunset</option><option value="d">Coastal sunset</option><option value="now">Original</option>
+            <option value="d">Coastal sunset</option><option value="a">Golden hour</option>
+            <option value="b">Blue sky</option><option value="c">Sunset</option><option value="now">Original</option>
           </select>
         </label>
         <p>Changing the light reloads the airport.</p>
@@ -213,6 +213,7 @@
         <div class="ui-results frost" role="listbox"></div>
       </div>
       <a class="ui-advisory frost" role="status" hidden href="https://nasstatus.faa.gov/" target="_blank" rel="noopener"></a>
+      <div class="ui-notice frost" role="status" hidden><span></span><button class="go"></button><button class="ui-x" aria-label="Dismiss">${svg('close')}</button></div>
       ${operations && snapshotTime ? `<div class="ui-snapshot frost"><div><b>Offline replay · <span data-replay-time></span></b><small>Simulated · ${snapshot.north?'36L arrivals · 36R departures':'18R arrivals · 18L departures'}</small></div><a href="${esc(location.href)}">Restart</a></div>` : snapshot && !(schedule && traffic) ? `<div class="ui-snapshot frost"><div><b>${snapshotTime ? schedule ? 'FlightAware · Schedule replay' : 'FlightAware snapshot' : 'Snapshot unavailable'}</b><small>${snapshotTime ? esc(snapshotTime) + (schedule ? '' : '<br>'+snapshotSummary()) : esc(snapshot.reason||'No saved board was found.')}</small></div><a href="${esc(modeURL.href)}">Simulation</a></div>` : ''}
       ${traffic ? `<div class="ui-feed">
         <button class="ui-feed-btn frost" aria-expanded="false" aria-controls="ui-feed-panel">${svg('feed')}<b>Activity</b><span class="n"></span></button>
@@ -468,7 +469,11 @@
     function caption() {
       const t = controls.target, away = camera.position.distanceTo(t);
       let name = 'Austin-Bergstrom', sub = 'International Airport';
+      const close = (p, v, r) => Math.hypot(p.x - v[0], p.y - v[1], p.z - v[2]) < r;
+      const chosen = places.find(pl => { const span = Math.hypot(...pl.view.pos.map((v, i) => v - pl.view.at[i])) * 0.04; return close(t, pl.view.at, span) && close(camera.position, pl.view.pos, span); });
       if (selected) { const i = selected.whereLong.indexOf(', '), j = selected.whereLong.indexOf(' · '), k = j > 0 ? j : i; name = k > 0 ? selected.whereLong.slice(0, k) : selected.where; sub = k > 0 ? selected.whereLong.slice(k + (j > 0 ? 3 : 2)).replace(/^./, (ch) => ch.toUpperCase()) : selected.airline.name; }
+      // Standing where a place's own view puts you, that is the name, whatever else is nearby.
+      else if (chosen) { name = chosen.name; sub = chosen.sub; }
       // The two curbs share a footprint. Resolve the level before looking
       // for nearby gates or ranking places by their map coordinates.
       else if (Math.abs(camera.position.x+482)<3 && camera.position.z<-85 && camera.position.z>-226 && camera.position.y<11 && camera.position.y>6) {
@@ -601,6 +606,24 @@
     $('.ui-clear').addEventListener('click', (e) => { e.preventDefault(); els.input.value = ''; els.input.focus(); renderResults(); });
     function leaveSearch() { els.input.blur(); openSearch(false); }
 
+    /* ---------- an offer that waits for an answer, and never acts by itself ---------- */
+    const noticeEl = $('.ui-notice');
+    let dismissed = '';
+    function notice(text, action, go) {
+      noticeEl.hidden = !text || text === dismissed;
+      if (!text) { dismissed = ''; return; }
+      if (noticeEl.hidden) return;
+      noticeEl.querySelector('span').textContent = text;
+      const b = noticeEl.querySelector('.go');
+      b.textContent = action;
+      b.onclick = () => {
+        // Leaving the page while offline would swap the airport for the browser's error page.
+        if (navigator.onLine === false) noticeEl.querySelector('span').textContent = 'You are offline. Try again when you are connected.';
+        else go();
+      };
+      noticeEl.querySelector('.ui-x').onclick = () => { dismissed = text; noticeEl.hidden = true; };
+    }
+
     /* ---------- going places ---------- */
     function goPlace(pl) { leaveSearch(); deselect(); noteMoved(); fly(pl.view, { snap: ['highway','stadium','uttower','utathletics','downtown','arrivals','departures','walkway'].includes(pl.id) }); }
     function goGate(g) {
@@ -654,7 +677,7 @@
           <h2>${live ? esc(it.flight.row.type) : esc(it.spec.name)}</h2>
           <div class="where">${svg('pin')}<span>${esc(it.whereLong)}</span></div>
           <div class="status">${it.flight?.live
-            ? `<b><i></i>${esc(it.flight.ident)}</b><p data-telemetry></p><p data-observation></p><p>Gate unconfirmed</p><p data-card-credit></p>`
+            ? `<b><i></i>${esc(it.flight.ident)}</b><p data-telemetry></p><p data-observation></p><p data-estimate></p><p>Gate unconfirmed</p><p data-card-credit></p>`
             : it.motion
             ? `<b><i></i>${esc(flightLabel(it))}</b><p>${source} · Gate ${esc((incoming||leaving).stand.gate)}</p><p data-telemetry></p>`
             : it.flight ? `<b><i></i>${esc(flightLabel(it))}</b><p>${it.flight.taxi ? 'Simulated docking' : it.flight.inferred ? 'Estimated gate position · Departure '+esc(localTime(it.flight.out)) : it.flight.simulated ? 'Simulated departure'+estimate : it.flight.out ? 'Replay · '+esc(localTime(it.flight.out)) : 'Gate arrival · '+esc(localTime(it.flight.actualIn))}</p>`
@@ -861,9 +884,11 @@
       if(it.flight?.live){
         const row=it.flight.row;
         AUS.live.credit(els.card.querySelector('[data-card-credit]'),it.flight.source);
-        els.card.querySelector('[data-telemetry]').textContent=Math.round(row.knots)+' kt · '+
-          (row.alt==='ground'?'On the ground':row.alt.toLocaleString('en-US')+' ft MSL');
-        els.card.querySelector('[data-observation]').textContent=(row.example?'Recorded '+AUS.live.date(row.at):'Observed '+AUS.live.time(row.at))+(row.heading==null?' · Heading unknown':'');
+        const put=(key,text)=>{ const node=els.card.querySelector(key); if(node.textContent!==text) node.textContent=text; };
+        put('[data-telemetry]',Math.round(row.knots)+' kt · '+
+          (row.alt==='ground'?'On the ground':row.alt.toLocaleString('en-US')+' ft MSL'));
+        put('[data-observation]',(row.example?'Recorded '+AUS.live.date(row.at):'Reported '+AUS.live.time(row.at))+(row.heading==null?' · Heading unknown':''));
+        put('[data-estimate]',it.motion.way && it.motion.way.duration?'Movement since then is estimated':'');
         return;
       }
       const { height, speed } = it.motion.pose;
@@ -1133,7 +1158,7 @@
       } else els.tag.style.display = 'none';
     }
     caption();
-    return { frame, drawMap, track, updateReports, depart, arrive, parked, retire, select: (id) => byId[id] && select(byId[id]), items, places };
+    return { frame, drawMap, track, updateReports, notice, depart, arrive, parked, retire, select: (id) => byId[id] && select(byId[id]), items, places };
   }
 
   AUS.ui = { mount };

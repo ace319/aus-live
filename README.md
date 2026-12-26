@@ -42,6 +42,7 @@ to system fonts when offline. Only the private board can spend the single Flight
 
 - `/airport/` checks live positions first and switches to a labeled simulation during outages. Use `?flights=explore` for simulation or `?flights=reports` for ADS-B only. The terminal appears first, then the distant scenery. Try `?quality=lite` for lower power.
 - A first visit opens a short welcome that offers a tour. The question mark lists every move and reopens the tour. Use `?welcome=1` or `?welcome=0` to force the welcome on or off, and `?tour=1` to start the tour.
+- The default light is Coastal sunset. About has the others, or use `?look=a`, `b`, `c` or `now`.
 - `/plane/` shows the aircraft gallery.
 
 **Explore** uses invented flight numbers and cities. Search by number, gate, airline or city. An explicit

@@ -30,13 +30,19 @@ try {
   await wake(600000);
   assert.equal(calls,1);
   kind='empty';
-  const transition=async ms=>{
-    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:45000}),wake(ms)]);
+  // The page never changes source by itself. It offers, and the visitor's click makes the change.
+  const offer=text=>page.waitForFunction(text=>!document.querySelector('.ui-notice').hidden && document.querySelector('.ui-notice span').textContent.includes(text),{timeout:15000},text);
+  const accept=async()=>{
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:45000}),page.click('.ui-notice .go')]);
     await ready();
   };
-  await transition(1300000);
+  await wake(1300000);
+  await offer('Live flights are available again');
+  assert.equal(await mode(),'Auto · Simulated');
+  await accept();
   assert.equal(await mode(),'Auto · Live');
   assert.equal(await page.evaluate(()=>__debug.ui.items.length),0);
+  await offer('No airline flights are being reported');
   assert.equal(calls,3);
   kind='reported';
   await page.reload({waitUntil:'domcontentloaded'});
@@ -45,9 +51,11 @@ try {
   assert.equal(await page.evaluate(()=>__debug.ui.items[0].flight.ident),'SWA607');
   assert.equal(calls,4);
   kind='limited';
-  await transition(200000);
-  assert.equal(await mode(),'Auto · Simulated');
+  await wake(200000);
+  await page.waitForFunction(()=>/Last report/.test(document.querySelector('[data-reported]').textContent));
+  assert.equal(await mode(),'Auto · Live');
+  assert.equal(await page.evaluate(()=>__debug.ui.items.length),1);
   assert.equal(paid,0);
   assert.deepEqual(errors,[]);
-  console.log('Auto passed • quota backoff, recovery, empty report, reported aircraft, fallback, no board requests');
+  console.log('Auto passed • quota backoff, recovery on request, empty report, reported aircraft, last positions kept, no board requests');
 } finally { await browser.close(); }

@@ -95,6 +95,7 @@ test('KAUS extracts clear sky, variable wind, overcast and fog without forwardin
 globalThis.window={AUS:{}};
 await import('../plane/aircraft.js');
 for(const type of ['b737','a320','a220','e175','crj','b767','widebody','bizjet','c208','aus-airlines']) await import('../plane/types/'+type+'.js');
+await import('../airport/glide.js');
 await import('../airport/live.js');
 test('airline, projection and altitude match the given report with no assumed gate',()=>{
   const live=window.AUS.live;
@@ -141,11 +142,11 @@ test('optional aircraft key goes only to adsb.lol and never enters the response'
   assert.equal(r.status,200);
   assert.doesNotMatch(await r.text(),/test-only/);
 });
-test('hidden tabs stop polling, live reports update the selected flight and an outage clears positions',async t=>{
+test('hidden tabs stop polling, live reports update the selected flight and an outage keeps the last ones for half an hour',async t=>{
   const {AUS}=window;
   const view=Object.create(null);
   let visibility;
-  const calls=[],positions=new Map(),removed=[];
+  const calls=[],positions=new Map(),removed=[],notices=[];
   let broken=false,row={ident:'SWA108',type:'B738',alt:'ground',heading:90,knots:0,at:now,lat:30.2,lon:-97.66};
   t.mock.timers.enable({apis:['Date','setTimeout'],now});
   const oldFetch=globalThis.fetch;
@@ -175,7 +176,7 @@ test('hidden tabs stop polling, live reports update the selected flight and an o
     live:true,weather(){},draw(){},release(){},
     kit:{fromLatLon:(lat,lon)=>[lat,lon]},fleet:{add(){}},
     build:()=>({group:{position:{set(){}},rotation:{}},setGear(){}}),
-    ui:{arrive(p){positions.set(p.flight.ident,p)},retire(p){removed.push(p);positions.delete(p.flight.ident)},updateReports(){}}
+    ui:{arrive(p){positions.set(p.flight.ident,p)},retire(p){removed.push(p);positions.delete(p.flight.ident)},updateReports(){},notice(text){if(text||notices.length)notices.push(text)}}
   });
   assert.deepEqual(calls,[]);
   document.hidden=false;
@@ -199,15 +200,21 @@ test('hidden tabs stop polling, live reports update the selected flight and an o
   document.hidden=false;
   visibility();
   await flush();
+  assert.equal(positions.get(row.ident),original,'one failed check keeps the aircraft');
+  assert.match(view['#ui [data-reported]'].textContent,/^1 aircraft · Last report /);
+  assert.deepEqual(notices,[]);
+  t.mock.timers.tick(181000);
+  await flush();
+  assert.match(notices.at(-1),/^Live updates have stopped\. .* last reported at /);
+  t.mock.timers.tick(1620000);
+  await flush();
   assert.equal(positions.size,0);
   assert.equal(removed[0],original);
   broken=false;
-  t.mock.timers.tick(699000);
-  await flush();
-  assert.equal(positions.size,0);
-  t.mock.timers.tick(1200);
+  t.mock.timers.tick(700200);
   await flush();
   assert.equal(positions.size,1);
+  assert.equal(notices.at(-1),null,'a new report takes the notice away');
 });
 test('credential errors are reduced to a fixed category without passing through details',async()=>{
   const r=await readFeed(store(),{TRAFFIC_DAILY_LIMIT:1},'traffic',now,async()=>new Response('invalid api key private-value',{status:403}));
@@ -295,42 +302,69 @@ test('when the network quota is empty no aircraft query is sent before reset',as
   assert.equal(kv.get('avioBudget'),undefined);
 });
 
-test('automatic source changes wait for the welcome and tour in both directions',async t=>{
+test('the page never reloads by itself, and a change of source is offered instead',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now});
   const originalFetch=globalThis.fetch;
-  const welcome={open:true};
-  let touring=false, reloads=0, online=true;
-  globalThis.document={
-    hidden:false,
-    body:{classList:{contains:key=>key==='touring' && touring}},
-    querySelector:s=>s==='#ui .ui-welcome'?welcome:{},
-    addEventListener(){}
-  };
+  let reloads=0, online=true, offer=null, calls=0;
+  globalThis.document={hidden:false,querySelector:()=>({}),addEventListener(){}};
   globalThis.location={reload(){reloads++;}};
-  globalThis.fetch=async url=>online && url.endsWith('aus-traffic')
-    ? Response.json({aircraft:[],asOf:Date.now(),nextRefresh:Date.now()+180000})
-    : new Response(null,{status:503});
+  globalThis.fetch=async url=>{
+    if(!url.endsWith('aus-traffic')) return new Response(null,{status:503});
+    calls++;
+    if(!online) throw new TypeError('Failed to fetch');
+    return Response.json({aircraft:[],asOf:Date.now(),nextRefresh:Date.now()+180000});
+  };
   t.after(()=>{globalThis.fetch=originalFetch;delete globalThis.location;delete globalThis.document;});
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
-  const initial={due:0};
-  window.AUS.live.start({live:false,initial,weather(){}});
+  const ui={arrive(){},retire(){},updateReports(){},notice(...args){offer=args;}};
+  // Simulated, and the feed comes back: one offer, and no more requests.
+  window.AUS.live.start({live:false,initial:{due:0},weather(){},ui});
   await flush();
+  assert.equal(offer[0],'Live flights are available again.');
+  t.mock.timers.tick(3600000);
+  await flush();
+  assert.equal(calls,1);
   assert.equal(reloads,0);
-  touring=true;
-  welcome.open=false;
-  t.mock.timers.tick(1600);
-  assert.equal(reloads,0);
-  touring=false;
-  t.mock.timers.tick(1600);
+  offer[2]();
+  assert.equal(reloads,1,'only the visitor starts the change');
+  // Live, and the connection drops: it looks again in seconds, and stays put.
+  window.AUS.live.start({live:true,initial:{due:0},weather(){},draw(){},release(){},kit:{},fleet:{add(){}},ui});
+  await flush();
+  assert.match(offer[0],/^No airline flights are being reported/);
+  online=false; calls=0;
+  t.mock.timers.tick(180200);
+  await flush();
+  assert.equal(calls,1);
+  t.mock.timers.tick(30200);
+  await flush();
+  assert.equal(calls,2);
   assert.equal(reloads,1);
+});
 
-  online=false;
-  touring=true;
-  window.AUS.live.start({live:true,initial,weather(){}});
-  await flush();
-  t.mock.timers.tick(1600);
-  assert.equal(reloads,1);
-  touring=false;
-  t.mock.timers.tick(1600);
-  assert.equal(reloads,2);
+test('FAA ground stops are read from a real report, with their end time',()=>{
+  // The lists as the FAA published them on August 1st, 2024, with one stop moved to Austin.
+  const list='<Delay_type><Name>Ground Stop Programs</Name><Ground_Stop_List><Program><ARPT>MCO</ARPT><Reason>thunderstorms</Reason><End_Time>6:00 pm EDT</End_Time></Program><Program><ARPT>AUS</ARPT><Reason>thunderstorms</Reason><End_Time>5:45 pm EDT</End_Time></Program></Ground_Stop_List></Delay_type>';
+  const d=feeds.status.parse(xml(list),now);
+  assert.equal(d.entries.length,2);
+  assert.deepEqual(d.austin,[{airport:'AUS',reason:'thunderstorms',kind:'Ground stop',avg:'',reopen:'',end:'5:45 pm EDT'}]);
+  assert.equal(window.AUS.live.advisory(d.austin[0]),'Ground stop · thunderstorms · Until 5:45 pm EDT');
+});
+
+test('positions refresh each minute only while the day has requests to spare',async()=>{
+  const at=async(hour,used)=>{
+    const kv=store(), t=Math.floor(now/86400000)*86400000+hour*3600000;
+    kv.put('budget',{day:Math.floor(t/86400000),used});
+    const r=await readFeed(kv,{TRAFFIC_DAILY_LIMIT:480},'traffic',t,async()=>new Response(JSON.stringify({now:t,ac:[]})));
+    return ((await r.json()).nextRefresh-t)/1000;
+  };
+  assert.equal(await at(0,0),180);
+  assert.equal(await at(12,100),60);
+  assert.equal(await at(12,240),180);
+  // Watched without a break all day, it still never runs out.
+  const kv=store(), start=(Math.floor(now/86400000)+1)*86400000;
+  for(let t=start;t<start+86400000;){
+    const r=await readFeed(kv,{TRAFFIC_DAILY_LIMIT:480},'traffic',t,async()=>new Response(JSON.stringify({now:t,ac:[]})));
+    assert.equal(r.status,200);
+    t=(await r.json()).nextRefresh;
+  }
 });
