@@ -32,7 +32,7 @@
     /* ---------- the words ---------- */
     const TRUTH = mode.operations ? 'This is a replay of a saved flight board. Gate times are recorded, and the movement between them is simulated.'
       : mode.snapshot ? 'This is a saved flight board. Taxiing, takeoffs and docking are simulated from it.'
-      : mode.live ? 'These aircraft come from live position reports. Some planes and details may be missing.'
+      : mode.live ? 'These aircraft come from live position reports. Movement between reports is estimated, and some planes may be missing.'
       : (mode.fallback ? 'Live positions are not available right now, so these flights are simulated.' : 'These flights are simulated.') + ' The flight numbers, cities and times are made up.';
     const TILES = [
       ['look', 'Look around', coarse ? 'Drag with one finger.' : 'Drag to turn the view.'],

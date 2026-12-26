@@ -58,7 +58,7 @@
   const D = AUS.data;
 
   /* THE LOOK: the light, the air and the grade, in one place. index.html reads the sun, the sky, the haze and the
-     tone curve from it; ground.js reads the grass. 'a' is the look; ?look=now|b|c picks another, for comparing
+     tone curve from it; ground.js reads the grass. 'd' is the look; ?look=a|b|c|now picks another, for comparing
      ('now' is the first, hazier look the others were judged against).
        tone 'aces' is three.js's filmic curve, which mutes color; 'neutral' keeps hues true (the Khronos PBR
        neutral curve), then vib lifts the muted colors more than the already vivid ones, sat lifts all of them,
@@ -94,7 +94,7 @@
       home: { pos: [262, 88, 214], at: [-330, 1, -60] } },
   };
   const look = typeof location !== 'undefined' && new URLSearchParams(location.search).get('look');
-  AUS.LOOK = Object.prototype.hasOwnProperty.call(AUS.LOOKS, look) ? AUS.LOOKS[look] : AUS.LOOKS.a;
+  AUS.LOOK = Object.prototype.hasOwnProperty.call(AUS.LOOKS, look) ? AUS.LOOKS[look] : AUS.LOOKS.d;
   if (typeof document !== 'undefined') document.body?.classList.toggle('cinematic', !!AUS.LOOK.lean);   // ui.css dresses the interface to match
 
   // The east apron uses explicit stand indices from data.stands, even for

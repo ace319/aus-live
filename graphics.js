@@ -11,6 +11,8 @@ window.startAUS = async function (build) {
   // The detailed scene is the default on desktops, including Chrome on macOS.
   let software = quality === 'cpu' || quality === '2d';
   let lite = software || quality === 'lite' || (!quality && matchMedia('(pointer: coarse)').matches);
+  // A phone's own graphics chip smooths edges cheaply. Leave it out when recovering from a failure.
+  let smoothEdges = !lite || (!recovery && matchMedia('(pointer: coarse)').matches);
   let stopped = false, renderer;
   let creationError = '';
   let stage = 'library';
@@ -33,7 +35,7 @@ window.startAUS = async function (build) {
       }, { once: true });
       try {
         renderer = new THREE.WebGLRenderer({
-          canvas, antialias: !lite, logarithmicDepthBuffer: !window.AUS?.LOOK?.lean,   // a lean look fits its depth range to the view instead
+          canvas, antialias: smoothEdges, logarithmicDepthBuffer: !window.AUS?.LOOK?.lean,   // a lean look fits its depth range to the view instead
           powerPreference: lite ? 'low-power' : 'default',
         });
         canvas.addEventListener('webglcontextlost', retry, {once:true});
@@ -45,8 +47,9 @@ window.startAUS = async function (build) {
         canvas.replaceWith(fresh);
         canvas = fresh;
         // Try WebGL without multisampling before switching to software.
-        if (!lite) {
+        if (smoothEdges) {
           lite = true;
+          smoothEdges = false;
         } else software = true;
       }
     }
@@ -57,7 +60,8 @@ window.startAUS = async function (build) {
     const pixelRatio = () => {
       const size = Math.max(innerWidth, innerHeight);
       if (software) return Math.min(1.5, 1920 / size);
-      return lite ? Math.min(1, 1536 / size) : Math.min(2, 2880 / size, devicePixelRatio || 1);
+      // Phones pack in more pixels than they need to draw. Twice the page's own grid looks sharp on all of them.
+      return lite ? Math.min(recovery ? 1 : 2, 1800 / size, devicePixelRatio || 1) : Math.min(2, 2880 / size, devicePixelRatio || 1);
     };
     const graphics = {
       name: software ? 'Software 3D' : renderer.capabilities.isWebGL2 ? 'WebGL 2' : 'WebGL 1',

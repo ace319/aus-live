@@ -1,5 +1,7 @@
 // Three independent visible-tab subscriptions. The server owns the refresh
 // schedule so even a page opened halfway through a cache window stays in sync.
+// Nothing here reloads the page. A change between live and simulated flights
+// is offered to the visitor, because it rebuilds the scene and loses their place.
 (() => {
   const AUS=window.AUS;
   const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit',second:'2-digit'});
@@ -20,7 +22,7 @@
   }
   async function request(name,timeout=12000){
     const r=await fetch('/api/aus-'+name,{cache:'no-store',signal:AbortSignal.timeout(timeout)});
-    if(!r.ok) throw Object.assign(Error('Unavailable'),{retry:Number(r.headers.get('Retry-After'))||0,limited:r.status===429});
+    if(!r.ok) throw Object.assign(Error('Unavailable'),{answered:true,retry:Number(r.headers.get('Retry-After'))||0,limited:r.status===429});
     const data=await r.json();
     const serverTime=Date.parse(r.headers.get('date')) || Date.now();
     if(name==='traffic' && (!Array.isArray(data.aircraft)||!Number.isFinite(data.asOf)||
@@ -30,19 +32,19 @@
   async function firstReport(){
     if(document.hidden) return {due:Date.now()};
     try { return await request('traffic',5000); }
-    catch(err){ return {due:Date.now()+Math.max(300,err.retry||0)*1000}; }
+    catch(err){ return {due:Date.now()+(err.answered?Math.max(300,err.retry):30)*1000}; }
   }
   function poll(name,seconds,onData,onError,initial=null) {
-    let timer, busy=false, due=initial?.due||0, failures=0;
+    let timer, busy=false, due=initial?.due||0, failures=0, cut=false, stopped=false;
     async function check(){
       clearTimeout(timer);
-      if(document.hidden || busy) return;
+      if(document.hidden || busy || stopped) return;
       if(Date.now()<due) {
         timer=setTimeout(check,due-Date.now()+100);
         return;
       }
       busy=true;
-      let report;
+      let report, offset=0;
       try {
         let result=initial?.data?initial:null;
         initial=null;
@@ -51,21 +53,27 @@
         const wait=(data.nextRefresh-serverTime)/1000;
         due=received+1000*(Number.isFinite(wait)?Math.max(10,Math.min(name==='traffic' && data.source==='AvioADSB'?900:seconds,wait)):seconds);
         report=data;
+        offset=serverTime-received;
         failures=0;
+        cut=false;
       } catch(e) {
         const retry=e.retry||0,limited=!!e.limited;
         failures++;
-        due=Date.now()+1000*Math.max(retry,Math.min(1800,300*2**(failures-1)));
+        // No answer at all is usually the visitor's own connection. Look again soon.
+        cut=!e.answered;
+        due=Date.now()+1000*Math.max(retry,Math.min(cut?300:1800,(cut?30:300)*2**(failures-1)));
         onError(retry,limited,due);
       } finally {
         busy=false;
         if(!document.hidden) timer=setTimeout(check,Math.max(100,due-Date.now()+100));
       }
       // A rendering exception must never be mistaken for a provider outage.
-      if(report) onData(report);
+      if(report) onData(report,offset);
     }
     document.addEventListener('visibilitychange',check);
+    globalThis.addEventListener?.('online',()=>{ if(cut){ due=0; check(); } });
     check();
+    return { stop(){ stopped=true; clearTimeout(timer); } };
   }
   const covers={FEW:'Few clouds',SCT:'Scattered clouds',BKN:'Broken clouds',OVC:'Overcast',VV:'Obscured sky'};
   function conditions(r){
@@ -76,7 +84,7 @@
   }
   function advisory(e){
     return [e.kind,e.avg?'Average '+e.avg:[e.min,e.max].filter(Boolean).join(' to '),e.trend,e.reason,
-      e.reopen?'Reopens '+e.reopen:e.end].filter(Boolean).join(' · ');
+      e.reopen?'Reopens '+e.reopen:e.end?'Until '+e.end:''].filter(Boolean).join(' · ');
   }
   const types={A20N:'a320',A21N:'a21n',BCS3:'a223',BCS1:'a223',E75L:'e175',E75S:'e175',E70:'e175',
     E90:'e175',E95:'e175',B77W:'b772',B788:'b789',B78X:'b789',A359:'a35k',B763:'b763f'};
@@ -109,9 +117,47 @@
   }
   // ADS-B does not identify the assigned gate. Keep every observed aircraft
   // independent of gate occupancy and leave the bridges at their home positions.
-  function roster({kit,fleet,ui,build,release,draw}){
-    const planes=new Map();
-    return data=>{
+  function roster({kit,fleet,ui,build,release,draw,gliding}){
+    const planes=new Map(), glide=AUS.glide?.(AUS.field);
+    let offset=0, stepped=0;
+    const age=plane=>(Date.now()+offset-plane.flight.row.at)/1000;
+    // A new report: work out the way on from it, and the way over to it.
+    function plot(plane,from){
+      const row=plane.flight.row, p=plane.pose;
+      plane.way=plane.over=null;
+      if(!glide || !gliding || row.example) return;
+      plane.way=glide.estimate(row,p.x,p.z,p.height,p.yaw);
+      plane.over=from && gliding() ? glide.join(from,plane.way,Math.max(0,age(plane))) : null;
+      plane.overAt=Date.now();
+      plane.rests=false;
+    }
+    // Carry every aircraft on to this moment. Returns the ones that moved.
+    function step(){
+      const now=Date.now(), moved=[], paused=stepped && now-stepped>2000;
+      stepped=now;
+      for(const plane of planes.values()){
+        if(!plane.way || plane.rests) continue;
+        const t=Math.max(0,age(plane));
+        // After a pause (a hidden tab, the film) ease back in rather than jump.
+        if(paused){ plane.over=glide.join(plane.pose,plane.way,t); plane.overAt=now; }
+        const s=(now-plane.overAt)/1000;
+        if(plane.over && s>=plane.over.duration) plane.over=null;
+        const q=plane.over?plane.over.at(s):plane.way.at(t);
+        plane.rests=!plane.over && t>=plane.way.duration;
+        const phase=!plane.rests || /^(Stopped|Landing)/.test(q.phase)?q.phase:
+          q.phase==='Airborne'?'Last seen in the air':'Last seen '+q.phase.toLowerCase();
+        Object.assign(plane.pose,{x:q.x,z:q.z,height:q.height,yaw:q.yaw,phase});
+        plane.doing=phase;
+        plane.group.position.set(q.x,q.height-plane.spec.ground,q.z);
+        plane.group.rotation.y=q.yaw;
+        const gear=q.height<300;
+        if(gear!==plane.gearDown) plane.setGear(plane.gearDown=gear);
+        moved.push(plane);
+      }
+      return moved;
+    }
+    function apply(data,ahead=0){
+      offset=ahead;
       const rows=new Map(data.aircraft.map(r=>[r.ident,r]));
       for(const [id,plane] of planes){
         const row=rows.get(id);
@@ -123,21 +169,26 @@
       for(const [id,row] of rows){
         let plane=planes.get(id);
         if(plane) {
+          const from=plane.way?{...plane.pose}:null;
           position(plane,row,kit,data.source);
+          plot(plane,from);
           continue;
         }
         const choice=model(row);
         if(!choice) continue;
         plane={...build(choice),...choice,parked:null};
         position(plane,row,kit,data.source);
+        plot(plane,null);
         fleet.add(plane.group);
         planes.set(id,plane);
         ui.arrive(plane);
       }
+      if(gliding?.()) step();
       ui.updateReports();
       draw();
       return planes.size;
-    };
+    }
+    return {apply,step};
   }
   function start(ctx) {
     const $=selector=>document.querySelector('#ui '+selector);
@@ -161,15 +212,8 @@
       banner.hidden=true;
       $('[data-faa]').textContent='FAA status unavailable';
     });
-    // Switching sources rebuilds the scene. Wait in both directions,
-    // and cancel a pending reload if the current source recovers first.
-    let pending;
-    function reloadWhenIdle(){
-      clearTimeout(pending);
-      if(document.body?.classList.contains('touring') || $('.ui-welcome')?.open || $('.ui-film')?.open) {
-        pending=setTimeout(reloadWhenIdle,1500);
-      } else location.reload();
-    }
+    const notice=(...args)=>ctx.ui?.notice?.(...args);
+    const simulation=['See simulated flights',()=>{ const u=new URL(location.href); u.searchParams.set('flights','explore'); location.assign(u); }];
     if(!ctx.live){
       if(ctx.initial){
         const showRetry=due=>{
@@ -177,16 +221,18 @@
           if(label) label.textContent='Live positions unavailable · Retry '+time(due);
         };
         showRetry(ctx.initial.due);
-        // Reload only on a change of source. Parked models and bridges belong
-        // to the simulation, and must never overlap an observed aircraft.
-        poll('traffic',180,reloadWhenIdle,(_,__,due)=>{
-          clearTimeout(pending);
-          showRetry(due);
-        },ctx.initial);
+        // Parked models and bridges belong to the simulation, and must never
+        // overlap an observed aircraft, so going live takes a fresh page.
+        const watch=poll('traffic',180,()=>{
+          watch.stop();   // the offer stands, and asking again would spend the shared quota
+          const label=$('[data-next-live]');
+          if(label) label.textContent='Live positions are available';
+          notice('Live flights are available again.','Show live flights',()=>location.reload());
+        },(_,__,due)=>showRetry(due),ctx.initial);
       }
       return;
     }
-    const apply=roster(ctx);
+    const {apply,step}=roster(ctx);
     const label=$('[data-reported]');
     const byline=$('[data-feed-credit]');
     function unavailable(on,source){
@@ -195,7 +241,8 @@
       $('[data-no-feed]').hidden=!on;
       $('[data-moving]').hidden=on;
       $('.ui-feed .now').hidden=on;
-      $('.ui-hint').textContent=on?'Positions unavailable · Select Explore for simulation':'Reported positions · Updates every '+(source==='AvioADSB'?15:3)+' min';
+      $('.ui-hint').textContent=on?'Positions unavailable · Select Explore for simulation':ctx.gliding?.()?'Live positions · Movement between reports is estimated':
+        'Live positions · Updates every '+(source==='AvioADSB'?'15 min':'few minutes');
     }
     let sample=false,online=false;
     const example=$('[data-sample]');
@@ -216,24 +263,46 @@
       }catch{example.textContent='Retry recorded sample';}
       finally{example.disabled=false;}
     };
-    poll('traffic',180,data=>{
-      clearTimeout(pending);
+    // An outage keeps the last positions, with their time, and lets go of them after half an hour.
+    let last=null, warn, drop;
+    function gone(){
+      last=null;
+      apply({aircraft:[]});
+      unavailable(true);
+      notice('Live positions are not available right now.',...simulation);
+    }
+    poll('traffic',180,(data,offset)=>{
+      clearTimeout(warn);
+      clearTimeout(drop);
+      warn=drop=null;
       if(sample) apply({aircraft:[]});
-      const count=apply(data);
+      const count=apply(data,offset);
       online=true;
       sample=false;
+      last={count,at:data.asOf};
       $('[data-moving]').textContent='Reported near AUS';
       unavailable(false,data.source);
       label.textContent=count+' aircraft · '+time(data.asOf);
+      if(count) notice(null);
+      else notice('No airline flights are being reported near Austin right now.',...simulation);
     },(retry,limited)=>{
       online=false;
       if(sample) return;
-      if(ctx.initial){ reloadWhenIdle(); return; }
+      if(last){
+        const at=time(last.at);
+        label.textContent=last.count+' aircraft · Last report '+at;
+        $('[data-moving]').textContent='Last reported near AUS';
+        $('.ui-hint').textContent='Live updates are paused · Last report '+at;
+        warn??=setTimeout(()=>notice('Live updates have stopped. Planes are shown where they were last reported at '+at+'.',...simulation),180000);
+        drop??=setTimeout(gone,1800000);
+        return;
+      }
       apply({aircraft:[]});
       unavailable(true);
       label.textContent=limited && retry>0?'Quota reached · Retry after '+time(Date.now()+retry*1000)
         :retry>1800?'Live positions unavailable':'Checking again automatically';
     },ctx.initial);
+    return {step};
   }
   AUS.live={automatic,firstReport,start,model,position,conditions,advisory,time,date,credit};
 })();

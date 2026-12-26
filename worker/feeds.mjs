@@ -1,7 +1,7 @@
 // All time windows below are in seconds. Each feed has its own singleton
 // Durable Object so visitors share a budget and independent refresh locks.
 export const feeds = {
-  traffic: {url:'https://api.adsb.lol/v2/point/30.1945/-97.6699/15', ttl:180, failure:300, cap:480, parse:traffic},
+  traffic: {url:'https://api.adsb.lol/v2/point/30.1945/-97.6699/15', ttl:180, brisk:60, failure:300, cap:480, parse:traffic},
   weather: {url:'https://aviationweather.gov/api/data/metar?ids=KAUS&format=json', ttl:600, failure:300, cap:144, parse:weather},
   status: {url:'https://nasstatus.faa.gov/api/airport-status-information', ttl:300, failure:300, cap:288, parse:status}
 };
@@ -33,8 +33,9 @@ function traffic(body,now) {
     if (nm>(ground?2:15)) continue;
     const heading=[a.true_heading,a.track,a.mag_heading].find(x=>between(x,0,360));
     // Conflicting callsigns cannot be resolved without an identifier.
+    const climb=[a.baro_rate,a.geom_rate].find(x=>between(x,-8000,8000));   // feet a minute
     tracks.set(ident,tracks.has(ident)?null:{
-      ident,type:a.t,lat:a.lat,lon:a.lon,alt:a.alt_baro,knots:a.gs,heading:heading??null,at
+      ident,type:a.t,lat:a.lat,lon:a.lon,alt:a.alt_baro,knots:a.gs,heading:heading??null,...(climb==null||ground?{}:{climb}),at
     });
   }
   return {source:'adsb.lol',license:'ODbL-1.0',asOf,aircraft:[...tracks.values()].filter(Boolean)};
@@ -72,7 +73,9 @@ function status(xml,now) {
   if (!/<AIRPORT_STATUS_INFORMATION>[\s\S]*<\/AIRPORT_STATUS_INFORMATION>/i.test(xml) ||
       !between(asOf,now-1800000,now+300000)) throw Error('Invalid FAA report');
   const entries=[];
-  for(const [,kind,s] of xml.matchAll(/<(Airport|Ground_Delay|Ground_Stop|Delay)>([\s\S]*?)<\/\1>/gi)) {
+  // The FAA lists each ground stop as a Program inside Ground_Stop_List.
+  const stops=xml.replace(/<Ground_Stop_List>([\s\S]*?)<\/Ground_Stop_List>/gi,(_,list)=>list.replace(/<(\/?)Program>/gi,'<$1Ground_Stop>'));
+  for(const [,kind,s] of stops.matchAll(/<(Airport|Ground_Delay|Ground_Stop|Delay)>([\s\S]*?)<\/\1>/gi)) {
     const airport=tag(s,'ARPT');
     if (!/^[A-Z0-9]{3,4}$/.test(airport)) continue;
     const common={airport,reason:tag(s,'Reason')};
@@ -134,6 +137,11 @@ export async function readFeed(kv,env,name,now=Date.now(),load=(url,init)=>fetch
     fallbackReason:second.reason||second.error},alternate.status,Math.min(first.nextRefresh,second.nextRefresh),now);
 }
 
+// Ask more often while the day's requests are running behind an even pace.
+// At the even pace itself this is spec.ttl, so the daily limit still lasts all day.
+function refresh(spec,used,limit,now) {
+  return spec.brisk && limit*(now%86400000)/86400000-used>=20 ? spec.brisk : spec.ttl;
+}
 async function readSource(kv,env,name,spec,limit,now,load) {
   const isAvio=spec===avio, aircraft=name==='traffic'||isAvio;
   const reportKey=isAvio?'avioReport':'lastReport', budgetKey=isAvio?'avioBudget':'budget';
@@ -194,7 +202,7 @@ async function readSource(kv,env,name,spec,limit,now,load) {
         const parsed=source.parse(await r.text(),now);
         data={...parsed,fetched:now};
         status=200;
-        until=now+spec.ttl*1000;
+        until=now+refresh(spec,attempts,limit,now)*1000;
         break;
       }
       const delay=r.headers.get('Retry-After');
