@@ -101,7 +101,7 @@
       { id: 'find', sel: ['.ui-field', '.ui-search.open .ui-results'], title: 'Find anything', text: 'Search for a flight, an airline, a gate or a place' + (city ? ', even downtown.' : '.') + (mode.operations ? '' : ' The menu beside it switches between live and simulated flights.'), run: shut },
       { id: 'feed', sel: ['.ui-feed-btn', '.ui-feed-panel'], title: 'See what is moving', text: mode.live ? `Every aircraft reported near the airport is listed here. ${tap} one to go to it.` : `Pushbacks, takeoffs and arrivals show up here as they happen. ${tap} one to go to it.`, run: shut },
       { id: 'card', sel: ['.ui-card'], soft: true, title: 'Ride along', run: open,
-        text: () => `${tap} any aircraft to open its card. Circle it, or stand beside it at eye level.` + ($('.ui-card [data-depart]') ? ' Depart Gate sends it on its way.' : '') },
+        text: () => `${tap} any aircraft to open its card. Show its seats, or stand beside it at eye level.` + ($('.ui-card [data-depart]') ? ' Depart Gate sends it on its way.' : '') },
       { id: 'map', sel: ['.ui-map .frame'], title: 'Jump across the field', text: `The orange wedge is your view, and the dots are aircraft. ${tap} anywhere to go there.`, run: shut },
       { id: 'end', scene: true, title: 'Where to first?', text: 'You are all set. The question mark has every move, and this tour, whenever you want them.', run: shut },
     ];

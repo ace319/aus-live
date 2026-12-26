@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AUS Live</title>
+<meta name="description" content="Austin-Bergstrom International Airport in 3D, in your browser. Follow planes from gate to takeoff, look inside their cabins and fly over to downtown Austin.">
+<!-- What a shared link shows. It needs full addresses: set SITE_URL for the build to swap in another. -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="AUS Live · Austin-Bergstrom in 3D">
+<meta property="og:description" content="Austin-Bergstrom International Airport in 3D, in your browser. Follow planes from gate to takeoff, look inside their cabins and fly over to downtown Austin.">
+<meta property="og:url" content="https://aus-live.aus-live.workers.dev/airport/">
+<meta property="og:image" content="https://aus-live.aus-live.workers.dev/airport/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Planes parked at the Austin-Bergstrom terminal at sunset">
+<meta name="twitter:card" content="summary_large_image">
 <!-- The site's front door. The airport is the site, so this page only forwards to it. Opened from a folder on
      disk it needs the file name; on a web host the folder address is enough. -->
 <script>location.replace(location.protocol === 'file:' ? 'airport/index.html' : 'airport/');</script>

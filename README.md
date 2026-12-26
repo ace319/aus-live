@@ -61,6 +61,8 @@ The check intercepts flight requests in the test browser. Set `CHROME_PATH` outs
 For Cloudflare Workers, see [the deployment and flight budget guide](docs/CLOUDFLARE.md). The [Vercel setup](docs/DEPLOY.md) remains available.
 
 On the airport page, search for an airline, an aircraft type or a gate, or click any aircraft to see what it is.
+**Show seating** lifts the top off a passenger aircraft so you can find your seat, in a typical layout for that airline.
+Search "security" for the checkpoints and their lanes.
 Drag to look around and scroll to zoom; the map in the corner takes you anywhere on the field. Add `?dev=1` to
 the address for the builder tools: pieces on and off, and the fixed checking views. On the aircraft page, drag to
 orbit and scroll to zoom.

@@ -142,3 +142,25 @@ test('towbar stays on the nose gear through release and returns to the same park
     }
   }
 });
+
+test('no aircraft touches a neighbor on its way in or out, with every gate occupied', () => {
+  // The lines to Gates 32 and 34 meet at the lane, and a straight push from 32 used to cross the aircraft at 34.
+  const {park,gates}=AUS.computePark(FLEET,Aircraft,AUS.gateOptions), runway=AUS.trafficRoute(field), ops=AUS.operations(runway);
+  const airs=pieces.vehicles.layout(park,gates,data,util,field).airs.filter(a=>a.gate), margin=2.5;
+  for (const a of airs) {
+    const o=a.p.spec.origin, outline=[];
+    for (let t=0;t<=a.L;t+=2) outline.push([t,a.half(t)],[t,-a.half(t)]);
+    for (let z=-a.tipZ;z<=a.tipZ;z+=a.tipZ/9) { const {le,te}=a.wingAt(z); outline.push([le,z],[te,z]); }
+    const near=airs.filter(b=>b.gate!==a.gate && util.dist(a.p.nose,b.p.nose)<130);
+    const out=AUS.departures.route(a.p,runway), back=ops.arrival(a.p);
+    for (const [path,from,to] of [[out,out.events.clear,out.events.taxi+40],[back,back.events.dock-60,back.events.dock]])
+      for (let t=from;t<to;t+=1) {
+        const q=path.sample(t), c=Math.cos(q.yaw), n=-Math.sin(q.yaw);
+        for (const b of near) for (const [s,z] of outline) {
+          const [d,w]=b.local([q.x+c*(o-s)-n*z,q.z+n*(o-s)+c*z]);
+          const body=d>-margin && d<b.L+margin && Math.abs(w)<b.half(Math.max(0,Math.min(b.L,d)))+margin;
+          assert.ok(!body && !b.inWing(d,w,margin),`${a.p.type} at Gate ${a.gate} passes too close to Gate ${b.gate}`);
+        }
+      }
+  }
+});

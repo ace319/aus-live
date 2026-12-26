@@ -104,6 +104,18 @@ plug lengths, and were not measured themselves.
 
 Each type file in `plane/types/` says in its opening comment what was measured and what was assumed.
 
+## Cabins and security checkpoints
+
+The seat layouts in `airport/seating.js` are typical ones, fitted to the modeled cabins. Three were compared with
+published seat counts: [Alaska's 737-900ER](https://www.alaskaair.com/content/travel-info/our-aircraft/737-900-er)
+(178, matched), United's 737 MAX 9 seat maps on united.com (179, we show 176) and
+[British Airways' A350-1000](https://www.headforpoints.com/2020/06/28/best-seat-british-airways-a350-seat-map)
+(331, we show 337). The rest have not been checked against a source.
+
+The checkpoints and their lanes come from
+[the airport's security page](https://www.flyaustin.com/travel-security-austin-bergstrom-international-airport),
+read in December 2026. Their positions on the map are approximate.
+
 ## Adding a source
 
 When you measure from something new, add a line here with a link, and say in your pull request what you took from

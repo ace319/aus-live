@@ -7,6 +7,17 @@
 <script>if (/\/[^/.]+$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AUS Live · Austin-Bergstrom</title>
+<meta name="description" content="Austin-Bergstrom International Airport in 3D, in your browser. Follow planes from gate to takeoff, look inside their cabins and fly over to downtown Austin.">
+<!-- What a shared link shows. It needs full addresses: set SITE_URL for the build to swap in another. -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="AUS Live · Austin-Bergstrom in 3D">
+<meta property="og:description" content="Austin-Bergstrom International Airport in 3D, in your browser. Follow planes from gate to takeoff, look inside their cabins and fly over to downtown Austin.">
+<meta property="og:url" content="https://aus-live.aus-live.workers.dev/airport/">
+<meta property="og:image" content="https://aus-live.aus-live.workers.dev/airport/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Planes parked at the Austin-Bergstrom terminal at sunset">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23dc5f35'/%3E%3Cpath fill='white' d='M15 5h2v8l9 5v2l-9-3v6l3 2v2l-4-1-4 1v-2l3-2v-6l-9 3v-2l9-5z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Instrument+Serif:ital@1&display=swap">
@@ -153,6 +164,8 @@
 <script src="cars/suv-mid.js"></script>
 <script src="cars/van-full.js"></script>
 <script src="glide.js"></script>
+<script src="surface.js"></script>
+<script src="seating.js"></script>
 <script src="live.js"></script>
 <script src="film.js"></script>
 <script src="welcome.js"></script>
@@ -780,19 +793,34 @@ function groundPoint(x, y) {
   zoomNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   camera.updateMatrixWorld();
   zoomRay.setFromCamera(zoomNdc, camera);
-  const p = zoomRay.ray.intersectPlane(groundPlane, new THREE.Vector3());
+  if (deck !== null) return zoomRay.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -deck - 0.6), new THREE.Vector3());
+  const found = surface?.hit(zoomRay.ray.origin, zoomRay.ray.direction);
+  const p = found ? new THREE.Vector3(found.x, found.y, found.z) : zoomRay.ray.intersectPlane(groundPlane, new THREE.Vector3());
   return p && p.distanceTo(camera.position) < 15000 ? p : null;
 }
+/* Roofs and walls, read from the finished scene (surface.js). A view often turns about a point inside a building.
+   Before zooming in, move that point out along the line of sight to the roof or wall in front of it. The picture stays
+   the same, and the camera stops at the surface. Coming off a roof, the point goes back down to the ground. */
+let surface = null, lastY = 0, deck = null;   // deck: the height of an open cabin's floor, while one is open
+function pivotOnSurface() {
+  if (!surface || deck !== null) return;
+  const line = controls.target.clone().sub(camera.position), d = line.length(), found = surface.hit(camera.position, line.divideScalar(d));
+  if (!found) return;
+  const t = Math.hypot(found.x - camera.position.x, found.y - camera.position.y, found.z - camera.position.z);
+  if (t < 15000 && (t < d - 0.5 || controls.target.y > 8 && t > d + 0.5)) controls.target.copy(camera.position).addScaledVector(line, Math.max(t, controls.minDistance));
+}
+canvas.addEventListener('touchstart', (e) => { if (e.touches.length === 2 && !flight && !intro) pivotOnSurface(); }, { capture: true, passive: true });
 function zoomBy(amount, point) {   // amount: the log of the distance factor, so -0.7 is about twice as close
   if (intro || ortho) return;
   requestDraw();
   if (performance.now() - zoom.last > 300) controls.dispatchEvent({ type: 'start' });   // stops flights and drift
+  if (amount < 0) pivotOnSurface();
   zoom.last = performance.now();
   zoom.log += amount;
   zoom.point = amount < 0 && point ? point : null;
 }
 window.addEventListener('wheel', (e) => {
-  if (e.target !== canvas) return;
+  if (e.target !== canvas && !e.target.closest?.('.ui-labels')) return;   // a label sits on the view, so scrolling over it still zooms
   e.preventDefault(); e.stopImmediatePropagation();   // OrbitControls' own wheel handler never sees it
   const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
   const gain = e.ctrlKey ? 0.012 : 0.003;   // ctrlKey: a trackpad pinch, which arrives in small steps
@@ -809,7 +837,13 @@ function applyZoom(dt) {
   camera.position.sub(P).multiplyScalar(f).add(P);
   const dy = controls.target.y - ty;   // keep the pivot at its height, so orbiting stays round what you look at
   controls.target.y = ty; camera.position.y -= dy;
-  if (camera.position.y < 1.2) camera.position.y = 1.2;
+  const low = deck === null ? 1.2 : deck + 7;
+  if (camera.position.y < low) camera.position.y = low;
+}
+// Whatever moved it (a pinch, a drag), a camera higher than a roof stays over it.
+function stayAbove() {
+  const roof = surface ? surface.height(camera.position.x, camera.position.z) : 0;
+  if (roof && lastY >= roof && camera.position.y < roof + 1.5) camera.position.y = roof + 1.5;
 }
 /* The interface can cover part of the screen (the aircraft card). The view is shifted so whatever the camera
    looks at sits in the middle of what is left, eased so the scene slides rather than jumps. */
@@ -1113,7 +1147,7 @@ let last = performance.now(), roadTime = 0;
 const hasPlayback = WITH_AIRCRAFT && (demo || live || movers.length>0 || ((replaySchedule || operations) && queue.length > 0));
 let ui = null;
 if (!ortho) {
-  try { ui = AUS.ui.mount({ THREE, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, turnBy, tiltBy, home: () => home(), zoomBy, groundPoint, requestDraw, setRotateHome, curb: () => { controls.autoRotate=false; show('curb',false); }, lite, software, live, fallback, snapshot, switchGate, traffic: hasPlayback ? traffic : null, startAt, season, follow }); }
+  try { ui = AUS.ui.mount({ THREE, renderer, still: STILL, setDeck: (d) => { deck = d; }, scene, camera, controls, canvas, graphics, field: AUS.field, kit, aircraft, fly, setInset, turnBy, tiltBy, home: () => home(), zoomBy, groundPoint, requestDraw, setRotateHome, curb: () => { controls.autoRotate=false; show('curb',false); }, lite, software, live, fallback, snapshot, switchGate, traffic: hasPlayback ? traffic : null, startAt, season, follow }); }
   catch (e) { console.error('interface failed', e); }
 }
 
@@ -1238,7 +1272,9 @@ function frame(idleCheck = false) {
       controls.update(dt);
       controls.enableDamping = true;
       controls.dampingFactor = 0.07;
+      if (!tracking) stayAbove();
     }
+    lastY = camera.position.y;
     if (Math.abs(inset.r - inset.right) > 0.5 || Math.abs(inset.b - inset.bottom) > 0.5) {
       const k = 1 - Math.exp(-dt * 9);
       inset.r += (inset.right - inset.r) * k; inset.b += (inset.bottom - inset.b) * k;
@@ -1287,6 +1323,7 @@ if (!intro) veil.style.display = 'none';
 frame();
 document.title = 'AUS Live · ' + graphics.name;
 window.__debug = { THREE, scene, camera, renderer, controls, groups, show, fly, ui, traffic, movers, get pace() { return paceNow; } };   // for tools/ probes and the performance work
+surface = ortho ? null : AUS.surface(THREE, ...[['terminal', 'context'], ['airside', 'landside']].map(names => names.map(name => groups[name]).filter(Boolean)));
 window.__ready = { view: mode, lite, software, pieces: status, parked: park.length, ui: !!ui, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, readyAfterMs: Math.round(performance.now()) };
 if (finishLandscape) {
   // Let the terminal become interactive before painting the distant countryside.

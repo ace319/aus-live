@@ -45,12 +45,18 @@
   // Gates 25 and 27 open onto the lane beside the west blast screen, one wing's length away. Aircraft keep to the
   // apron side of the lane there and ease back onto the line once they are past the screen.
   const abreast=(p,[x,z]) => (p.gate==='25' || p.gate==='27') && Math.abs(z+135)<6 ? [x,z+6*smooth((x+835)/50)] : [x,z];
+  // Where the line into a stand bends, and the way back out from there. Most stands have a straight line.
+  function knee(p) {
+    if (!p.bend) return null;
+    const {at,out}=p.bend, d=AUS.util.dist(at,out);
+    return {at,back:sub(out,at).map(n=>n/d),straight:AUS.util.dist(at,[p.pos[0],p.pos[2]])};
+  }
   function departureRoute(p,runway,wait=0,field=AUS.field) {
     const road = lane(p.gate,field);
-    const start=[p.pos[0],p.pos[2]], back=p.dir.map(n=>-n);
+    const start=[p.pos[0],p.pos[2]], bent=knee(p), leave=bent?.at || start, back=bent?.back || p.dir.map(n=>-n);
     let turn;
     for (let i=1;i<road.pts.length;i++) {
-      const a=road.pts[i-1], b=road.pts[i], v=sub(b,a), w=sub(a,start);
+      const a=road.pts[i-1], b=road.pts[i], v=sub(b,a), w=sub(a,leave);
       const den=cross(back,v);
       if (Math.abs(den)<1e-8) continue;
       const d=cross(w,v)/den, u=cross(w,back)/den;
@@ -72,12 +78,17 @@
     // A stand can open onto the very start of its lane, so the line runs on straight behind it.
     const lead=60, line=track([road.at(-lead),...road.pts].map(q=>abreast(p,q)).concat(runway.after||[]),{radius:big?40:30,ease:9});
     const from=line.station(lead+stop), rest=line.pose(from), ahead=[Math.cos(rest.yaw),-Math.sin(rest.yaw)];
-    const a=road.at(turn.s), b=mix(a,start,begin), c=[rest.x,rest.z];
+    const a=road.at(turn.s), b=mix(a,leave,begin), c=[rest.x,rest.z];
     // The turn ends a few meters early, so the push finishes straight along the lane.
     const settle=ahead.map((n,i)=>c[i]+n*7), handle = AUS.util.dist(b,settle)*0.5;
     const inControl = mix(b,a,handle/AUS.util.dist(b,a));
     const outControl = ahead.map((n,i)=>settle[i]+n*(reach??handle));
-    const push=[start,b];
+    const push=[start];
+    if (bent) {   // ease round the bend in the line
+      const reach=Math.min(bent.straight,AUS.util.dist(leave,b))*0.95, from=leave.map((n,i)=>n+p.dir[i]*reach), to=leave.map((n,i)=>n+back[i]*reach);
+      for(let k=0;k<=12;k++) push.push(mix(mix(from,leave,k/12),mix(leave,to,k/12),k/12));
+    }
+    push.push(b);
     for(let k=1;k<=28;k++) {
       const t=k/28;
       const mid=mix(inControl,outControl,t);
@@ -123,19 +134,19 @@
         bridge:smooth(t/ready), engine:smooth((t-release)/6),
         tug:t<unhook};
     }
-    return {sample,events,duration, crossing:a, home:tugHome(p,c,ahead,a,unhook)};
+    return {sample,events,duration, crossing:a, home:tugHome(p,c,ahead,a,unhook,bent)};
   }
 
   // Unhooked, the tug pulls ahead of the nose, turns onto the stand line and drives back to where it started: in
   // front of the empty stand, facing the terminal. Its own origin is the towbar's eye; it steers about its middle.
   const TUG=6.6;
-  function tugHome(p,c,ahead,crossing,start) {
+  function tugHome(p,c,ahead,crossing,start,bent) {
     const eye=p.spec.origin-p.spec.gear[0].s, reach=eye+TUG, to=p.dir;
     const from=[c[0]+ahead[0]*reach,c[1]+ahead[1]*reach], home=[p.pos[0]+to[0]*reach,p.pos[2]+to[1]*reach];
     // A tug that ends up past the stand line cuts back to it further in, clear of the wing.
     const past=(from[0]-crossing[0])*ahead[0]+(from[1]-crossing[1])*ahead[1];
     const enter=past>-4 ? 26+past*0.6 : 14;
-    const line=AUS.steer.track([from,ahead.map((n,i)=>from[i]+n*5),to.map((n,i)=>crossing[i]+n*enter),home],{radius:9,ease:3});
+    const line=AUS.steer.track([from,ahead.map((n,i)=>from[i]+n*5),...(bent ? [bent.back.map((n,i)=>crossing[i]-n*enter),bent.at] : [to.map((n,i)=>crossing[i]+n*enter)]),home],{radius:9,ease:3});
     const plan=AUS.steer.drive(line,{from:0,to:line.length,cruise:6,turn:0.5,side:1.3,accel:0.9,brake:0.7});
     // The steering filter rounds the first tangent. Match the towbar
     // exactly at release, then blend into the return over six metres.
@@ -209,5 +220,5 @@
       return true;
     });
   }
-  AUS.departures={abreast,route:departureRoute,tug,slot,clear};
+  AUS.departures={abreast,knee,route:departureRoute,tug,slot,clear};
 })();

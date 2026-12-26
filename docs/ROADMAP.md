@@ -162,7 +162,8 @@ aircraft card, hover tags, a map of the field, labels on places and gates, a loa
 The card's flight status, search by flight number and the security wait are waiting on live data (phase 4).
 
 The search box, the flight card and the fly-alongside camera from the mock, restyled to the quiet type of the
-film. Security wait times go in last because no public feed for Austin has been found. The first step is asking
+film. The checkpoints and their lanes are on the map and in search.
+Security wait times go in last because no public feed for Austin has been found (checked again in December 2026). The first step is asking
 the Austin Department of Aviation. The fallback is a typical wait for the hour, labeled as an estimate.
 
 ### Phase 6. Speed and phones

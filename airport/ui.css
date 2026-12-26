@@ -469,3 +469,49 @@ body.cinematic .ui-welcome .own { border-color: rgba(255, 224, 206, 0.32); }
 body.cinematic .ui-tour .try .ok { color: #8ee6b6; background: rgba(90, 210, 150, 0.16); }
 body.cinematic .ui-notice .go { background: var(--hot); color: #2b1226; }
 @media (max-height: 500px) and (min-width: 641px) { body.cinematic .ui-welcome .acts { background: #241a30; } }
+
+/* seating */
+.ui-seats { margin-top: 16px; padding: 14px; border-radius: 14px; background: rgba(70, 44, 40, 0.06); }
+.ui-seats label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; }
+.ui-seats input { width: 104px; height: 40px; padding: 0 12px; border: 1px solid rgba(70, 44, 40, 0.3); border-radius: 10px; background: transparent; color: var(--ink); font: 500 16px var(--ui); text-align: center; text-transform: uppercase; }
+.ui-seats input::placeholder { color: var(--ink-3); }
+.ui-seats p { margin: 10px 0 0; font-size: 14px; line-height: 1.4; }
+.ui-seats .key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 12.5px; color: var(--ink-2); }
+.ui-seats .key i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+.ui-seats small { display: block; margin-top: 10px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.ui-card.seating .status, .ui-card.seating dl, .ui-card.seating .gate-options { display: none; }   /* the seats take their place */
+.ui-seat-tag { position: absolute; left: 0; top: 0; display: none; margin-top: -8px; padding: 6px 11px; border-radius: 999px; background: #fff3e6; color: #1d1226; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.ui-seat-tag.mine { background: #ff5a1f; }
+body.cinematic .ui-seats { background: rgba(255, 224, 206, 0.07); }
+body.cinematic .ui-seats input { border-color: rgba(255, 224, 206, 0.35); }
+@media (max-width: 640px), (max-height: 500px) {   /* a short card, so most of the screen is cabin */
+  .ui-card.seating .depart, .ui-card.seating .where, .ui-card.seating .ui-seats .key { display: none; }
+  .ui-card.seating .ui-seats { margin-top: 10px; padding: 10px 14px; }
+  .ui-card.seating .ui-seats p, .ui-card.seating .ui-seats small { margin-top: 4px; }
+  .ui-card.seating .acts { margin-top: 10px; }
+}
+
+/* Fingers: small buttons keep their look and take taps from 44 px around them, and nothing you type in or choose from
+   is under 16 px, because Safari on a phone zooms the page into those. */
+@media (pointer: coarse) {
+  .ui-card .x, .ui-field .ui-clear { position: relative; }
+  .ui-card .x::after, .ui-x::after, .ui-field .ui-clear::after { content: ""; position: absolute; inset: -7px; }
+  .ui-about-btn::after { content: ""; position: absolute; inset: -6px 0; }
+  .ui-feed-btn { min-height: 44px; }
+  .ui-dialog button[data-next], .ui-dialog button[data-prev], .ui-start-tour { min-height: 44px; }
+  .ui-mode, .ui-look select, .ui-card .gate-options select { font-size: 16px; min-height: 44px; }
+  .ui-seats input { height: 44px; }
+  .ui-about a { display: inline-block; padding: 5px 0; }
+  .ui-about .ui-motion { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  /* The buttons come before the measurements, so they are on screen before the card scrolls. */
+  .ui-card .body { display: flex; flex-direction: column; }
+  .ui-card .body > dl { order: 1; }
+  body.cinematic .ui-about { background: #241a30; }
+  body.touring .ui-card .status { display: none; }   /* the tour names the buttons below it */
+}
+@media (max-width: 640px) and (max-height: 600px) {
+  .ui-welcome .acts { position: sticky; bottom: -18px; margin: 14px -20px 0; padding: 12px 20px 18px; background: var(--panel-strong); }
+  body.cinematic .ui-welcome .acts { background: #241a30; }
+}
